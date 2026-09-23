@@ -20,6 +20,10 @@
           "spawn_latitude": 0.442221,
           "spawn_longitude": 33.150150,
           "biome_integration": "auto",
+          "inland_water": {
+            "enabled": true,
+            "min_water_months": 10
+          },
           "generation": {
             "caves": false,
             "canyons": false,
