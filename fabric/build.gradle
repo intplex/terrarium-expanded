@@ -55,3 +55,29 @@ shadowJar {
 remapJar {
     input.set shadowJar.archiveFile
 }
+
+// Exercise the real, Mixin-transformed chunk scheduler in a separate JVM.
+sourceSets {
+    outageTest {
+        java.srcDir rootProject.file('common/src/outageTest/java')
+        resources.srcDir rootProject.file('common/src/outageTest/resources')
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += compileClasspath
+    }
+}
+tasks.register('outageTestMod', Jar) {
+    from sourceSets.outageTest.output
+    archiveClassifier = 'outage-test'
+}
+loom.runs {
+    outageTest {
+        server()
+        runDir 'build/outage-test-run'
+        vmArg "-Dfabric.addMods=${tasks.named('outageTestMod', Jar).get().archiveFile.get().asFile.absolutePath}"
+    }
+}
+tasks.named('runOutageTest') {
+    dependsOn tasks.named('outageTestMod')
+}
+
+apply from: rootProject.file('gradle/outage-world-tests.gradle')

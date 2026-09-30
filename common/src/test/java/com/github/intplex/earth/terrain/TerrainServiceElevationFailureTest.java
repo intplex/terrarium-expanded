@@ -43,7 +43,7 @@ class TerrainServiceElevationFailureTest {
         });
 
         for (int attempt = 0; attempt < 2; attempt++) {
-            IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> TerrainService.terrainYAtXZ(0, 0));
+            TileUnavailableException thrown = assertThrows(TileUnavailableException.class, () -> TerrainService.terrainYAtXZ(0, 0));
             assertTrue(thrown.getMessage().contains("Required terrain elevation unavailable"));
             assertSame(failure, thrown.getCause().getCause());
         }
@@ -63,7 +63,7 @@ class TerrainServiceElevationFailureTest {
         installService(key -> corrupt.get() ? new byte[] {0, 1, 2} : validTile);
         EarthSamplingFacade.LocalTileCaches caches = EarthSamplingFacade.chunkLocalCaches();
 
-        assertThrows(IllegalStateException.class, () -> EarthSamplingFacade.sampleTerrain(0, 0, caches));
+        assertThrows(TileUnavailableException.class, () -> EarthSamplingFacade.sampleTerrain(0, 0, caches));
         corrupt.set(false);
         assertEquals(EarthGenConfig.mapMetersToTerrainY(1000.0), EarthSamplingFacade.sampleTerrain(0, 0, caches).terrainY());
     }
@@ -77,10 +77,17 @@ class TerrainServiceElevationFailureTest {
         });
 
         for (int attempt = 0; attempt < 2; attempt++) {
-            IllegalStateException thrown = assertThrows(IllegalStateException.class, () -> TerrainService.terrainYAtXZ(0, 0));
+            TileUnavailableException thrown = assertThrows(TileUnavailableException.class, () -> TerrainService.terrainYAtXZ(0, 0));
             assertTrue(thrown.getCause() instanceof RemotePngTileStore.MissingTileException);
         }
         assertEquals(1, downloads.get(), "the persistent missing marker still avoids repeated HTTP requests");
+    }
+
+    @Test
+    void unrelatedFailureIsNotReclassifiedBecauseOfItsCause() throws Exception {
+        var bug = new IllegalStateException("programming error", new TileUnavailableException("earlier outage"));
+        installService(key -> { throw bug; });
+        assertSame(bug, assertThrows(IllegalStateException.class, () -> TerrainService.terrainYAtXZ(0, 0)));
     }
 
     private void installService(TerrariumTileService.TileDownloader downloader) throws IOException {

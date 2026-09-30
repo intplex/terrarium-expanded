@@ -110,6 +110,53 @@ As the world generates, downloaded terrain, surface-water, and ecoregion files a
 
 Once tiles are cached locally, revisiting the same regions should be smoother.
 
+## Tile outages
+
+Transient tile download failures (connection errors, timeouts, HTTP 408/429, and server
+errors) receive an initial request plus five retries. Retry delays use exponential
+backoff with jitter: 0.5–1, 1–2, 2–4, 4–8, and 8–16 seconds. Permanent HTTP errors
+such as 404/410 are not retried.
+
+If required data remains unavailable, affected chunk generation is cancelled and
+dependent requests are released. Incomplete chunks are not marked generated or
+saved with placeholder terrain. Tile failures are handled without triggering
+Minecraft's fatal generation handler; unrelated programming errors still surface.
+If a dimension tick requires an unavailable chunk, the remainder of that dimension's
+tick is skipped and a rate-limited warning is logged. Other dimensions, networking,
+console commands and saving continue.
+
+After connectivity returns, move far enough away to unload the affected area and
+return, or reload the world. Retrying uses a fresh chunk rather than rerunning a
+partially completed generation step. Keep the downloaded tile cache.
+
+This uses Minecraft's existing pending generation futures, `ChunkResult.Fail`,
+task cancellation, and persisted `ProtoChunk` generation stages. Tile failure
+information is typed; error text and arbitrary exception cause chains are not
+used to identify outages. There is no new saved "failed" status or background
+retry queue: after a restart, Minecraft loads the last safely saved stage (or
+starts a missing chunk) and requests the remaining generation normally.
+
+Developers can run the isolated, transformed-scheduler checks with
+`./gradlew :fabric:runOutageTest :neoforge:runOutageTest`. These test processes exit
+before opening a world; ordinary unit tests run with `./gradlew :common:test`.
+
+For the full save/reload regression, run
+`python scripts/test_world_outage.py --loader all --java-home <Java-21-or-newer>`.
+Use `--loader neoforge` or `--loader fabric` to test one loader, and optionally
+`--gradle-user-home <cache-directory>`. Dependencies must already be cached because
+the runner uses Gradle offline mode. It starts disposable local servers under each
+loader's `build/world-outage-tests/<run-id>/` and retains their logs and saves.
+
+The suite first disables the outage guards in generated resources and requires
+the original generation crash after six failed HTTP requests. It then restores
+the fix, repeats the outage, and checks that the server keeps ticking and shuts
+down without overwriting a previously saved generation stage. A third process
+opens that same world with the local tile endpoint restored, verifies an existing
+block edit survived, and requires the failed chunk to fetch data again and reach
+`FULL`. The test injects the tile dependency into one distant chunk of a flat
+world, including a partial block mutation before failure; it uses the real HTTP,
+retry, sampling, generation, and region-file paths without external tile services.
+
 ## Runtime Performance Config
 
 Terrarium Expanded reads runtime tuning from:

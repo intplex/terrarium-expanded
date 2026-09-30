@@ -117,8 +117,8 @@ class EcoregionBiomeSourceSharedSamplingTest {
         Holder<Biome> expected = dummyBiomeHolder();
         EcoregionBiomeSource source = createSource(mapping(Map.of(0x123456, expected)), 11);
 
-        assertThrows(IllegalStateException.class, () -> source.getNoiseBiome(0, 0, 0, null));
-        assertThrows(IllegalStateException.class, () -> source.getNoiseBiome(0, 0, 0, null));
+        assertThrows(TileUnavailableException.class, () -> source.getNoiseBiome(0, 0, 0, null));
+        assertThrows(TileUnavailableException.class, () -> source.getNoiseBiome(0, 0, 0, null));
         unavailable.set(false);
         assertSame(expected, source.getNoiseBiome(0, 0, 0, null));
     }
