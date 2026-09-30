@@ -28,7 +28,7 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
     static final long DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES = 32L * 1024L * 1024L;
     static final int DEFAULT_PREFETCH_RADIUS = 1;
     static final int DEFAULT_IO_THREADS = 2;
-    static final int DEFAULT_MAX_FETCH_ATTEMPTS = 3;
+    static final int DEFAULT_MAX_FETCH_ATTEMPTS = TileRetryPolicy.MAX_ATTEMPTS;
     static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(4);
     static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(8);
 
@@ -149,7 +149,12 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
     private T downloadAndPersistTile(TileKey key, Path tilePath) {
         try {
             byte[] bytes = downloader.fetch(key);
-            T tile = decoder.decode(bytes, key);
+            T tile;
+            try {
+                tile = decoder.decode(bytes, key);
+            } catch (IllegalArgumentException | IllegalStateException exception) {
+                throw new TileUnavailableException("Unable to decode tile " + key, exception);
+            }
             persistTile(tilePath, bytes);
             deleteQuietly(missingTilePath(key));
             return tile;
@@ -158,9 +163,9 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
                 persistMissingTileMarker(key, exception);
                 throw new MissingTileException(key, "HTTP " + exception.statusCode() + " while fetching tile", exception);
             }
-            throw new IllegalStateException("Unable to fetch tile " + key, exception);
+            throw new TileUnavailableException("Unable to fetch tile " + key, exception);
         } catch (IOException exception) {
-            throw new IllegalStateException("Unable to fetch tile " + key, exception);
+            throw new TileUnavailableException("Unable to fetch tile " + key, exception);
         }
     }
 
@@ -320,13 +325,19 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
         private final TileUrlBuilder urlBuilder;
         private final int maxFetchAttempts;
         private final Duration requestTimeout;
+        private final RetryWaiter retryWaiter;
 
         HttpTileFetcher(TileUrlBuilder urlBuilder, HttpFetchConfig config) {
+            this(urlBuilder, config, TileRetryPolicy::awaitRetry);
+        }
+
+        HttpTileFetcher(TileUrlBuilder urlBuilder, HttpFetchConfig config, RetryWaiter retryWaiter) {
             this.urlBuilder = Objects.requireNonNull(urlBuilder);
             Objects.requireNonNull(config, "config");
             this.maxFetchAttempts = config.maxFetchAttempts();
             this.requestTimeout = config.requestTimeout();
             this.client = HttpClient.newBuilder().connectTimeout(config.connectTimeout()).build();
+            this.retryWaiter = Objects.requireNonNull(retryWaiter);
         }
 
         @Override
@@ -334,6 +345,9 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
             URI uri = urlBuilder.build(key);
             IOException lastException = null;
             for (int attempt = 1; attempt <= maxFetchAttempts; attempt++) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new IOException("Interrupted while requesting " + uri);
+                }
                 HttpRequest request = HttpRequest.newBuilder(uri)
                     .GET()
                     .timeout(requestTimeout)
@@ -379,6 +393,14 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
                     }
                     lastException = exception;
                 }
+                if (attempt < maxFetchAttempts) {
+                    try {
+                        retryWaiter.awaitRetry(attempt);
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("Interrupted while backing off for " + uri, exception);
+                    }
+                }
             }
             throw new IOException("Failed to fetch tile " + key + " after " + maxFetchAttempts + " attempts", lastException);
         }
@@ -386,6 +408,11 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
         private static boolean isNonRetriableStatus(int statusCode) {
             return statusCode >= 400 && statusCode < 500 && statusCode != 408 && statusCode != 429;
         }
+    }
+
+    @FunctionalInterface
+    interface RetryWaiter {
+        void awaitRetry(int failedAttempt) throws InterruptedException;
     }
 
     static final class HttpStatusException extends IOException {
@@ -407,7 +434,7 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
         }
     }
 
-    static final class MissingTileException extends IllegalStateException {
+    static final class MissingTileException extends TileUnavailableException {
         MissingTileException(TileKey key, String detail) {
             super("Known missing tile " + key + ": " + detail);
         }

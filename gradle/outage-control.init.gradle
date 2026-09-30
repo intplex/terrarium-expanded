@@ -1,0 +1,21 @@
+// Negative control only: remove the outage guards from GENERATED resources.
+// No source files are edited. An ordinary build restores the original config
+// because this extra processResources input is no longer present.
+allprojects { p ->
+    afterEvaluate {
+        if (p.name == 'common') {
+            p.tasks.named('processResources') {
+                inputs.property('outageNegativeControl', true)
+                doLast {
+                    def configFile = new File(destinationDir, 'terrarium_expanded.mixins.json')
+                    def config = new groovy.json.JsonSlurper().parse(configFile)
+                    def guards = ['ChunkAccessMixin', 'ChunkMapMixin', 'GenerationChunkHolderMixin',
+                                  'ChunkGenerationTaskMixin', 'ServerChunkCacheMixin', 'MinecraftServerMixin']
+                    assert config.mixins.containsAll(guards)
+                    config.mixins.removeAll(guards)
+                    configFile.text = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(config))
+                }
+            }
+        }
+    }
+}

@@ -420,7 +420,7 @@ public final class EarthSamplingFacade {
     ) {
         try {
             return context.services().tileService().requireTile(tileKey);
-        } catch (RuntimeException exception) {
+        } catch (TileUnavailableException exception) {
             String sampleContext = TerrainService.sampleContextLabel(tileKey, blockX, blockZ);
             if (runtimeState.loggedTerrainTileFailures().markIfNew(tileKey)) {
                 TerrainService.logWarn(
@@ -432,7 +432,7 @@ public final class EarthSamplingFacade {
             }
             // Propagate through snapshot construction and the generation future.
             // A missing elevation must never become a cached sea-level surface.
-            throw new IllegalStateException("Required terrain elevation unavailable; generation aborted: " + sampleContext, exception);
+            throw new TileUnavailableException("Required terrain elevation unavailable; generation aborted: " + sampleContext, exception);
         }
     }
 
@@ -450,7 +450,7 @@ public final class EarthSamplingFacade {
                 throw new IllegalStateException("Terrain source tile service unavailable at zoom " + sourceZoom);
             }
             return sourceService.requireTile(tileKey);
-        } catch (RuntimeException exception) {
+        } catch (TileUnavailableException exception) {
             String sampleContext = "source_zoom=" + sourceZoom + " " + TerrainService.sampleContextLabel(tileKey, blockX, blockZ);
             if (runtimeState.loggedTerrainTileFailures().markIfNew(tileKey)) {
                 TerrainService.logWarn(
@@ -460,7 +460,7 @@ public final class EarthSamplingFacade {
                     exception
                 );
             }
-            throw new IllegalStateException("Required terrain source elevation unavailable; generation aborted: " + sampleContext, exception);
+            throw new TileUnavailableException("Required terrain source elevation unavailable; generation aborted: " + sampleContext, exception);
         }
     }
 
@@ -473,7 +473,7 @@ public final class EarthSamplingFacade {
     ) {
         try {
             return context.services().ecoregionTileService().requireTile(tileKey);
-        } catch (RuntimeException exception) {
+        } catch (TileUnavailableException exception) {
             String sampleContext = TerrainService.sampleContextLabel(tileKey, blockX, blockZ);
             if (runtimeState.loggedEcoregionTileFailures().markIfNew(tileKey)) {
                 TerrainService.logWarn(
@@ -483,7 +483,7 @@ public final class EarthSamplingFacade {
                     exception
                 );
             }
-            throw new IllegalStateException("Required ecoregion data unavailable; generation aborted: " + sampleContext, exception);
+            throw new TileUnavailableException("Required ecoregion data unavailable; generation aborted: " + sampleContext, exception);
         }
     }
 
@@ -506,7 +506,7 @@ public final class EarthSamplingFacade {
         } catch (RemotePngTileStore.MissingTileException ignored) {
             runtimeState.knownMissingSurfaceWaterTiles().markIfNew(tileKey);
             return SurfaceWaterTileLookup.MISSING;
-        } catch (RuntimeException exception) {
+        } catch (TileUnavailableException exception) {
             String sampleContext = TerrainService.sampleContextLabel(tileKey, blockX, blockZ);
             if (runtimeState.loggedFailedSurfaceWaterTiles().markIfNew(tileKey)) {
                 TerrainService.logWarn(
@@ -516,7 +516,7 @@ public final class EarthSamplingFacade {
                     exception
                 );
             }
-            throw new IllegalStateException("Required surface water data unavailable; generation aborted: " + sampleContext, exception);
+            throw new TileUnavailableException("Required surface water data unavailable; generation aborted: " + sampleContext, exception);
         }
     }
 

@@ -1,0 +1,11 @@
+modLoader = "javafml"
+loaderVersion = "[4,)"
+license = "MIT"
+
+[[mods]]
+modId = "terrarium_outage_test"
+version = "1"
+displayName = "Terrarium outage integration tests"
+
+[[mixins]]
+config = "terrarium_outage_test.mixins.json"

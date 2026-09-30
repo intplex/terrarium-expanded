@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "terrarium_outage_test",
+  "version": "1",
+  "environment": "server",
+  "mixins": ["terrarium_outage_test.mixins.json"],
+  "entrypoints": { "main": ["com.github.intplex.test.OutageTestMod"] }
+}
