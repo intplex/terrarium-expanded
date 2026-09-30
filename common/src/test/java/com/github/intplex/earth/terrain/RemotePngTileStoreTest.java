@@ -64,7 +64,7 @@ class RemotePngTileStoreTest {
         }, 0);
         TileKey key = new TileKey(1, 1);
 
-        assertSame(failure, assertThrows(IllegalArgumentException.class, () -> store.getOrLoad(key)));
+        assertSame(failure, assertThrows(TileUnavailableException.class, () -> store.getOrLoad(key)).getCause());
         store.getOrLoad(key);
         assertEquals(2, decodes.get());
     }

@@ -58,7 +58,9 @@ class TerrainServiceCacheEvictionTest {
 
         EarthSamplingFacade.LocalTileCaches caches = EarthSamplingFacade.chunkLocalCaches();
         EarthSamplingFacade.sampleTerrain(0, 0, caches);
-        assertTrue(EarthSamplingFacade.chunkLocalCaches().totalEntries() > 0, "sampling should populate chunk-local tile caches");
+        // Inspect the populated instance directly: sampling can itself exceed
+        // the one-second TTL, so looking it up again could evict it here.
+        assertTrue(caches.totalEntries() > 0, "sampling should populate chunk-local tile caches");
 
         Thread.sleep(1_250L);
         assertEquals(0, EarthSamplingFacade.chunkLocalCaches().totalEntries(), "idle chunk-local caches should be cleared");

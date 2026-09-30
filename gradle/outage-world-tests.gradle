@@ -1,0 +1,33 @@
+// A test mod drives a real server, then another JVM reopens the same save.
+def phase = providers.gradleProperty('outageWorldPhase').getOrElse('outage')
+def worldRun = providers.gradleProperty('outageWorldDir').getOrElse('build/outage-world-test')
+loom.runs {
+    outageWorldTest {
+        server()
+        runDir worldRun
+        vmArg "-Dterrarium.outageWorldPhase=${phase}"
+        vmArg '-XX:ActiveProcessorCount=4'
+        if (project.name == 'fabric') {
+            vmArg "-Dfabric.addMods=${tasks.named('outageTestMod', Jar).get().archiveFile.get().asFile.absolutePath}"
+        }
+    }
+}
+tasks.named('runOutageWorldTest') {
+    dependsOn tasks.named('outageTestMod')
+    maxHeapSize = '2G'
+    doFirst {
+        def destination = project.file(worldRun).canonicalFile
+        if (!destination.toPath().startsWith(project.layout.buildDirectory.get().asFile.canonicalFile.toPath())) {
+            throw new GradleException('Outage regression worlds must be inside this loader build directory')
+        }
+        if (!new File(destination, 'server.properties').isFile()) {
+            throw new GradleException('Run scripts/test_world_outage.py to prepare the disposable test world')
+        }
+        if (project.name == 'neoforge') {
+            project.copy {
+                from tasks.named('outageTestMod', Jar).get().archiveFile
+                into new File(destination, 'mods')
+            }
+        }
+    }
+}
