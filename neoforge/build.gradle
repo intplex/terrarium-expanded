@@ -63,3 +63,28 @@ shadowJar {
 remapJar {
     input.set shadowJar.archiveFile
 }
+
+sourceSets {
+    outageTest {
+        java.srcDir rootProject.file('common/src/outageTest/java')
+        resources.srcDir rootProject.file('common/src/outageTest/resources')
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += compileClasspath
+    }
+}
+tasks.register('outageTestMod', Jar) {
+    from sourceSets.outageTest.output
+    archiveClassifier = 'outage-test'
+    destinationDirectory = layout.buildDirectory.dir('outage-test-run/mods')
+}
+loom.runs {
+    outageTest {
+        server()
+        runDir 'build/outage-test-run'
+    }
+}
+tasks.named('runOutageTest') {
+    dependsOn tasks.named('outageTestMod')
+}
+
+apply from: rootProject.file('gradle/outage-world-tests.gradle')

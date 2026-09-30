@@ -97,8 +97,8 @@ class TerrainServiceSurfaceWaterBehaviorTest {
         );
 
         TerrainService.clearCaches();
-        assertThrows(IllegalStateException.class, () -> TerrainService.inlandWaterKindAtXZ(0, 0));
-        assertThrows(IllegalStateException.class, () -> TerrainService.inlandWaterKindAtXZ(0, 0));
+        assertThrows(TileUnavailableException.class, () -> TerrainService.inlandWaterKindAtXZ(0, 0));
+        assertThrows(TileUnavailableException.class, () -> TerrainService.inlandWaterKindAtXZ(0, 0));
         assertEquals(2, failedTileFetches.get(), "Failed lookups must not be retained in the local tile cache");
         unavailable.set(false);
         TerrainService.snapshotIdentityForTesting(0, 0);

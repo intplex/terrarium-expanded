@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "com.github.intplex.test.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["OutageWorldGenerationMixin"],
+  "injectors": {"defaultRequire": 1}
+}
