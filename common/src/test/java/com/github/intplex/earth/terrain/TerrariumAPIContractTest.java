@@ -101,6 +101,43 @@ class TerrariumAPIContractTest {
     }
 
     @Test
+    void discoversAnUnderlyingBiomeSourceWithoutChangingTheActiveRuntime() throws IOException {
+        Holder<Biome> capturedBiome = dummyBiome();
+        EcoregionBiomeSource underlyingSource = source(8, Map.of(KNOWN_COLOR, capturedBiome));
+        source(12, Map.of(KNOWN_COLOR, dummyBiome()));
+        long generation = TerrainServices.runtimeGeneration();
+
+        EarthContext context = TerrariumAPI.findEarthContextFromBiomeSource(underlyingSource).orElseThrow();
+
+        assertEquals(8, context.projection().zoom());
+        assertEquals(12, EarthGenConfig.activeZoom());
+        assertEquals(generation, TerrainServices.runtimeGeneration());
+        assertNull(TerrainServices.requireContext().services().tileService());
+        assertNull(TerrainServices.requireContext().services().ecoregionTileService());
+        assertNull(TerrainServices.requireContext().services().surfaceWaterTileService());
+
+        ManualExecutor executor = new ManualExecutor();
+        byte[] png = png(KNOWN_COLOR);
+        AtomicInteger unwantedDownloads = new AtomicInteger();
+        installServices(executor, key -> png, unwantedDownloads);
+        var biome = context.getMappedBiome(0, 0).toCompletableFuture();
+        executor.runAll();
+
+        assertSame(capturedBiome, biome.join().orElseThrow());
+        assertEquals(0, unwantedDownloads.get());
+    }
+
+    @Test
+    void biomeSourceDiscoveryRejectsNullAndReturnsEmptyForNonEarthSources() {
+        long generation = TerrainServices.runtimeGeneration();
+
+        assertTrue(TerrariumAPI.findEarthContextFromBiomeSource(new FixedBiomeSource(dummyBiome())).isEmpty());
+        assertThrows(NullPointerException.class, () -> TerrariumAPI.findEarthContextFromBiomeSource(null));
+        assertThrows(NullPointerException.class, () -> TerrariumAPI.findEarthContext(null));
+        assertEquals(generation, TerrainServices.runtimeGeneration());
+    }
+
+    @Test
     void knownCoordinatesAndInputLimitsWorkAtEveryWorldZoom() {
         for (int zoom = 8; zoom <= 12; zoom++) {
             EarthProjection projection = context(zoom, Map.of()).projection();
