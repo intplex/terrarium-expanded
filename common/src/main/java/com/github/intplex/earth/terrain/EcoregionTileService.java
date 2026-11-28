@@ -5,7 +5,11 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import javax.imageio.ImageIO;
@@ -75,7 +79,7 @@ public final class EcoregionTileService extends AbstractRasterTileService<Ecoreg
     ) {
         return new EcoregionTileService(
             new Config(
-                gameDir.resolve(Path.of("cache", "terrarium_expanded", "ecoregions", Integer.toString(EarthGenConfig.ECOREGION_SOURCE_ZOOM))),
+                cacheRoot(gameDir, baseUrl),
                 executor,
                 new HttpTileDownloader(baseUrl),
                 memoryCacheMaxWeightBytes,
@@ -128,13 +132,29 @@ public final class EcoregionTileService extends AbstractRasterTileService<Ecoreg
         return URI.create(normalizedBaseUrl + "/" + EarthGenConfig.ECOREGION_SOURCE_ZOOM + "/" + key.x() + "/" + key.y() + ".png");
     }
 
-    private static String normalizeBaseUrl(String baseUrl) {
+    static Path cacheRoot(Path gameDir, String baseUrl) {
+        String normalizedBaseUrl = normalizeBaseUrl(baseUrl);
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(normalizedBaseUrl.getBytes(StandardCharsets.UTF_8));
+            return gameDir.resolve(Path.of(
+                "cache", "terrarium_expanded", "ecoregions", HexFormat.of().formatHex(digest),
+                Integer.toString(EarthGenConfig.ECOREGION_SOURCE_ZOOM)
+            ));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+
+    static String normalizeBaseUrl(String baseUrl) {
         String trimmed = Objects.requireNonNull(baseUrl, "baseUrl").trim();
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("baseUrl must not be blank");
         }
-        if (trimmed.endsWith("/")) {
-            return trimmed.substring(0, trimmed.length() - 1);
+        while (trimmed.endsWith("/")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        if (trimmed.isEmpty()) {
+            throw new IllegalArgumentException("baseUrl must not be blank");
         }
         return trimmed;
     }
