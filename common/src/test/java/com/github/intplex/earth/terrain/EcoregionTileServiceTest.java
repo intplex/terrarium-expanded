@@ -2,10 +2,12 @@ package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
 import java.net.URI;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EcoregionTileServiceTest {
@@ -32,5 +34,18 @@ class EcoregionTileServiceTest {
     void defaultMemoryCacheIsReducedForLargerTiles() {
         assertTrue(EcoregionTileService.DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES > 0L);
         assertTrue(EcoregionTileService.DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES < TerrariumTileService.DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES);
+    }
+
+    @Test
+    void sourceCacheNamespaceUsesNormalizedUrlAndNeverLegacyDirectory() {
+        Path gameDir = Path.of("game");
+        Path first = EcoregionTileService.cacheRoot(gameDir, " https://example.com/first/// ");
+        assertEquals(first, EcoregionTileService.cacheRoot(gameDir, "https://example.com/first"));
+        assertNotEquals(first, EcoregionTileService.cacheRoot(gameDir, "https://example.com/second"));
+        assertNotEquals(
+            gameDir.resolve(Path.of("cache", "terrarium_expanded", "ecoregions", "8")),
+            EcoregionTileService.cacheRoot(gameDir, EarthGenerationProfile.DEFAULT_BIOMES_BASE_URL)
+        );
+        assertTrue(first.getParent().getFileName().toString().matches("[0-9a-f]{64}"));
     }
 }

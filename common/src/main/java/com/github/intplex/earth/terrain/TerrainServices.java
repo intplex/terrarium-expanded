@@ -4,6 +4,10 @@ import com.github.intplex.earth.EarthGenConfig;
 import com.github.intplex.earth.biome.EcoregionBiomeMappings;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.RejectedExecutionException;
 
 public final class TerrainServices {
     private static volatile Path gameDir;
@@ -34,6 +38,48 @@ public final class TerrainServices {
 
     public static EcoregionTileService ecoregionTileService() {
         return requireService(requireContext().services().ecoregionTileService(), "ecoregion");
+    }
+
+    /** Internal bridge for context-bound API queries; never initializes or changes the runtime. */
+    public static CompletionStage<Integer> sampleEcoregionColorAsync(
+        int blockX,
+        int blockZ,
+        int worldZoom,
+        String sourceUrl
+    ) {
+        TileProjection.MutablePoint point = new TileProjection.MutablePoint();
+        String normalizedSourceUrl;
+        try {
+            normalizedSourceUrl = EcoregionTileService.normalizeBaseUrl(sourceUrl);
+            if (!TileProjection.projectEcoregion(blockX, blockZ, worldZoom, point)) {
+                return CompletableFuture.failedFuture(new IllegalArgumentException("Position is outside the Earth bounds"));
+            }
+        } catch (IllegalArgumentException exception) {
+            return CompletableFuture.failedFuture(exception);
+        }
+
+        EarthRuntimeContext current = runtimeContext;
+        if (current == null
+            || !normalizedSourceUrl.equals(EcoregionTileService.normalizeBaseUrl(current.profile().biomesBaseUrl()))
+            || current.services().ecoregionTileService() == null) {
+            return CompletableFuture.failedFuture(new TileUnavailableException("No active ecoregion service for the requested source"));
+        }
+        return current.services().ecoregionTileService().requireTileAsync(point.tileKey()).handle((tile, failure) -> {
+            if (failure != null) {
+                Throwable cause = failure;
+                while (cause instanceof CompletionException && cause.getCause() != null) {
+                    cause = cause.getCause();
+                }
+                if (cause instanceof TileUnavailableException exception) {
+                    throw exception;
+                }
+                if (cause instanceof RejectedExecutionException exception) {
+                    throw new TileUnavailableException("Ecoregion service is unavailable", exception);
+                }
+                throw new CompletionException(cause);
+            }
+            return tile.sampleColorRgb(point.pixelX(), point.pixelY());
+        });
     }
 
     public static SurfaceWaterTileService surfaceWaterTileService() {
