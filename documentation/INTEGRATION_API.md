@@ -1,184 +1,181 @@
-# Integrating with Terrarium Expanded
+# Integration API
 
-The integration API provides reusable geographic geometry, Earth-to-Minecraft coordinate mapping, physical footprint measurements, and asynchronous access to Terrarium's existing ecoregion data. It is included in both Fabric and NeoForge mod JARs for Minecraft 1.21.1. Consumers retain ownership of additional datasets, downloads, scheduling, and generation rules.
+Terrarium Expanded provides coordinates, tile geometry, physical measurements, and queries for its existing ecoregion data. The API is included in both Fabric and NeoForge builds for Minecraft 1.21.1.
 
-The supported types are `com.github.intplex.earth.EarthGeometry`, `TerrariumAPI`, its returned `EarthContext` and `EarthProjection`, and their result records. Tile services, runtime profiles, caches, and other implementation classes are not part of that contract.
+All API types are in `com.github.intplex.earth`:
 
-## Geometry without an Earth world
+| Type | Use it for |
+| --- | --- |
+| `TerrariumAPI` | Find an Earth context from a world's chunk generator. |
+| `EarthContext` | Access that world's projection and query ecoregion names or mapped biomes. |
+| `EarthProjection` | Convert Minecraft coordinates using that world's zoom; measure block and chunk footprints. |
+| `EarthGeometry` | Static geographic and XYZ tile calculations, usable without an Earth world. |
 
-`EarthGeometry` is a static utility. Other mods can use it without a generator, Earth world, server, or initialized tile services. Its methods perform no I/O. Terrarium's compatible mod JAR still needs to be present before loading classes that reference it.
+Other mods own any additional datasets, downloads, and placement rules. Use these public types and their result records; tile services and caches are implementation details.
 
-```java
-import com.github.intplex.earth.EarthGeometry;
+## Get started
 
-var tile = EarthGeometry.geoToTile(latitude, longitude, datasetZoom);
-var bounds = EarthGeometry.tileBounds(tileZoom, tileX, tileY);
-var coverage = EarthGeometry.tileRange(bounds, datasetZoom);
-var footprint = EarthGeometry.measure(bounds);
-var pixelScale = EarthGeometry.metersPerPixel(latitude, longitude, datasetZoom, imageSize);
-var distance = EarthGeometry.distanceMeters(latitudeA, longitudeA, latitudeB, longitudeB);
-```
-
-`geoToTile` preserves the supplied geographic position; it does not first quantize it to a Minecraft block. `tileBounds` returns the geographic edges of a standard XYZ tile. `metersPerPixel` returns local horizontal ground metres per image pixel. `distanceMeters` returns the shortest great-circle distance in metres and accepts the whole globe, including latitudes up to ±90° and crossings of the antimeridian.
-
-`measure` accepts a non-wrapping `GeoBounds` with finite latitudes in ±90° and longitudes in ±180°. West must not exceed east, and south must not exceed north; invalid bounds return empty. Zero-width or zero-height bounds are valid. Its `FootprintMetrics` record provides:
-
-- `bounds`: the geographic rectangle measured.
-- `northSouthMeters`: its meridional height.
-- `eastWestMetersAtCenterLatitude`: its east-west width along the parallel at the rectangle's middle latitude.
-- `areaSquareMeters`: its spherical surface area, `R² × Δlongitude × (sin(north) − sin(south))`, with angles in radians. It is not the product of the two reported dimensions.
-
-The physical model uses a sphere of radius 6,378,137 metres and the corresponding `EQUATORIAL_CIRCUMFERENCE_METERS`. These are approximate horizontal ground measurements, not WGS84 ellipsoidal geodesics, terrain-slope distances, or Minecraft's nonlinear vertical height scaling. Web Mercator's projection and local ground-resolution relationship are described in the [Microsoft tile-system documentation](https://learn.microsoft.com/en-us/bingmaps/articles/bing-maps-tile-system) and [PROJ's Web Mercator documentation](https://proj.org/en/stable/operations/projections/webmerc.html).
-
-Tile operations accept zooms `0..30`; invalid zooms, invalid tile addresses, and non-positive image sizes throw `IllegalArgumentException`. Invalid geographic positions return empty results. `geoToTile` and `metersPerPixel` use `MAX_MERCATOR_LATITUDE`, approximately ±85.05112878°, rather than accepting polar positions. `measure(null)` and `tileRange(null, zoom)` throw `NullPointerException`.
-
-## Finding the Earth context
-
-Keep Terrarium optional: before loading an adapter class that references its API, check that `terrarium_expanded` is loaded **and that its installed release supports this API**. Mod presence alone is insufficient: an older release may not contain these classes. Declare the supported release range in your loader's optional-dependency metadata where possible, and enforce the same compatibility check before loading the adapter. Compile against a matching supported Terrarium mod JAR, and let the installed Terrarium supply these classes at runtime; do not bundle a second copy.
+Given the server-side `ServerLevel level` you want to query:
 
 ```java
 import com.github.intplex.earth.TerrariumAPI;
 
-// Given the server-side ServerLevel being queried:
 var generator = level.getChunkSource().getGenerator();
 var earth = TerrariumAPI.findEarthContext(generator);
 if (earth.isEmpty()) {
-    return; // Apply the consumer's ordinary non-Earth behavior.
+    return; // This generator does not expose Terrarium's Earth biome source.
 }
 var context = earth.orElseThrow();
 var projection = context.projection();
 ```
 
-Discovery checks the supplied generator's biome source. A wrapper exposing Terrarium's source works without being a vanilla noise generator. When a wrapper hides that source, pass its underlying Earth generator instead. Terrarium does not reflect into other mods or register mod-specific hooks.
-
-Discovery neither initializes tile services nor downloads data. The context captures its source's zoom and resolved biome mapping; changing global zoom does not change an existing projection.
-
-## Geographic coordinates and block footprints
-
-```java
-var location = projection.blockToGeo(blockX, blockZ);
-var block = projection.geoToBlock(latitude, longitude);
-var chunkBounds = projection.chunkBounds(chunkX, chunkZ);
-var blockBounds = projection.blockBounds(minBlockX, minBlockZ, maxBlockXExclusive, maxBlockZExclusive);
-var chunkMetrics = projection.chunkFootprint(chunkX, chunkZ);
-var blockMetrics = projection.blockFootprint(minBlockX, minBlockZ, maxBlockXExclusive, maxBlockZExclusive);
-var scaleAtLocation = projection.metersPerBlockAtGeo(latitude, longitude);
-var scaleAtBlock = projection.metersPerBlockAtBlock(blockX, blockZ);
+```mermaid
+flowchart TD
+    G["ChunkGenerator"] -->|"TerrariumAPI.findEarthContext(generator)"| C["EarthContext"]
+    C -->|"projection()"| P["EarthProjection<br/>Coordinates, tiles and scale<br/>No downloads"]
+    C -->|"Async queries"| D["Ecoregion names and mapped biomes<br/>May load ecoregion tiles"]
 ```
 
-- Latitude and longitude are degrees. Minecraft X increases east and Z increases south; vertical Minecraft Y is not a geographic coordinate.
-- `projection.zoom()` is the Earth world zoom, currently `8..12`. `blockSpan()` is the map's total width and depth in blocks; valid block positions are in `[-blockSpan()/2, blockSpan()/2)` on each axis.
-- Integer block positions represent block origins. Exact origins returned by `blockToGeo` convert back to the same block with `geoToBlock`. Other geographic positions select a block by flooring, so arbitrary geographic points round-trip only to block precision.
-- Earth uses Web Mercator latitude limits, approximately ±85.05112878°. Out-of-bounds blocks or geographic inputs produce empty results; geographic inputs must be finite. The ±180° longitude endpoints are accepted, with the eastern endpoint selecting the final valid block.
-- `GeoBounds` provides `westLongitude`, `southLatitude`, `eastLongitude`, and `northLatitude`. Block rectangles use inclusive minimum coordinates and exclusive maximum coordinates. Both extents must be positive; reversed or zero block extents throw `IllegalArgumentException`. Rectangles outside the Earth extent return empty.
-- Chunk coordinates are in chunks, while rectangle coordinates are in blocks. Chunk bounds describe the complete 16×16-block footprint between outer edges, including the world's final east and south edges. Invalid chunk coordinates return empty rather than wrapping.
-- `blockFootprint` and `chunkFootprint` return `EarthGeometry.FootprintMetrics` for the corresponding bounds. They describe a geographic footprint, without fetching any dataset or terrain.
+`findEarthContext(ChunkGenerator)` returns `Optional<EarthContext>` and performs no downloads or service initialization. A generator wrapper must expose Terrarium's biome source; otherwise pass its underlying Earth generator.
 
-`metersPerBlockAtGeo` and `metersPerBlockAtBlock` report the local horizontal scale at a point. At the equator it is approximately 611.496226 m/block at world zoom 8 and 38.218514 m/block at world zoom 12; at latitude 60° the scale is half the equatorial value. A large rectangle's scale changes across its north-south extent, so use footprint measurements when summarizing an area.
+For an optional integration, check that Terrarium is loaded **and its version supports this API** before loading your adapter. Compile against a compatible mod JAR, declare the supported version range where possible, and use Terrarium's runtime classes rather than bundling copies.
 
-For example, a CityWorld 10×10-chunk PlatMap occupies 160×160 Minecraft blocks. Its equatorial width at zoom 8 is approximately 97.8 km. The API can report that footprint and help the consumer choose an appropriate physical scale:
+## EarthContext: ecoregion and biome queries
+
+| Method | Returns | Purpose |
+| --- | --- | --- |
+| `projection()` | `EarthProjection` | The captured world's coordinate system and scale. |
+| `sampleEcoregion(blockX, blockZ)` | `CompletionStage<Optional<EcoregionSample>>` | Ecoregion name and mapped biome in one query. |
+| `getEcoregion(blockX, blockZ)` | `CompletionStage<Optional<String>>` | The dataset's `ECO_NAME` display name. |
+| `getMappedBiome(blockX, blockZ)` | `CompletionStage<Optional<Holder<Biome>>>` | The source's base biome mapping, including its configured biome integrations. |
+
+Queries load only ecoregion data, using Terrarium's shared cache and downloads. They require an active ecoregion service for the context's source and do not fetch elevation or surface water or generate chunks. The mapped biome is the base mapping before water, ocean-depth, and cave overrides.
 
 ```java
-int minBlockX = Math.multiplyExact(platOriginChunkX, 16);
-int minBlockZ = Math.multiplyExact(platOriginChunkZ, 16);
-var platMetrics = projection.blockFootprint(
-    minBlockX, minBlockZ, Math.addExact(minBlockX, 160), Math.addExact(minBlockZ, 160)
-);
-platMetrics.ifPresent(footprint -> {
-    double widthMeters = footprint.eastWestMetersAtCenterLatitude();
-    double areaSquareMeters = footprint.areaSquareMeters();
-    // Choose the consumer's aggregation or district policy for this physical footprint.
-
-    var coverage = EarthGeometry.tileRange(footprint.bounds(), datasetZoom).orElseThrow();
-    if (coverage.tileCount() > tileBudget) {
-        return; // Defer or select a coarser dataset zoom according to the consumer's policy.
+context.sampleEcoregion(blockX, blockZ).whenComplete((result, failure) -> {
+    if (failure != null) {
+        // Retry, defer generation, or apply your own fallback.
+        return;
     }
-    for (int tileX = coverage.minTileX(); tileX <= coverage.maxTileX(); tileX++) {
-        for (int tileY = coverage.minTileY(); tileY <= coverage.maxTileY(); tileY++) {
-            // Fetch/decode through the consumer's own bounded asynchronous pipeline.
-        }
-    }
-});
-
-var localScale = projection.metersPerBlockAtBlock(
-    Math.addExact(minBlockX, 80), Math.addExact(minBlockZ, 80)
-);
-if (localScale.isPresent()) {
-    double radiusInBlocks = 1000.0 / localScale.getAsDouble();
-    // Approximate a 1 km horizontal radius at this location in the consumer's planner.
-}
-```
-
-These measurements and conversions do not shrink a fixed 160-block PlatMap or alter another mod's layout. The consumer must apply the reported scale to its own placement, sampling, and planning rules.
-
-## Feeding an XYZ tile fetcher
-
-```java
-var position = projection.projectToTile(blockX, blockZ, datasetZoom);
-if (position.isPresent()) {
-    var tile = position.orElseThrow();
-    // Fetch the consumer's URL using tile.zoom(), tile.tileX(), tile.tileY().
-    // For an image of width/height tileSize:
-    int pixelX = (int) Math.floor(tile.u() * tileSize);
-    int pixelY = (int) Math.floor(tile.v() * tileSize);
-}
-
-// Geographic input can also be used directly, without a Minecraft block round trip:
-var geographicPosition = EarthGeometry.geoToTile(latitude, longitude, datasetZoom);
-// Equivalent convenience methods are available on an existing projection:
-var samePosition = projection.geoToTile(latitude, longitude, datasetZoom);
-var geographicTileBounds = projection.tileBounds(datasetZoom, tileX, tileY);
-```
-
-This uses standard XYZ addressing, normally `/{z}/{x}/{y}`, with tile Y increasing southward from the northwest. Requested dataset zoom is independent of Earth world zoom; `0..30` is supported, with invalid zoom arguments rejected. Higher dataset zoom does not create finer Minecraft block positions.
-
-Offsets `u` and `v` are fractions in `[0, 1)` within the tile. They work with different image dimensions. Sources using the corresponding reversed-Y convention can derive `tmsY = (1L << zoom) - 1 - tileY`; URL construction and source-specific conventions belong to the consumer.
-
-`tileBounds` includes all four bounding edges, so adjacent tiles share their edge coordinates. Address ownership follows the northwest origin: a point on an internal eastern or southern edge belongs to the adjacent tile. The outer longitude +180° and the southern Mercator limit select the final tile with the within-tile offset `Math.nextDown(1.0)`, keeping pixel selection within the image. Do not expect both corners of a tile's closed bounds to address that same tile.
-
-For area coverage, `EarthGeometry.tileRange(bounds, datasetZoom)` returns an optional compact `TileRange` with `zoom`, `minTileX`, `minTileY`, `maxTileX`, and `maxTileY`. Both maximum indices are **inclusive**. Its `long tileCount()` lets the caller check a fetch budget before iterating, as in the PlatMap example above. The helper allocates no tile list and performs no fetching.
-
-Range coverage includes the west and north edges; an east or south edge exactly on a tile boundary does not add the neighboring tile. Bounds ending at longitude +180° or the southern Mercator limit still include the final tile. Invalid, reversed, zero-area, or non-Mercator bounds return empty. This differs from `measure`, which also accepts whole-globe latitudes and zero-area rectangles.
-
-Point and range helpers describe standard external XYZ tiles, without exposing Terrarium's internal grouped 1024-pixel ecoregion tile layout. CityWorld can use them in its own fetcher without registering callbacks with Terrarium.
-
-## Asynchronous ecoregion and mapped-biome queries
-
-```java
-context.sampleEcoregion(blockX, blockZ).thenAccept(result -> {
     result.ifPresent(sample -> {
-        sample.ecoregionName().ifPresent(name -> {
-            // Use the real-world ecoregion's display name.
-        });
-        sample.mappedBiome().ifPresent(biome -> {
-            // Use the source's base mapped Holder<Biome>.
-        });
+        var name = sample.ecoregionName(); // Optional<String>
+        var biome = sample.mappedBiome(); // Optional<Holder<Biome>>
+        // Use these values in your integration.
     });
 });
-
-// Convenience queries use the same sampling and cache path:
-var ecoregion = context.getEcoregion(blockX, blockZ);
-var mappedBiome = context.getMappedBiome(blockX, blockZ);
 ```
 
-These methods return completion stages. Uncached queries load only ecoregion tiles, using Terrarium's existing retries, cache, and shared in-flight requests. They do not fetch elevation or surface-water data or generate chunks. Cancelling one consumer's future does not cancel another consumer's shared download.
+| Outcome | Combined query (`sampleEcoregion`) |
+| --- | --- |
+| Outside Earth | Empty outer `Optional`; no fetching. |
+| In bounds, recognized data | Present sample; name and biome are individually optional. |
+| In bounds, unknown/no-data pixel | Present sample with empty fields. |
+| Fetch failure, incompatible/unavailable service, or shutdown | Completes exceptionally with `TerrariumAPI.DataUnavailableException`. |
 
-`getEcoregion` returns the bundled dataset's `ECO_NAME`, such as `Changjiang Plain evergreen forests`. Treat this as a display name rather than a permanent identifier.
+The convenience queries return empty for either an outside-Earth position or an absent field. Names are display text, not stable dataset identifiers.
 
-`getMappedBiome` returns the base color-to-biome mapping selected for that Earth source, including its configured biome integration and installed biome mods. It is not the final generated biome: ocean depth/temperature, inland-water overrides, and underground placement are excluded. In particular, an unmapped ocean pixel does not cause an elevation fetch to choose an ocean biome.
+Callbacks may run on the completing thread. Keep them short, schedule world changes on the appropriate Minecraft thread, and avoid blocking the main server or tile-loading threads. Cancelling one caller's future does not cancel shared fetching.
 
-Outside Earth bounds, the combined query returns an empty outer result. An in-bounds pixel with no recognized region or mapping still returns a sample, with the corresponding fields empty. Convenience queries return empty for either case.
+## EarthProjection: Minecraft coordinates and scale
 
-Download/decoding failures, incompatible runtime sources, and service shutdown complete exceptionally with `TerrariumAPI.DataUnavailableException`. They do not become empty regions or substitute biomes. Consumers decide whether to retry, defer generation, or apply a deliberate fallback; temporary failures should not silently finalize missing cities.
+Obtain this from `context.projection()`. It captures the source's world zoom; its methods perform no I/O and remain usable without active tile services.
 
-Completion callbacks can execute on the completing thread. Keep callbacks short, use your own executor for expensive work, and dispatch Minecraft world changes to the appropriate server or generation thread. Avoid joining an incomplete result on the main server thread or a tile-loading thread. Normal completion-stage composition supplies callbacks without a separate Terrarium hook system.
+| Method | Returns | Purpose |
+| --- | --- | --- |
+| `zoom()` | `int` | Earth world zoom (`8..12`). |
+| `blockSpan()` | `int` | Total width and depth of Earth in blocks. |
+| `blockToGeo(blockX, blockZ)` | `Optional<GeoCoordinates>` | Geographic position of a block origin. |
+| `geoToBlock(latitude, longitude)` | `Optional<BlockCoordinates>` | Block containing a geographic position. |
+| `chunkBounds(chunkX, chunkZ)` | `Optional<GeoBounds>` | Outer edges of a full 16×16-block chunk. |
+| `blockBounds(minX, minZ, maxXExclusive, maxZExclusive)` | `Optional<GeoBounds>` | Outer edges of a block rectangle. |
+| `chunkFootprint(chunkX, chunkZ)` | `Optional<FootprintMetrics>` | Chunk bounds, dimensions in metres, and area in m². |
+| `blockFootprint(minX, minZ, maxXExclusive, maxZExclusive)` | `Optional<FootprintMetrics>` | The same measurements for a block rectangle. |
+| `metersPerBlockAtGeo(latitude, longitude)` | `OptionalDouble` | Local horizontal metres per block at a geographic point. |
+| `metersPerBlockAtBlock(blockX, blockZ)` | `OptionalDouble` | Local horizontal metres per block at a block origin. |
+| `projectToTile(blockX, blockZ, tileZoom)` | `Optional<WebMercatorTilePosition>` | Block origin → standard XYZ tile and offsets within it. |
+| `geoToTile(latitude, longitude, tileZoom)` | `Optional<WebMercatorTilePosition>` | Geographic point → XYZ tile, without rounding to a block first. |
+| `tileBounds(tileZoom, tileX, tileY)` | `GeoBounds` | Geographic edges of a standard XYZ tile. |
 
-## Runtime lifetime and caches
+**Coordinate rules:**
 
-Coordinate conversions remain usable independently of runtime state. Data queries require an active Terrarium ecoregion service whose normalized source URL matches the captured source. They do not initialize services or switch the active Earth profile. A source change or shutdown can therefore make data unavailable to a retained context.
+- Latitude and longitude are degrees. Minecraft X increases east; Minecraft Z increases south. Vertical Minecraft Y is separate from tile Y.
+- Valid blocks are in `[-blockSpan()/2, blockSpan()/2)` on both axes. Outside-Earth inputs return empty. Geographic input must be finite, with longitude in `[-180, 180]` and latitude within approximately ±85.05112878°.
+- `geoToBlock` uses flooring and clamps the global east/south endpoints to the last block. Exact origins returned by `blockToGeo` round-trip to the same block; arbitrary positions round-trip to block precision.
+- Chunk arguments are in chunks; rectangle arguments are in blocks. Rectangle minima are inclusive and maxima exclusive. Empty/reversed block rectangles throw `IllegalArgumentException`; rectangles outside Earth return empty.
 
-Reacquire the context from the appropriate active Earth generator after a world or registry reload, even if the source URL and zoom remain unchanged. The context captures resolved `Holder<Biome>` values belonging to that source's registry lifetime; a compatible tile service does not refresh those holders. Do not retain biome holders across registry or world lifetimes.
+Local scale varies with latitude. For an area, use a footprint method to account for the changing scale across its extent. For example, a 10×10-chunk city occupies 160×160 blocks, roughly 97.8 km wide at the equator at world zoom 8:
 
-In-flight queries always complete with a result or failure when their service closes. Repeated queries share the active cache; API objects do not create extra thread pools or caches.
+```java
+// minBlockX/minBlockZ are the city's northwest block coordinates.
+projection.blockFootprint(minBlockX, minBlockZ, minBlockX + 160, minBlockZ + 160)
+    .ifPresent(footprint -> {
+        double widthMeters = footprint.eastWestMetersAtCenterLatitude();
+        double areaSquareMeters = footprint.areaSquareMeters();
+        // Apply this physical size to your city's planning rules.
+    });
+```
 
-Ecoregion disk caches are isolated by normalized source URL. Existing unnamespaced cache files are left untouched and are not reused, so the first lookup after upgrading may download ecoregion tiles again. Terrain and surface-water cache formats are unaffected.
+## EarthGeometry: geographic calculations without a world
+
+These methods are static, perform no I/O, and need no generator or active services. Import `com.github.intplex.earth.EarthGeometry` to use them.
+
+| Static method | Returns | Purpose |
+| --- | --- | --- |
+| `geoToTile(latitude, longitude, tileZoom)` | `Optional<WebMercatorTilePosition>` | Geographic point → XYZ tile and offsets. |
+| `tileBounds(tileZoom, tileX, tileY)` | `GeoBounds` | Geographic edges of a standard XYZ tile. |
+| `tileRange(bounds, tileZoom)` | `Optional<TileRange>` | Compact range of all tiles covering a geographic rectangle. |
+| `measure(bounds)` | `Optional<FootprintMetrics>` | Geographic rectangle → dimensions in metres and area in m². |
+| `metersPerPixel(latitude, longitude, tileZoom, tileSize)` | `OptionalDouble` | Local horizontal metres per dataset pixel; `tileSize` is the image dimension. |
+| `distanceMeters(startLatitude, startLongitude, endLatitude, endLongitude)` | `OptionalDouble` | Shortest great-circle distance, including across the antimeridian. |
+
+`measure` and `distanceMeters` accept latitudes up to ±90°. Tile operations and pixel scale use the Mercator limit, `MAX_MERCATOR_LATITUDE` (approximately ±85.05112878°). Longitudes must be in `[-180, 180]` and all coordinates finite.
+
+Measurements use a sphere with radius `EARTH_RADIUS_METERS = 6_378_137.0` and circumference `EQUATORIAL_CIRCUMFERENCE_METERS`. They describe horizontal ground scale; terrain slopes, ellipsoidal surveying, and Minecraft's vertical scaling are outside this model.
+
+## Tile coordinates and your fetcher
+
+Dataset `tileZoom` (`0..30`) is independent of Earth world zoom (`8..12`). XYZ tile X increases east and tile Y increases south. `u` and `v` are offsets within a tile, both in `[0, 1)`:
+
+```text
+                 east: Minecraft +X / tile X / u →
+    northwest    +-----------------------------+
+    u=0, v=0     |                             |
+                 |            tile             |
+                 |                             |
+                 +-----------------------------+
+                 ↓ south: Minecraft +Z / tile Y / v
+```
+
+```java
+projection.projectToTile(blockX, blockZ, datasetZoom).ifPresent(tile -> {
+    // Your fetcher chooses its URL, usually /{zoom}/{tileX}/{tileY}.
+    int pixelX = (int) Math.floor(tile.u() * imageWidth);
+    int pixelY = (int) Math.floor(tile.v() * imageHeight);
+    // Fetch and sample your dataset using the address and pixel coordinates.
+});
+```
+
+For a whole area, call `EarthGeometry.tileRange(bounds, datasetZoom)`. Its maximum tile indices are **inclusive**; check `tileCount()` against your fetch budget before iterating. No list is allocated and no tiles are fetched. For a TMS source, derive its reversed row as `(1L << zoom) - 1 - tileY`.
+
+Tile bounds share edges. Points on internal east/south edges belong to the neighboring tile; range coverage excludes an exact east/south boundary from adding that neighbor. The global +180°/southern Mercator endpoints select the final tile with offset `Math.nextDown(1.0)`.
+
+## Result records
+
+Record fields below are accessed with methods, for example `point.latitude()`.
+
+| Record | Fields and meaning |
+| --- | --- |
+| `EarthProjection.GeoCoordinates` | `latitude`, `longitude` in degrees. |
+| `EarthProjection.BlockCoordinates` | `x`, `z` in blocks. |
+| `EarthProjection.GeoBounds` | `westLongitude`, `southLatitude`, `eastLongitude`, `northLatitude` in degrees; no antimeridian wrapping. |
+| `EarthProjection.WebMercatorTilePosition` | `zoom`, `tileX`, `tileY`, `u`, `v`. |
+| `EarthGeometry.TileRange` | `zoom`, `minTileX`, `minTileY`, `maxTileX`, `maxTileY`; `tileCount()` returns a `long`. |
+| `EarthGeometry.FootprintMetrics` | `bounds`, `northSouthMeters`, `eastWestMetersAtCenterLatitude`, `areaSquareMeters`. Height follows a meridian; width follows the middle parallel; area integrates the varying width. |
+| `EarthContext.EcoregionSample` | `ecoregionName` (`Optional<String>`), `mappedBiome` (`Optional<Holder<Biome>>`). |
+
+## Invalid inputs and lifetime
+
+- Invalid geographic points return empty. `measure` accepts zero extents; reversed/out-of-globe bounds return empty. `tileRange` requires positive area within Mercator bounds and returns empty otherwise.
+- Invalid tile zooms/addresses or nonpositive image dimensions throw `IllegalArgumentException`. `measure(null)` and `tileRange(null, zoom)` throw `NullPointerException` for a valid zoom.
+- Reacquire the context after a world or registry reload: captured biome holders belong to that registry lifetime. Geometry remains independent of runtime services; queries require a compatible active source.
+- Shutdown completes pending queries with a result or failure. Contexts reuse Terrarium's services and caches rather than creating their own.
