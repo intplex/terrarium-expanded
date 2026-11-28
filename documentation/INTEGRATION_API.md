@@ -6,7 +6,7 @@ All API types are in `com.github.intplex.earth`:
 
 | Type | Use it for |
 | --- | --- |
-| `TerrariumAPI` | Find an Earth context from a world's chunk generator. |
+| `TerrariumAPI` | Find an Earth context from a chunk generator or an underlying Earth biome source. |
 | `EarthContext` | Access that world's projection and query ecoregion names or mapped biomes. |
 | `EarthProjection` | Convert Minecraft coordinates using that world's zoom; measure block and chunk footprints. |
 | `EarthGeometry` | Static geographic and XYZ tile calculations, usable without an Earth world. |
@@ -32,11 +32,18 @@ var projection = context.projection();
 ```mermaid
 flowchart TD
     G["ChunkGenerator"] -->|"TerrariumAPI.findEarthContext(generator)"| C["EarthContext"]
+    B["Underlying Earth BiomeSource"] -->|"TerrariumAPI.findEarthContextFromBiomeSource(source)"| C
     C -->|"projection()"| P["EarthProjection<br/>Coordinates, tiles and scale<br/>No downloads"]
     C -->|"Async queries"| D["Ecoregion names and mapped biomes<br/>May load ecoregion tiles"]
 ```
 
-`findEarthContext(ChunkGenerator)` returns `Optional<EarthContext>` and performs no downloads or service initialization. A generator wrapper must expose Terrarium's biome source; otherwise pass its underlying Earth generator.
+`findEarthContext(ChunkGenerator)` inspects the generator's exposed biome source. If a wrapper hides Terrarium's Earth biome source, supply its underlying Earth generator, or pass the underlying biome source to `findEarthContextFromBiomeSource(BiomeSource)`:
+
+```java
+var earth = TerrariumAPI.findEarthContextFromBiomeSource(underlyingBiomeSource);
+```
+
+Both discovery methods return `Optional<EarthContext>`, returning empty for a non-Earth biome source and throwing `NullPointerException` for a null argument. They perform no downloads or service initialization and do not change the active runtime. Wrappers must supply their underlying Earth generator or biome source; discovery does not unwrap them automatically.
 
 For an optional integration, check that Terrarium is loaded **and its version supports this API** before loading your adapter. Compile against a compatible mod JAR, declare the supported version range where possible, and use Terrarium's runtime classes rather than bundling copies.
 
@@ -103,17 +110,17 @@ Obtain this from `context.projection()`. It captures the source's world zoom; it
 - `geoToBlock` uses flooring and clamps the global east/south endpoints to the last block. Exact origins returned by `blockToGeo` round-trip to the same block; arbitrary positions round-trip to block precision.
 - Chunk arguments are in chunks; rectangle arguments are in blocks. Rectangle minima are inclusive and maxima exclusive. Empty/reversed block rectangles throw `IllegalArgumentException`; rectangles outside Earth return empty.
 
-Local scale varies with latitude. For an area, use a footprint method to account for the changing scale across its extent. For example, a 10×10-chunk city occupies 160×160 blocks, roughly 97.8 km wide at the equator at world zoom 8:
+Real-world horizontal sizes at the equator are approximately:
 
-```java
-// minBlockX/minBlockZ are the city's northwest block coordinates.
-projection.blockFootprint(minBlockX, minBlockZ, minBlockX + 160, minBlockZ + 160)
-    .ifPresent(footprint -> {
-        double widthMeters = footprint.eastWestMetersAtCenterLatitude();
-        double areaSquareMeters = footprint.areaSquareMeters();
-        // Apply this physical size to your city's planning rules.
-    });
-```
+| World zoom | Metres per block | Width of 160 blocks |
+| --- | ---: | ---: |
+| 8 | 611.50 m | 97.84 km |
+| 9 | 305.75 m | 48.92 km |
+| 10 | 152.87 m | 24.46 km |
+| 11 | 76.44 m | 12.23 km |
+| 12 | 38.22 m | 6.11 km |
+
+Local scale varies with latitude: multiply the equatorial scale by `cos(latitude)` for local metres per block. Use `blockFootprint` or `chunkFootprint` for dimensions and area over an actual extent, accounting for the changing scale across it.
 
 ## EarthGeometry: geographic calculations without a world
 

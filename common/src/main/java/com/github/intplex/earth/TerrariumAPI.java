@@ -3,6 +3,7 @@ package com.github.intplex.earth;
 import com.github.intplex.earth.biome.EcoregionBiomeSource;
 import java.util.Objects;
 import java.util.Optional;
+import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 
 /** Supported integration entry point, shared by the Fabric and NeoForge builds. */
@@ -13,11 +14,22 @@ public final class TerrariumAPI {
     /**
      * Captures the supplied generator's Earth configuration without loading tiles
      * or initializing services. Wrappers exposing the Earth biome source work
-     * directly; otherwise the caller must supply its underlying Earth generator.
+     * directly; otherwise supply the underlying Earth generator or pass its biome
+     * source to {@link #findEarthContextFromBiomeSource(BiomeSource)}.
      */
     public static Optional<EarthContext> findEarthContext(ChunkGenerator generator) {
         Objects.requireNonNull(generator, "generator");
-        if (!(generator.getBiomeSource() instanceof EcoregionBiomeSource source)) {
+        return findEarthContextFromBiomeSource(generator.getBiomeSource());
+    }
+
+    /**
+     * Captures the supplied Earth biome source's configuration without loading
+     * tiles or initializing services. For wrappers, supply the underlying source.
+     * Returns empty for a non-Earth source; null throws {@link NullPointerException}.
+     */
+    public static Optional<EarthContext> findEarthContextFromBiomeSource(BiomeSource biomeSource) {
+        Objects.requireNonNull(biomeSource, "biomeSource");
+        if (!(biomeSource instanceof EcoregionBiomeSource source)) {
             return Optional.empty();
         }
         return Optional.of(new EarthContext(source.zoom(), source.biomesBaseUrl(), source.baseBiomeMappings()));
