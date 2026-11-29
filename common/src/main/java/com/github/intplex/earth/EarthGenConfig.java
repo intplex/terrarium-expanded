@@ -29,7 +29,7 @@ public final class EarthGenConfig {
     public static final int HALF_SPAN = EARTH_BLOCK_SPAN / 2;
     public static final double MIN_LONGITUDE = -180.0;
     public static final double MAX_LONGITUDE = 180.0;
-    public static final double MAX_MERCATOR_LATITUDE = 85.0511287798066;
+    public static final double MAX_MERCATOR_LATITUDE = EarthGeometry.MAX_MERCATOR_LATITUDE;
 
     public static final int DEFAULT_SEA_LEVEL = 63;
     @Deprecated(forRemoval = false)
@@ -49,7 +49,7 @@ public final class EarthGenConfig {
 
     public static final double MAX_ABOVE_SEA_METERS = 8900.0;
     public static final double OCEAN_FLOOR_DEPTH_METERS = 4000.0;
-    private static final double EARTH_EQUATOR_CIRCUMFERENCE_METERS = 40075016.68557849;
+    private static final double EARTH_EQUATOR_CIRCUMFERENCE_METERS = EarthGeometry.EQUATORIAL_CIRCUMFERENCE_METERS;
     private static volatile int activeZoom = DEFAULT_ZOOM;
     private static volatile int activeMaxTerrainY = DEFAULT_MAX_MOUNTAIN_Y;
     private static volatile int configuredMaxMountainY = DEFAULT_MAX_MOUNTAIN_Y;
@@ -311,13 +311,26 @@ public final class EarthGenConfig {
             return Optional.empty();
         }
 
-        double span = blockSpanForZoom(validatedZoom);
-        double normalizedX = globalPixel.x() / span;
-        double normalizedY = globalPixel.y() / span;
-        double longitude = normalizedX * 360.0 - 180.0;
-        double mercatorN = Math.PI * (1.0 - (2.0 * normalizedY));
-        double latitude = Math.toDegrees(Math.atan(Math.sinh(mercatorN)));
-        return Optional.of(new GeoCoordinates(latitude, longitude));
+        return Optional.of(globalPixelToGeo(globalPixel.x(), globalPixel.y(), validatedZoom));
+    }
+
+    // Unlike block positions, bounding edges may include the eastern/southern extent.
+    static GeoCoordinates blockBoundaryToGeo(long blockX, long blockZ, int zoom) {
+        int validatedZoom = validateZoom(zoom);
+        int halfSpan = halfSpanForZoom(validatedZoom);
+        if (blockX < -halfSpan || blockX > halfSpan || blockZ < -halfSpan || blockZ > halfSpan) {
+            throw new IllegalArgumentException("Block boundary outside Earth extent");
+        }
+        return globalPixelToGeo(blockX + halfSpan, blockZ + halfSpan, validatedZoom);
+    }
+
+    private static GeoCoordinates globalPixelToGeo(long globalX, long globalY, int zoom) {
+        double span = blockSpanForZoom(zoom);
+        double normalizedX = globalX / span;
+        double normalizedY = globalY / span;
+        double longitude = EarthGeometry.longitudeAtNormalizedX(normalizedX);
+        double latitude = EarthGeometry.latitudeAtNormalizedY(normalizedY);
+        return new GeoCoordinates(latitude, longitude);
     }
 
     public static Optional<BlockCoordinates> geoToBlock(double latitude, double longitude) {
@@ -326,25 +339,12 @@ public final class EarthGenConfig {
 
     public static Optional<BlockCoordinates> geoToBlock(double latitude, double longitude, int zoom) {
         int validatedZoom = validateZoom(zoom);
-        if (!Double.isFinite(latitude) || !Double.isFinite(longitude)) {
-            return Optional.empty();
-        }
-        if (latitude < -MAX_MERCATOR_LATITUDE || latitude > MAX_MERCATOR_LATITUDE) {
-            return Optional.empty();
-        }
-        if (longitude < MIN_LONGITUDE || longitude > MAX_LONGITUDE) {
-            return Optional.empty();
-        }
-
-        double normalizedX = (longitude - MIN_LONGITUDE) / 360.0;
-        double latitudeRadians = Math.toRadians(latitude);
-        double normalizedY = (1.0 - (Math.log(Math.tan(latitudeRadians) + (1.0 / Math.cos(latitudeRadians))) / Math.PI)) / 2.0;
-
-        int span = blockSpanForZoom(validatedZoom);
-        int globalX = clampGlobalPixel((int) Math.floor(normalizedX * span), validatedZoom);
-        int globalY = clampGlobalPixel((int) Math.floor(normalizedY * span), validatedZoom);
         int halfSpan = halfSpanForZoom(validatedZoom);
-        return Optional.of(new BlockCoordinates(globalX - halfSpan, globalY - halfSpan));
+        // Each block is one cell in this finer XYZ grid. This is pure geometry,
+        // with the same edge ownership as dataset tiles; no tiles are fetched.
+        int blockGridZoom = validatedZoom + Integer.numberOfTrailingZeros(TILE_SIZE);
+        return EarthGeometry.geoToTile(latitude, longitude, blockGridZoom)
+            .map(point -> new BlockCoordinates(point.tileX() - halfSpan, point.tileY() - halfSpan));
     }
 
     public static double decodeTerrariumMeters(int red, int green, int blue) {
@@ -414,10 +414,6 @@ public final class EarthGenConfig {
             return null;
         }
         return new GlobalPixel(globalPxX, globalPxY);
-    }
-
-    private static int clampGlobalPixel(int value, int zoom) {
-        return Math.max(0, Math.min(blockSpanForZoom(zoom) - 1, value));
     }
 
     private static TileSamplePoint projectBlockToTileInternal(
