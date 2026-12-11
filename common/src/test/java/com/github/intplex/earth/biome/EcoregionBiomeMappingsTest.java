@@ -171,6 +171,68 @@ class EcoregionBiomeMappingsTest {
     }
 
     @Test
+    void cataloguePreservesQuotedMetadataAlongsideBiomeSelections() {
+        String csv = HEADER + """
+
+            #112233,"Eco ""quoted"", name","Biome ""quoted"", name","Realm ""quoted"", name",,,,,,,minecraft:plains
+            """;
+
+        EcoregionBiomeMappings.MappingCatalogue catalogue =
+            EcoregionBiomeMappings.parseCatalogueCsv(new StringReader(csv));
+        EcoregionBiomeMappings.EcoregionMetadata metadata = catalogue.metadata().get(0x112233);
+
+        assertEquals("Eco \"quoted\", name", metadata.ecoregionName());
+        assertEquals("Biome \"quoted\", name", metadata.biomeName());
+        assertEquals("Realm \"quoted\", name", metadata.realm());
+        assertEquals(Identifier.parse("minecraft:plains"), catalogue.biomeSelections().get(0x112233).fallbackBiomeId());
+        assertThrows(UnsupportedOperationException.class, () -> catalogue.metadata().clear());
+        assertThrows(UnsupportedOperationException.class, () -> catalogue.biomeSelections().clear());
+    }
+
+    @Test
+    void parseMappingsCsvRejectsConflictingDuplicateMetadata() {
+        for (String metadata : new String[] {
+            "Other Eco,Test Biome,Nearctic",
+            "Test Eco,Other Biome,Nearctic",
+            "Test Eco,Test Biome,Palearctic"
+        }) {
+            String csv = HEADER + "\n"
+                + "#112233,Test Eco,Test Biome,Nearctic,,,,,,,minecraft:plains\n"
+                + "#112233," + metadata + ",,,,,,,minecraft:plains\n";
+
+            IllegalStateException exception = assertThrows(
+                IllegalStateException.class,
+                () -> EcoregionBiomeMappings.parseMappingsCsv(new StringReader(csv))
+            );
+            assertTrue(exception.getMessage().contains("Conflicting ecoregion metadata"));
+        }
+    }
+
+    @Test
+    void catalogueAcceptsIdenticalDuplicateColors() {
+        String csv = HEADER + """
+
+            #112233,Test Eco,Test Biome,Nearctic,,,,,,,minecraft:plains
+            #112233,Test Eco,Test Biome,Nearctic,,,,,,,minecraft:plains
+            """;
+
+        EcoregionBiomeMappings.MappingCatalogue catalogue =
+            EcoregionBiomeMappings.parseCatalogueCsv(new StringReader(csv));
+
+        assertEquals(1, catalogue.biomeSelections().size());
+        assertEquals(1, catalogue.metadata().size());
+    }
+
+    @Test
+    void ecoregionNameForColorUsesSourceNameAndLeavesUnknownColorsEmpty() {
+        assertEquals(
+            "Changjiang Plain evergreen forests",
+            EcoregionBiomeMappings.ecoregionNameForColor(0x004928).orElseThrow()
+        );
+        assertTrue(EcoregionBiomeMappings.ecoregionNameForColor(0x000000).isEmpty());
+    }
+
+    @Test
     void parseMappingsCsvRejectsInvalidProviderBiome() {
         String csv = HEADER + """
 

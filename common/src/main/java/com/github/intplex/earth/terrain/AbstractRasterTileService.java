@@ -1,6 +1,7 @@
 package com.github.intplex.earth.terrain;
 
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -21,6 +22,10 @@ abstract class AbstractRasterTileService<T extends WeightedCacheValue> implement
 
     public final T requireTile(TileKey key) {
         return store.requireTile(key);
+    }
+
+    public final CompletionStage<T> requireTileAsync(TileKey key) {
+        return store.requireTileAsync(key);
     }
 
     final T getOrLoad(TileKey key) {
@@ -60,6 +65,7 @@ abstract class AbstractRasterTileService<T extends WeightedCacheValue> implement
 
     @Override
     public void close() {
+        store.close();
         if (!ownsExecutor) {
             return;
         }

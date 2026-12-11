@@ -9,6 +9,9 @@ Terrarium Expanded includes integrations for:
 - Nature's Spirit
 - Datapacks that increase the world's minimum or maximum Y level
 
+Mod developers can use the **[integration API](documentation/INTEGRATION_API.md)** for Earth coordinates,
+XYZ tile addressing, and elevation-free ecoregion and mapped-biome queries.
+
 > [!IMPORTANT]
 > **Requirements**
 > - Minecraft `1.21.11`

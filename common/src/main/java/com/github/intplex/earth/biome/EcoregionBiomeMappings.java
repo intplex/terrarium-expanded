@@ -36,7 +36,7 @@ public final class EcoregionBiomeMappings {
     private static final List<BiomeProvider> AUTO_PROVIDER_TIE_BREAK_ORDER =
         List.of(BiomeProvider.REGIONS_UNEXPLORED, BiomeProvider.BIOMES_O_PLENTY, BiomeProvider.NATURES_SPIRIT);
     private static final Logger LOGGER = LoggerFactory.getLogger("terrarium_expanded.worldgen");
-    private static volatile Map<Integer, BiomeSelectionIds> cachedColorToBiomeIds;
+    private static volatile MappingCatalogue cachedCatalogue;
     private static volatile boolean loggedProviderState;
 
     private EcoregionBiomeMappings() {
@@ -57,21 +57,36 @@ public final class EcoregionBiomeMappings {
     }
 
     public static Map<Integer, BiomeSelectionIds> requireColorToBiomeIds() {
-        Map<Integer, BiomeSelectionIds> local = cachedColorToBiomeIds;
+        return requireCatalogue().biomeSelections();
+    }
+
+    /** Returns the source ecoregion name for a 24-bit RGB catalogue color. */
+    public static Optional<String> ecoregionNameForColor(int rgb) {
+        return Optional.ofNullable(requireCatalogue().metadata().get(rgb))
+            .map(EcoregionMetadata::ecoregionName)
+            .filter(name -> !name.isBlank());
+    }
+
+    private static MappingCatalogue requireCatalogue() {
+        MappingCatalogue local = cachedCatalogue;
         if (local != null) {
             return local;
         }
         synchronized (EcoregionBiomeMappings.class) {
-            local = cachedColorToBiomeIds;
+            local = cachedCatalogue;
             if (local == null) {
-                local = loadColorToBiomeIds();
-                cachedColorToBiomeIds = local;
+                local = loadCatalogue();
+                cachedCatalogue = local;
             }
             return local;
         }
     }
 
     static Map<Integer, BiomeSelectionIds> parseMappingsCsv(Reader reader) {
+        return parseCatalogueCsv(reader).biomeSelections();
+    }
+
+    static MappingCatalogue parseCatalogueCsv(Reader reader) {
         try (BufferedReader buffered = new BufferedReader(reader)) {
             String header = buffered.readLine();
             if (header == null) {
@@ -87,6 +102,7 @@ public final class EcoregionBiomeMappings {
             }
 
             Map<Integer, BiomeSelectionIds> mappings = new HashMap<>();
+            Map<Integer, EcoregionMetadata> metadata = new HashMap<>();
             String line;
             int lineNumber = 1;
             while ((line = buffered.readLine()) != null) {
@@ -100,6 +116,11 @@ public final class EcoregionBiomeMappings {
                 }
 
                 String colorHex = cells.get(0).trim();
+                EcoregionMetadata ecoregionMetadata = new EcoregionMetadata(
+                    cells.get(1).trim(),
+                    cells.get(2).trim(),
+                    cells.get(3).trim()
+                );
                 String bopBiomeId = cells.get(4).trim();
                 String bopPriority = cells.get(5).trim();
                 String regionsUnexploredBiomeId = cells.get(6).trim();
@@ -149,31 +170,37 @@ public final class EcoregionBiomeMappings {
                         "Conflicting biome ids for color " + colorHex + ": " + previous + " vs " + mapping
                     );
                 }
+                EcoregionMetadata previousMetadata = metadata.putIfAbsent(color, ecoregionMetadata);
+                if (previousMetadata != null && !previousMetadata.equals(ecoregionMetadata)) {
+                    throw new IllegalStateException(
+                        "Conflicting ecoregion metadata for color " + colorHex + " at line " + lineNumber
+                    );
+                }
             }
 
             if (mappings.isEmpty()) {
                 throw new IllegalStateException("Ecoregion biome mapping CSV did not contain any rows");
             }
-            return Map.copyOf(mappings);
+            return new MappingCatalogue(Map.copyOf(mappings), Map.copyOf(metadata));
         } catch (IOException exception) {
             throw new IllegalStateException("Failed reading ecoregion biome mapping CSV", exception);
         }
     }
 
-    private static Map<Integer, BiomeSelectionIds> loadColorToBiomeIds() {
+    private static MappingCatalogue loadCatalogue() {
         InputStream stream = EcoregionBiomeMappings.class.getResourceAsStream(RESOURCE_PATH);
         if (stream == null) {
             throw new IllegalStateException("Missing ecoregion biome mapping resource: " + RESOURCE_PATH);
         }
 
-        Map<Integer, BiomeSelectionIds> byColor;
+        MappingCatalogue catalogue;
         try (InputStream input = stream;
              InputStreamReader reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
-            byColor = parseMappingsCsv(reader);
+            catalogue = parseCatalogueCsv(reader);
         } catch (IOException exception) {
             throw new IllegalStateException("Failed loading ecoregion biome mapping resource: " + RESOURCE_PATH, exception);
         }
-        return byColor;
+        return catalogue;
     }
 
     static ResolvedBiomeMapping resolveMappings(
@@ -545,6 +572,15 @@ public final class EcoregionBiomeMappings {
         }
         cells.add(cell.toString());
         return cells;
+    }
+
+    record MappingCatalogue(
+        Map<Integer, BiomeSelectionIds> biomeSelections,
+        Map<Integer, EcoregionMetadata> metadata
+    ) {
+    }
+
+    record EcoregionMetadata(String ecoregionName, String biomeName, String realm) {
     }
 
     public enum BiomeProvider {

@@ -21,6 +21,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalDouble;
 import java.util.function.Predicate;
@@ -156,6 +157,11 @@ public final class EcoregionBiomeSource extends BiomeSource {
 
     public EarthGenerationProfile generationProfile() {
         return profile;
+    }
+
+    /** Returns this source's resolved ecoregion mappings before water and cave overrides. */
+    public Map<Integer, Holder<Biome>> baseBiomeMappings() {
+        return Map.copyOf(mappings.byColor());
     }
 
     public int zoom() {

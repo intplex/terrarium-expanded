@@ -1,8 +1,19 @@
 package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
+import com.sun.net.httpserver.HttpServer;
+import java.awt.image.BufferedImage;
+import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -32,5 +43,43 @@ class EcoregionTileServiceTest {
     void defaultMemoryCacheIsReducedForLargerTiles() {
         assertTrue(EcoregionTileService.DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES > 0L);
         assertTrue(EcoregionTileService.DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES < TerrariumTileService.DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES);
+    }
+
+    @Test
+    void productionServicesReuseOfflineTilesAcrossSourceUrls(@TempDir Path gameDir) throws Exception {
+        Path tilePath = gameDir.resolve("cache/terrarium_expanded/ecoregions/8/12/34.png");
+        Files.createDirectories(tilePath.getParent());
+        int size = EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE;
+        BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
+        image.setRGB(17, 29, 0x123456);
+        assertTrue(ImageIO.write(image, "png", tilePath.toFile()));
+
+        AtomicInteger requests = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                requests.incrementAndGet();
+                exchange.sendResponseHeaders(404, -1);
+            }
+        });
+        server.start();
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            for (String sourcePath : new String[] {"/first", "/second"}) {
+                String baseUrl = "http://127.0.0.1:" + server.getAddress().getPort() + sourcePath;
+                try (EcoregionTileService service = EcoregionTileService.create(
+                    gameDir, baseUrl, new TerrariumRuntimeConfig.TileLayerConfig(0),
+                    EcoregionTileService.DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES, 0, executor, false
+                )) {
+                    EcoregionTile tile = service.requireTileAsync(new TileKey(12, 34))
+                        .toCompletableFuture().get(5, TimeUnit.SECONDS);
+                    assertEquals(0x123456, tile.sampleColorRgb(17, 29));
+                }
+            }
+            assertEquals(0, requests.get(), "offline tiles must be reused without downloading from either source");
+        } finally {
+            executor.shutdownNow();
+            server.stop(0);
+        }
     }
 }

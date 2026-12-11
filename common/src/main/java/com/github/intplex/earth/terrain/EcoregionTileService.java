@@ -128,13 +128,16 @@ public final class EcoregionTileService extends AbstractRasterTileService<Ecoreg
         return URI.create(normalizedBaseUrl + "/" + EarthGenConfig.ECOREGION_SOURCE_ZOOM + "/" + key.x() + "/" + key.y() + ".png");
     }
 
-    private static String normalizeBaseUrl(String baseUrl) {
+    static String normalizeBaseUrl(String baseUrl) {
         String trimmed = Objects.requireNonNull(baseUrl, "baseUrl").trim();
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("baseUrl must not be blank");
         }
-        if (trimmed.endsWith("/")) {
-            return trimmed.substring(0, trimmed.length() - 1);
+        while (trimmed.endsWith("/")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1);
+        }
+        if (trimmed.isEmpty()) {
+            throw new IllegalArgumentException("baseUrl must not be blank");
         }
         return trimmed;
     }

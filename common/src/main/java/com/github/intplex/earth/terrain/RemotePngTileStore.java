@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -41,6 +42,8 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
 
     private final MemoryWeightedCache<T> memoryCache;
     private final ConcurrentMap<TileKey, CompletableFuture<T>> inFlight;
+    private final Object lifecycleLock = new Object();
+    private volatile boolean closed;
 
     RemotePngTileStore(StoreConfig<T> config) {
         Objects.requireNonNull(config, "config");
@@ -55,6 +58,7 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
     }
 
     T requireTile(TileKey key) {
+        requireOpen();
         T cached = memoryCache.get(key);
         if (cached != null) {
             return cached;
@@ -65,7 +69,24 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
         return loaded;
     }
 
+    CompletableFuture<T> requireTileAsync(TileKey key) {
+        if (closed) {
+            return CompletableFuture.failedFuture(closedException());
+        }
+        T cached = memoryCache.get(key);
+        if (cached != null) {
+            return CompletableFuture.completedFuture(cached);
+        }
+        // This dependent future belongs to the caller. Cancelling it must not
+        // cancel the shared load used by other callers and prefetches.
+        return getOrStartLoad(key).thenApply(tile -> {
+            prefetchNeighbors(key);
+            return tile;
+        });
+    }
+
     T getOrLoad(TileKey key) {
+        requireOpen();
         T cached = memoryCache.get(key);
         if (cached != null) {
             return cached;
@@ -84,10 +105,20 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
     }
 
     private CompletableFuture<T> getOrStartLoad(TileKey key) {
-        CompletableFuture<T> future = new CompletableFuture<>();
-        CompletableFuture<T> existing = inFlight.putIfAbsent(key, future);
-        if (existing != null) {
-            return existing;
+        CompletableFuture<T> future;
+        synchronized (lifecycleLock) {
+            if (closed) {
+                return CompletableFuture.failedFuture(closedException());
+            }
+            T cached = memoryCache.get(key);
+            if (cached != null) {
+                return CompletableFuture.completedFuture(cached);
+            }
+            future = new CompletableFuture<>();
+            CompletableFuture<T> existing = inFlight.putIfAbsent(key, future);
+            if (existing != null) {
+                return existing;
+            }
         }
 
         // Publish before scheduling: completion may run inline for an already
@@ -111,7 +142,36 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
         return future;
     }
 
+    void close() {
+        List<CompletableFuture<T>> pending;
+        synchronized (lifecycleLock) {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            pending = List.copyOf(inFlight.values());
+            inFlight.clear();
+        }
+        // Complete outside the lock: consumer continuations may run inline.
+        // In particular, queued tasks discarded by executor shutdown must not
+        // leave the published load futures unfinished.
+        for (CompletableFuture<T> future : pending) {
+            future.completeExceptionally(closedException());
+        }
+    }
+
+    private void requireOpen() {
+        if (closed) {
+            throw closedException();
+        }
+    }
+
+    private static TileUnavailableException closedException() {
+        return new TileUnavailableException("Tile service is closed");
+    }
+
     private T loadTileBlocking(TileKey key) {
+        requireOpen();
         T memoryHit = memoryCache.get(key);
         if (memoryHit != null) {
             return memoryHit;
@@ -133,6 +193,7 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
             loaded = downloadAndPersistTile(key, tilePath);
         }
 
+        requireOpen();
         memoryCache.put(key, loaded);
         return loaded;
     }
@@ -181,7 +242,7 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
     }
 
     private void prefetchNeighbors(TileKey center) {
-        if (prefetchRadius <= 0) {
+        if (closed || prefetchRadius <= 0) {
             return;
         }
         for (int dx = -prefetchRadius; dx <= prefetchRadius; dx++) {
