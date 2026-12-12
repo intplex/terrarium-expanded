@@ -129,3 +129,6 @@ runs/
 
 *.tmp.md
 *.lpk
+
+# Local Python investigation/test bytecode.
+__pycache__/

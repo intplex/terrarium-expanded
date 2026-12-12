@@ -1,13 +1,10 @@
 package com.github.intplex.visualtest;
 
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
@@ -64,13 +61,7 @@ final class FoundationFiles {
     }
 
     static void writeRecord(Path destination, JsonObject record) throws IOException {
-        Path temporary = destination.resolveSibling(destination.getFileName() + ".partial");
-        Files.writeString(temporary, new GsonBuilder().setPrettyPrinting().create().toJson(record) + "\n");
-        try {
-            Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException ignored) {
-            Files.move(temporary, destination, StandardCopyOption.REPLACE_EXISTING);
-        }
+        AtomicFiles.writeRecord(destination, record);
     }
 
     static String sha256(Path file) throws IOException {

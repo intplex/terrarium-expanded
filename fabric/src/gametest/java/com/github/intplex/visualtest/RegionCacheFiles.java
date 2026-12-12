@@ -232,6 +232,13 @@ final class RegionCacheFiles {
             return result;
         }
 
+        /** Observe bytes without publishing or closing the shared cache session. */
+        JsonObject observe() throws IOException {
+            Map<String, String> hashes = new LinkedHashMap<>();
+            before.forEach(value -> hashes.put(value.getAsJsonObject().get("path").getAsString(), value.getAsJsonObject().get("sha256").getAsString()));
+            return receipt(snapshot(cache, hashes));
+        }
+
         JsonObject finish() throws IOException {
             if (finished != null) return finished.deepCopy();
             Map<String, String> hashes = new LinkedHashMap<>();

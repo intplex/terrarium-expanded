@@ -44,8 +44,10 @@ final class RegionReviewGameTest {
     private final JsonArray stages = new JsonArray();
     private JsonObject activeStage;
     private String phase = "setup";
+    private ClientGameTestContext fileContext;
 
     void runTest(ClientGameTestContext context) {
+        fileContext = context;
         Instant start = Instant.now();
         manifest.addProperty("schemaVersion", 1);
         manifest.addProperty("runId", System.getProperty("terrarium.visualTest.runId"));
@@ -66,6 +68,7 @@ final class RegionReviewGameTest {
         results.add("comparison", comparison);
         Path world = null;
         RegionCacheFiles.Session cache = null;
+        LiveReviewSession liveReview = null;
         Throwable error = null;
         boolean terrainAssertionFailed = false;
         try {
@@ -236,6 +239,7 @@ final class RegionReviewGameTest {
                     diagnostics.addProperty("durationMillis", (System.nanoTime() - extractionStart) / 1_000_000);
                     diagnostics.addProperty("completedTick", (int) server.computeOnServer(s -> s.getTickCount()));
                     manifest.add("diagnostics", diagnostics);
+                    manifest.add("investigations", server.computeOnServer(s -> TerrainInvestigationEvidence.capture(s, bounds, run)));
                     checkpoint("assertions");
                     if (diagnostics.has("assertions")) diagnostics.getAsJsonArray("assertions").forEach(assertions::add);
                     RegionMeasurements.evaluate(scenario.request().getAsJsonArray("expectations"), diagnostics, assertions);
@@ -303,8 +307,33 @@ final class RegionReviewGameTest {
                             observation.addProperty("readiness", "pose-confirmed; official download and render waits completed; five further ticks");
                             observation.addProperty("status", "complete");
                             observation.addProperty("durationMillis", (System.nanoTime() - captureStart) / 1_000_000);
-                            FoundationFiles.writeRecord(run.resolve("captures/" + id + ".json"), observation);
+                            writeRecord(run.resolve("captures/" + id + ".json"), observation);
                             assertion("initial-capture:" + id, true, width + "x" + height + " decoded PNG", observation, relative(png));
+                        }
+                        if (Boolean.getBoolean("terrarium.visualTest.liveReview")) {
+                            server.runOnServer(s -> require(s.saveEverything(true, true, true), "Initial review save failed"));
+                            manifest.addProperty("initialReviewSaveTick", (int) server.computeOnServer(s -> s.getTickCount()));
+                            manifest.add("data", cache.observe());
+                            finishStage("passed", "Fixed captures complete; same client retained for review");
+                            writeReport();
+                            Files.copy(run.resolve("report.html"), run.resolve("report.initial.html"));
+                            Files.createDirectory(run.resolve("review-baseline"));
+                            checkpoint("live-review");
+                            for (String name : List.of("manifest.json", "results.json", "report.html"))
+                                Files.copy(run.resolve(name), run.resolve("review-baseline").resolve(name));
+                            JsonObject initialArtifacts = new JsonObject();
+                            JsonArray immutableArtifacts = new JsonArray();
+                            for (var value : RegionArtifacts.inventory(run, manifest)) {
+                                String path = value.getAsJsonObject().get("path").getAsString();
+                                if (path.startsWith("images/") || path.startsWith("data/") || path.startsWith("captures/")
+                                    || path.startsWith("review-baseline/") || path.startsWith("configuration/datapack/")
+                                    || List.of("scenario.json", "report.initial.html", "configuration/resolved-earth-preset.json", "configuration/source-identity.json").contains(path)) immutableArtifacts.add(value);
+                            }
+                            initialArtifacts.addProperty("policy", "Immutable initial observations; final root manifest/results/report and save-validation bookkeeping may advance normally.");
+                            initialArtifacts.add("artifacts", immutableArtifacts);
+                            writeRecord(run.resolve("review-baseline/artifacts.json"), initialArtifacts);
+                            liveReview = new LiveReviewSession(run, bounds, manifest, context);
+                            liveReview.review(context, server, connection, cache);
                         }
                     }
                     checkpoint("save");
@@ -318,10 +347,15 @@ final class RegionReviewGameTest {
                             manifest.addProperty("failureRetentionSaveCompletedTick", (int) server.computeOnServer(s -> s.getTickCount()));
                         } catch (Throwable saveFailure) { manifest.addProperty("failureRetentionSaveFailure", saveFailure.toString()); }
                     }
-                    server.runOnServer(s -> chunks.forEach(p -> s.overworld().getChunkSource().removeTicketWithRadius(TicketType.FORCED, p, 0)));
+                    try {
+                        if (liveReview != null) liveReview.releaseTickets(server);
+                    } finally {
+                        server.runOnServer(s -> chunks.forEach(p -> s.overworld().getChunkSource().removeTicketWithRadius(TicketType.FORCED, p, 0)));
+                    }
                 }
             }
             manifest.addProperty("serverClosedNormally", true);
+            if (liveReview != null) liveReview.closed(true);
             JsonObject saved = EarthWorldEvidence.inspectSavedWorld(world, scenario.seedLong(), scenario.resolvedPreset());
             manifest.add("savedWorld", saved);
             updateCoverage(scenario, saved);
@@ -337,6 +371,7 @@ final class RegionReviewGameTest {
             if (terrainAssertionFailed) throw new TerrainAssertionFailure("Generated-world semantic assertions failed; captures and save retained");
             results.addProperty("status", "passed");
         } catch (Throwable failure) {
+            if (liveReview != null) try { liveReview.closed(false); } catch (Exception closeFailure) { failure.addSuppressed(closeFailure); }
             error = failure;
             results.addProperty("status", failure instanceof ScenarioDefinition.ConfigurationException c && c.code().equals("out-of-scope") ? "unsupported" : "failed");
             String category = failure instanceof ScenarioDefinition.ConfigurationException ? "configuration" : failure instanceof TerrainAssertionFailure ? "terrain" : phase.equals("capture") ? "capture" : "infrastructure";
@@ -354,7 +389,9 @@ final class RegionReviewGameTest {
         } finally {
             try {
                 if (cache != null) {
-                    manifest.add("data", cache.finish());
+                    JsonObject retainedCache = publishIo(cache::finish);
+                    if (manifest.has("initialReviewSaveTick") && manifest.has("data")) manifest.add("reviewCacheRetention", retainedCache);
+                    else manifest.add("data", retainedCache);
                     if (!"passed".equals(results.get("status").getAsString())) manifest.add("sourceArchive", SourceArchive.archive(run, manifest.getAsJsonObject("data")));
                     if (manifest.has("region") && manifest.has("runtime")) recordComparability();
                 }
@@ -381,7 +418,7 @@ final class RegionReviewGameTest {
                     error = new IllegalStateException("Required artifacts are missing");
                 }
                 checkpoint("report");
-                RegionReport.write(run, manifest, results);
+                writeReport();
                 finishStage("passed", "Offline report written");
                 RegionBundle.completeStages(stages, manifest.has("expectedStartupFailure"));
                 manifest.addProperty("finishedAt", Instant.now().toString());
@@ -405,14 +442,14 @@ final class RegionReviewGameTest {
                 }
                 manifest.add("status", results.get("status"));
                 manifest.add("artifacts", inventory);
-                RegionReport.write(run, manifest, results);
+                writeReport();
                 manifest.add("artifacts", RegionArtifacts.inventory(run, manifest));
                 checkpoint(phase);
             } catch (Throwable finalization) {
                 if (error != null) error.addSuppressed(finalization); else error = finalization;
                 results.addProperty("status", "failed"); results.addProperty("failureCategory", "infrastructure");
                 results.addProperty("finalizationFailure", finalization.toString());
-                try { FoundationFiles.writeRecord(run.resolve("results.json"), results); } catch (Exception ignored) { }
+                try { writeRecord(run.resolve("results.json"), results); } catch (Exception ignored) { }
                 // Also overrides the expected-configuration branch's pending return.
                 throw new AssertionError("Region evidence finalization failed: " + run, finalization);
             }
@@ -560,6 +597,34 @@ final class RegionReviewGameTest {
         JsonObject baseline = new JsonObject(); baseline.addProperty("status", "not_requested");
         comparison.add("baselineComparison", baseline); manifest.add("comparability", comparison);
     }
+    @FunctionalInterface private interface Publication<T> { T run() throws Exception; }
+
+    /** Atomic replacement can briefly retry a Windows reader lock; official waits keep game phases advancing. */
+    private <T> T publishIo(Publication<T> action) throws Exception {
+        var worker = CompletableFuture.supplyAsync(() -> {
+            try { return action.run(); }
+            catch (Exception failure) { throw new java.util.concurrent.CompletionException(failure); }
+        });
+        fileContext.waitFor(client -> worker.isDone(), 6000);
+        try { return worker.join(); }
+        catch (java.util.concurrent.CompletionException wrapped) {
+            Throwable cause = wrapped.getCause();
+            if (cause instanceof Exception failure) throw failure;
+            if (cause instanceof Error fatal) throw fatal;
+            throw new IllegalStateException("Unexpected evidence publication failure", cause);
+        }
+    }
+
+    private void writeRecord(Path path, JsonObject value) throws Exception {
+        JsonObject snapshot = value.deepCopy();
+        publishIo(() -> { FoundationFiles.writeRecord(path, snapshot); return null; });
+    }
+
+    private void writeReport() throws Exception {
+        JsonObject manifestSnapshot = manifest.deepCopy(), resultsSnapshot = results.deepCopy();
+        publishIo(() -> { RegionReport.write(run, manifestSnapshot, resultsSnapshot); return null; });
+    }
+
     private void checkpoint(String stage) throws Exception {
         if (!stage.equals(phase) || activeStage == null) {
             finishStage("passed", "Stage completed");
@@ -570,8 +635,8 @@ final class RegionReviewGameTest {
             stages.add(activeStage);
         }
         phase = stage; results.addProperty("phase", phase);
-        FoundationFiles.writeRecord(run.resolve("manifest.json"), manifest);
-        FoundationFiles.writeRecord(run.resolve("results.json"), results);
+        writeRecord(run.resolve("manifest.json"), manifest);
+        writeRecord(run.resolve("results.json"), results);
     }
     private void finishStage(String status, String evidence) {
         if (activeStage != null && "running".equals(activeStage.get("status").getAsString())) {
@@ -601,7 +666,7 @@ final class RegionReviewGameTest {
             entry.addProperty("evidence", "manifest.json#world and #savedWorld; complete profile verified with Minecraft codec");
         }
         ledger.add("scenarioId", manifest.get("scenarioId"));
-        FoundationFiles.writeRecord(ledgerPath, ledger);
+        writeRecord(ledgerPath, ledger);
     }
     private static JsonElement field(JsonObject object, String path) {
         JsonElement current = object;

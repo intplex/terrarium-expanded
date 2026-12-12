@@ -6,15 +6,11 @@ import java.nio.file.StandardCopyOption
 
 // The game JVM normally writes the full report. This fallback is deliberately
 // Gradle-only: EULA/preflight failures and killed JVMs must leave readable output.
+def atomicWrite = evaluate(rootProject.file('gradle/visual-atomic-publication.groovy'))
+ext.writeVisualText = atomicWrite
 ext.writeVisualReport = { File bundle, Map manifest, Map result ->
     def report = new File(bundle, 'report.html')
     if (report.isFile() && result.termination == null && result.finalizationFailure == null) return
-    def atomicWrite = { File target, String content ->
-        def partial = target.toPath().resolveSibling(target.name + '.partial')
-        Files.writeString(partial, content)
-        try { Files.move(partial, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING) }
-        catch (AtomicMoveNotSupportedException ignored) { Files.move(partial, target.toPath(), StandardCopyOption.REPLACE_EXISTING) }
-    }
     def esc = { Object value ->
         String.valueOf(value == null ? 'unavailable' : value).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;').replace("'", '&#39;')
     }
@@ -103,6 +99,9 @@ ext.writeVisualReport = { File bundle, Map manifest, Map result ->
         html.append('</figure>')
     }
     html.append('</div><h2>Assertions and independent comparison</h2><pre>').append(json([assertions: result.assertions, comparison: result.comparison])).append('</pre>')
+    if (new File(bundle, 'review-session.json').isFile()) {
+        html.append('<p><a href="review.html">Live follow-up observations and receipts</a> · <a href="report.initial.html">Initial report</a> · <a href="review-session.json">Session state</a> · <a href="reviews/">Coordinate-linked findings</a></p>')
+    }
     html.append('<h2>Evidence and retention</h2><p><a href="manifest.json">Manifest</a> · <a href="results.json">Results</a> · <a href="scenario.json">Scenario</a> · <a href="logs/">Logs</a> · retained save: <code>').append(esc(manifest.worldPath ?: 'runtime/earth-world')).append('</code></p>')
     html.append('<p>Copy the bundle before Gradle clean removes build outputs. No baseline has been automatically accepted.</p><details><summary>Embedded metadata</summary><pre>').append(json([manifest: manifest.findAll { it.key != 'artifacts' }, results: result])).append('</pre></details></body></html>\n')
     atomicWrite(report, html.toString())

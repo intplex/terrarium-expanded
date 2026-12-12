@@ -108,6 +108,8 @@ final class RegionReport {
             details(html, "Capture pose, readiness and ticks: " + id, capture, false);
         }
         html.append("</div><h2>Assertions and comparison</h2>");
+        if (Files.isDirectory(run.resolve("capture-sessions")) || Boolean.getBoolean("terrarium.visualTest.liveReview"))
+            html.append("<p><a href=\"review.html\">Live follow-up observations and receipts</a> · <a href=\"review-session.json\">Session state</a> · <a href=\"reviews/\">Coordinate-linked findings</a></p>");
         details(html, "Measured assertions (expected, observed and tolerance)", results.get("assertions"), true);
         details(html, "Baseline comparison", results.has("comparison") ? results.get("comparison") : results.get("baselineComparison"), true);
         JsonObject comparison = object(results, "comparison");
@@ -126,10 +128,9 @@ final class RegionReport {
         html.append("<script id=\"run-metadata\" type=\"application/json\">")
             .append(new GsonBuilder().create().toJson(metadata).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
             .append("</script><script>").append(SCRIPT).append("</script></main></body></html>\n");
-        Path target = run.resolve("report.html"), partial = run.resolve("report.html.partial");
-        Files.writeString(partial, html);
-        try { Files.move(partial, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
-        catch (AtomicMoveNotSupportedException ignored) { Files.move(partial, target, StandardCopyOption.REPLACE_EXISTING); }
+        Path target = run.resolve("report.html"), partial = run.resolve("report.html." + java.util.UUID.randomUUID() + ".partial");
+        try { Files.writeString(partial, html); AtomicFiles.moveReplace(partial, target); }
+        finally { Files.deleteIfExists(partial); }
     }
 
     private static void figure(StringBuilder html, Path run, String path, String title, JsonObject bounds, boolean regional) throws IOException {

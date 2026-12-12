@@ -1,6 +1,6 @@
 # Stage 4 — Agent review and terrain regression investigations
 
-Status: planned local implementation for Minecraft **1.21.11 / Fabric**, using the official client GameTest framework. Scope is Terrarium generation with vanilla Minecraft biomes, blocks, features, and structures. This stage adds agent-driven review and investigations of GitHub issues **#6 and #7**.
+Status: **implemented; the infrastructure exit gate passed on December 12, 2026 (America/Halifax).** See the [operating handoff](04-agent-review-handoff.md) and [implemented live contracts](04-live-review-contracts.md) for verified commands, evidence and limitations. The historical issue expectations remain unverified. Target Minecraft **1.21.11 / Fabric**, using the official client GameTest framework. Scope is Terrarium generation with vanilla Minecraft biomes, blocks, features, and structures. This stage adds agent-driven review and investigations of GitHub issues **#6 and #7**.
 
 ## Prerequisite: stage 3 exit gate
 
@@ -54,7 +54,7 @@ Record test state such as `starting`, `ready`, `busy`, `finishing`, `stopped`, o
 
 ## Step 3: Add capture requests and durable receipts
 
-Extend the stage 2 runner to expose the local `capture-followup` operation by submitting a request to the parent run's active test. This operation is new stage 4 work. The following payload is a proposed extension, not an implemented endpoint:
+Extend the stage 2 runner to expose the local `capture-followup` operation by submitting a request to the parent run's active test. The design payload below is illustrative; the implemented runner also binds the active test identity and supports recorded presentation/declared expansion. See the [current contracts](04-live-review-contracts.md) before constructing a request:
 
 ```json
 {

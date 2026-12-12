@@ -44,6 +44,8 @@ def eulaSource = rootProject.file(providers.gradleProperty('visualTestEulaFile')
 def requestedSeed = providers.gradleProperty('visualTestSeed').getOrElse('7123456')
 def scenarioProperty = providers.gradleProperty('regionScenario')
 def regionMode = scenarioProperty.isPresent()
+def liveReview = providers.gradleProperty('visualTestLiveReview').getOrElse('false').toBoolean()
+if (liveReview && !regionMode) throw new GradleException('Live review requires a regionScenario')
 def scenarioFile = regionMode ? rootProject.file(scenarioProperty.get()).absoluteFile : null
 def squaremapSha256 = '3a438ca2f9f5e51490e06bf007d00cc304d3cc574cbd4c9f379b0e70ff48bde3'
 def squaremapArtifact
@@ -99,13 +101,7 @@ if (regionMode) {
     unpack(originalBytes, true)
 }
 def writeJson = { File target, Object value ->
-    def temporary = target.toPath().resolveSibling(target.name + '.partial')
-    Files.writeString(temporary, JsonOutput.prettyPrint(JsonOutput.toJson(value)) + '\n')
-    try {
-        Files.move(temporary, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-    } catch (AtomicMoveNotSupportedException ignored) {
-        Files.move(temporary, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-    }
+    project.ext.writeVisualText(target, JsonOutput.prettyPrint(JsonOutput.toJson(value)) + '\n')
 }
 
 loom.runs.named('clientGameTest') {
@@ -118,6 +114,8 @@ loom.runs.named('clientGameTest') {
     vmArg "-Dterrarium.visualTest.projectDir=${rootProject.projectDir.absolutePath}"
     vmArg "-Dterrarium.visualTest.seed=${requestedSeed}"
     if (regionMode) vmArg "-Dterrarium.visualTest.scenario=${scenarioFile.absolutePath}"
+    vmArg "-Dterrarium.visualTest.liveReview=${liveReview}"
+    vmArg "-Dterrarium.visualTest.failureProbes=${providers.gradleProperty('visualTestFailureProbes').getOrElse('false').toBoolean()}"
     vmArg '-Dfabric.client.gametest.modid=terrarium_expanded_visual_test'
     // Loader 0.18.5 has no disable_error_gui property: its supported condition
     // is GraphicsEnvironment.isHeadless(). Minecraft still renders with GLFW.
@@ -130,6 +128,19 @@ def finishRun = tasks.register('collectVisualTestEvidence') {
     description = 'Retains launch status and runtime logs for the owned visual GameTest run.'
     doLast {
         if (!new File(runDirectory, 'launch.json').isFile()) return
+        def reviewSessionFile = new File(runDirectory, 'review-session.json')
+        if (reviewSessionFile.isFile()) {
+            def reviewSession = new JsonSlurper().parse(reviewSessionFile)
+            if (!(reviewSession.state in ['stopped', 'failed'])) {
+                reviewSession.state = 'failed'
+                reviewSession.reasonCode = 'owning-process-exited'
+                reviewSession.reason = 'The GameTest JVM exited without recording orderly review shutdown.'
+                reviewSession.updatedAt = Instant.now().toString()
+                writeJson(reviewSessionFile, reviewSession)
+            }
+            def finalizeReviewRequests = new GroovyShell(this.class.classLoader).evaluate(rootProject.file('gradle/visual-review-finalizer.groovy'))
+            finalizeReviewRequests(runDirectory, reviewSession, writeJson)
+        }
         project.copy {
             from new File(runtimeDirectory, 'logs')
             into new File(runDirectory, 'logs')
@@ -290,7 +301,8 @@ tasks.named('runClientGameTest') {
     group = 'verification'
     description = 'Observes a fresh bundled Earth world with the official Fabric client GameTest.'
     maxHeapSize = '4G'
-    timeout = Duration.ofMinutes(15)
+    // A deliberately active review ends only through its finish request or owning runner.
+    if (!liveReview) timeout = Duration.ofMinutes(15)
     finalizedBy finishRun
     doFirst {
         // No configurable output path and no cleanup: each invocation receives a
@@ -327,6 +339,7 @@ tasks.named('runClientGameTest') {
             requested_seed: regionMode ? null : requestedSeed,
             scenario_source: scenarioFile?.absolutePath,
             mode: regionMode ? 'region-review' : 'foundation',
+            live_review: liveReview,
             code: [commit: gitRead(['rev-parse', 'HEAD']), dirty: gitStatus == null ? null : !gitStatus.isEmpty()],
             eula_source: eulaSource.absolutePath,
             dependencies: [minecraft: rootProject.minecraft_version, fabric_loader: rootProject.fabric_loader_version,

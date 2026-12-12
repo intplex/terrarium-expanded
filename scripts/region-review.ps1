@@ -5,7 +5,9 @@ param(
     [string] $EulaFile = 'build/visual-test-config/eula.txt',
     [string] $JavaHome,
     [string] $GradleUserHome,
-    [switch] $Offline
+    [switch] $Offline,
+    [switch] $LiveReview,
+    [switch] $FailureProbes
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,6 +46,11 @@ $gradleArguments = @('--console=plain', '--no-problems-report', ':fabric:regionR
     "-PregionScenario=$scenarioPath", "-PvisualTestEulaFile=$EulaFile")
 if ($GradleUserHome) { $gradleArguments += @('-g', $GradleUserHome) }
 if ($Offline) { $gradleArguments += '--offline' }
+if ($LiveReview) { $gradleArguments += '-PvisualTestLiveReview=true' }
+if ($FailureProbes) {
+    if (-not $LiveReview) { throw '-FailureProbes requires -LiveReview.' }
+    $gradleArguments += '-PvisualTestFailureProbes=true'
+}
 
 Push-Location $projectRoot
 try {
