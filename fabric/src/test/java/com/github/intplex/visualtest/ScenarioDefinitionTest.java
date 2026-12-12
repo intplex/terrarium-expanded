@@ -18,6 +18,14 @@ class ScenarioDefinitionTest {
     @TempDir Path temporary;
     private final Path project = projectRoot();
 
+    @Test void calibrationRequiresRoomInsideAnExplicitGeneratedHalo() throws IOException {
+        JsonObject input = request("bundled-defaults"); input.addProperty("rendererCalibration", true);
+        assertDoesNotThrow(() -> load(input));
+        input.getAsJsonObject("region").addProperty("haloChunks", 0); assertCode("scenario-schema", input);
+        input.getAsJsonObject("region").addProperty("haloChunks", 2);
+        input.getAsJsonObject("region").getAsJsonObject("chunks").addProperty("width", 32); assertCode("scenario-schema", input);
+    }
+
     @Test
     void preservesFullDecimalSeedWithoutFloatingPoint() throws IOException {
         for (String seed : List.of("-9223372036854775808", "9223372036854775807", "9007199254740993")) {

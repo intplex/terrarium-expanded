@@ -216,7 +216,8 @@ public final class EarthWorldEvidence {
             verifyGeneratorIds(generator);
             JsonObject bundledSource = expectedPreset.getAsJsonObject("dimensions").getAsJsonObject("minecraft:overworld")
                 .getAsJsonObject("generator").getAsJsonObject("biome_source");
-            require(decodeProfile(generator.getAsJsonObject("biome_source")).equals(decodeProfile(bundledSource)),
+            EarthGenerationProfile savedProfile = decodeSavedProfile(generatorNbt.getCompoundOrEmpty("biome_source"));
+            require(savedProfile.equals(decodeProfile(bundledSource)),
                 "The persisted Earth profile differs from the bundled preset");
             String expectedIntegration = bundledSource.has("biome_integration") ? bundledSource.get("biome_integration").getAsString() : "auto";
             JsonObject savedSource = generator.getAsJsonObject("biome_source");
@@ -250,7 +251,7 @@ public final class EarthWorldEvidence {
             evidence.addProperty("level_dat", levelDat.toAbsolutePath().toString());
             evidence.addProperty("saved_seed", Long.toString(seed));
             evidence.add("saved_generator", generator);
-            evidence.add("profile_options", profileOptions(decodeProfile(savedSource), savedIntegration));
+            evidence.add("profile_options", profileOptions(savedProfile, savedIntegration));
             evidence.add("saved_dimensions", savedDimensions);
             evidence.add("saved_datapacks", savedPacks);
             evidence.add("enabled_packs", savedPacks.getAsJsonArray("Enabled").deepCopy());
@@ -284,6 +285,11 @@ public final class EarthWorldEvidence {
 
     private static EarthGenerationProfile decodeProfile(JsonObject source) {
         return EarthGenerationProfile.CODEC.codec().parse(JsonOps.INSTANCE, source).getOrThrow();
+    }
+
+    /** NBT stores boolean fields as bytes; decode their types through the profile codec before JSON presentation. */
+    static EarthGenerationProfile decodeSavedProfile(CompoundTag source) {
+        return EarthGenerationProfile.CODEC.codec().parse(NbtOps.INSTANCE, source).getOrThrow();
     }
 
     private static JsonObject profileOptions(EarthGenerationProfile profile, String integration) {

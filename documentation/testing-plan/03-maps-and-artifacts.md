@@ -1,6 +1,6 @@
 # Stage 3 — Maps, diagnostic layers, and local review artifacts
 
-Status: implementation plan for Minecraft **1.21.11** using Fabric's official client GameTest framework. This stage adds visual evidence to the working vanilla Terrarium scenario runner; no pipeline described here has been implemented by this planning work.
+Status: **Implemented; Stage 3 exit gate passed on December 11, 2026 (America/Halifax).** Minecraft **1.21.11**, using Fabric's official client GameTest framework. See the [implementation handoff](03-maps-and-artifacts-handoff.md) for commands and verified success/failure bundles, and [artifact contracts](03-artifact-contracts.md) for schemas and sampling policies. The plan below remains the implementation specification.
 
 ## Prerequisite and handoff
 

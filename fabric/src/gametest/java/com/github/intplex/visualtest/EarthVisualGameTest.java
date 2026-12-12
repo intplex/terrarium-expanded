@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.InetAddress;
 import java.net.ServerSocket;
@@ -287,6 +288,14 @@ public final class EarthVisualGameTest implements FabricClientGameTest {
         expectedApiModules.put("fabric-client-gametest-api-v1", "4.3.5+bfe9fcf43e");
         // Loom can supply the server API alongside the client API even with its standalone server run disabled.
         expectedApiModules.put("fabric-gametest-api-v1", "3.1.27+4fc5413f3e");
+        Map<String, String> expectedToolModules = new TreeMap<>();
+        if (System.getProperty("terrarium.visualTest.scenario") != null) {
+            try (InputStream input = EarthVisualGameTest.class.getResourceAsStream("/squaremap-modules.json")) {
+                require(input != null, "Missing pinned squaremap module inventory");
+                JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8)).getAsJsonObject()
+                    .entrySet().forEach(e -> expectedToolModules.put(e.getKey(), e.getValue().getAsString()));
+            }
+        }
         JsonObject runtime = new JsonObject();
         runtime.addProperty("java_version", System.getProperty("java.version"));
         runtime.addProperty("java_vendor", System.getProperty("java.vendor"));
@@ -300,6 +309,9 @@ public final class EarthVisualGameTest implements FabricClientGameTest {
         JsonObject expectedModules = new JsonObject();
         expectedApiModules.forEach(expectedModules::addProperty);
         runtime.add("expected_fabric_api_module_versions", expectedModules);
+        JsonObject tools = new JsonObject(); expectedToolModules.forEach(tools::addProperty);
+        runtime.add("expected_observation_tool_module_versions", tools);
+        runtime.addProperty("observation_tool_inventory_source", "squaremap-modules.json; exact recursive nested metadata from SHA-256 pinned release");
         runtime.addProperty("fabric_api_module_inventory_source", "fabric-api/META-INF/jars/*/fabric.mod.json plus pinned GameTest APIs");
         JsonArray mods = new JsonArray();
         boolean coreOnly = true;
@@ -307,7 +319,7 @@ public final class EarthVisualGameTest implements FabricClientGameTest {
             JsonObject entry = new JsonObject();
             String id = mod.getMetadata().getId();
             String version = mod.getMetadata().getVersion().getFriendlyString();
-            String expectedVersion = expectedApiModules.get(id);
+            String expectedVersion = expectedToolModules.containsKey(id) ? expectedToolModules.get(id) : expectedApiModules.get(id);
             boolean versionMatches = expectedVersion == null || expectedVersion.equals(version);
             boolean generatedCommon = isGeneratedCommonContainer(loader, mod, commonCodeSource);
             boolean accepted = (allowed.contains(id) || expectedVersion != null || generatedCommon) && versionMatches;
@@ -320,6 +332,7 @@ public final class EarthVisualGameTest implements FabricClientGameTest {
                 entry.addProperty("version_matches", versionMatches);
             }
             entry.addProperty("allowed", accepted);
+            entry.addProperty("observation_tool_dependency", expectedToolModules.containsKey(id));
             mods.add(entry);
             coreOnly &= accepted;
         }

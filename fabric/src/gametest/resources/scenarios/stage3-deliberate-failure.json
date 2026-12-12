@@ -1,0 +1,74 @@
+{
+  "$schema": "../scenario.schema.json",
+  "schemaVersion": 1,
+  "id": "stage3-deliberate-failure",
+  "seed": "7123456",
+  "settings": {
+    "worldPreset": "terrarium_expanded:earth",
+    "base": "server-earth",
+    "presetOverrides": {
+      "zoom": 8,
+      "biome_integration": "vanilla",
+      "generation": {
+        "caves": true,
+        "aquifers": true
+      },
+      "spawn_latitude": 80,
+      "spawn_longitude": 0
+    }
+  },
+  "serverProperties": {
+    "generate-structures": true
+  },
+  "additionalDatapacks": [],
+  "region": {
+    "center": {
+      "latitude": 80,
+      "longitude": 0
+    },
+    "chunks": {
+      "width": 16,
+      "depth": 16
+    },
+    "haloChunks": 2,
+    "requestOrder": "bounded-parallel",
+    "concurrency": 4
+  },
+  "data": {
+    "mode": "online-cache"
+  },
+  "captures": [
+    {
+      "id": "overhead",
+      "anchor": "region-center",
+      "surfaceOffset": 24,
+      "yaw": 180,
+      "pitch": 90,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "id": "oblique",
+      "anchor": "region-center",
+      "surfaceOffset": 8,
+      "yaw": 180,
+      "pitch": 60,
+      "width": 1280,
+      "height": 720
+    }
+  ],
+  "expectations": [
+    {
+      "kind": "active-earth-profile"
+    },
+    {
+      "kind": "all-requested-chunks-full"
+    },
+    {
+      "kind": "ground-height-range",
+      "minY": 2048,
+      "maxY": 2048,
+      "maxUnknownFraction": 0
+    }
+  ]
+}

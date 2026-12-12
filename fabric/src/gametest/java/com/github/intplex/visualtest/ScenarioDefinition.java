@@ -98,6 +98,21 @@ final class ScenarioDefinition {
             throw error("scenario-schema", "region.concurrency applies only to bounded-parallel requestOrder");
         }
         Set<String> captureIds = new HashSet<>();
+        if (request.has("rendererCalibration") && request.get("rendererCalibration").getAsBoolean()) {
+            int width = region.has("blockBounds") ? region.getAsJsonObject("blockBounds").get("maxXExclusive").getAsInt() - region.getAsJsonObject("blockBounds").get("minX").getAsInt()
+                : region.getAsJsonObject("chunks").get("width").getAsInt() * 16;
+            int depth = region.has("blockBounds") ? region.getAsJsonObject("blockBounds").get("maxZExclusive").getAsInt() - region.getAsJsonObject("blockBounds").get("minZ").getAsInt()
+                : region.getAsJsonObject("chunks").get("depth").getAsInt() * 16;
+            if (region.get("haloChunks").getAsInt() < 1 || width > 496 || depth > 496)
+                throw error("scenario-schema", "rendererCalibration requires haloChunks>=1 and interior extents<=496");
+        }
+        for (JsonElement value : request.getAsJsonArray("expectations")) {
+            JsonObject expectation = value.getAsJsonObject();
+            if (expectation.has("min") && expectation.get("min").getAsDouble() > expectation.get("max").getAsDouble()
+                    || expectation.has("minY") && expectation.get("minY").getAsInt() > expectation.get("maxY").getAsInt()) {
+                throw error("scenario-schema", "Expectation minimum must not exceed maximum");
+            }
+        }
         for (JsonElement capture : request.getAsJsonArray("captures")) {
             JsonObject object = capture.getAsJsonObject();
             if (!captureIds.add(object.get("id").getAsString())) throw error("scenario-schema", "Capture IDs must be unique");
@@ -305,6 +320,14 @@ final class ScenarioDefinition {
 
     /** Implements the schema keywords used by our two checked-in contracts, without a second option list. */
     static void validate(JsonElement value, JsonObject schema, String path, String code) {
+        if (schema.has("oneOf")) {
+            int matches = 0;
+            for (JsonElement option : schema.getAsJsonArray("oneOf")) {
+                try { validate(value, option.getAsJsonObject(), path, code); matches++; }
+                catch (ConfigurationException ignored) { }
+            }
+            if (matches != 1) throw error(code, path + " must match exactly one supported schema alternative");
+        }
         if (schema.has("type")) {
             String type = schema.get("type").getAsString();
             boolean valid = switch (type) {

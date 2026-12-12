@@ -10,6 +10,8 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
+apply from: rootProject.file('gradle/visual-report.gradle')
+
 // Official Fabric client GameTests, kept separate from both player jars and the
 // outage fixture (which deliberately replaces world generation).
 fabricApi.configureTests {
@@ -43,6 +45,59 @@ def requestedSeed = providers.gradleProperty('visualTestSeed').getOrElse('712345
 def scenarioProperty = providers.gradleProperty('regionScenario')
 def regionMode = scenarioProperty.isPresent()
 def scenarioFile = regionMode ? rootProject.file(scenarioProperty.get()).absoluteFile : null
+def squaremapSha256 = '3a438ca2f9f5e51490e06bf007d00cc304d3cc574cbd4c9f379b0e70ff48bde3'
+def squaremapArtifact
+def squaremapModules = []
+if (regionMode) {
+    // Observation tool belongs only to this GameTest runtime, never to a player JAR or main run.
+    repositories.ivy {
+        name = 'pinnedSquaremapRelease'
+        url = uri('https://github.com/jpenilla/squaremap/releases/download')
+        patternLayout { artifact 'v[revision]/[artifact]-[revision].[ext]' }
+        metadataSources { artifact() }
+        content { includeModule('xyz.jpenilla.visualtools', 'squaremap-fabric-mc1.21.11') }
+    }
+    configurations { visualMapTool { transitive = false } }
+    dependencies {
+        visualMapTool 'xyz.jpenilla.visualtools:squaremap-fabric-mc1.21.11:1.3.12@jar'
+        modGametestRuntimeOnly 'xyz.jpenilla.visualtools:squaremap-fabric-mc1.21.11:1.3.12@jar'
+    }
+    squaremapArtifact = configurations.visualMapTool
+    // Loom removes nested-JAR metadata when remapping a mod. Flatten the exact
+    // release's nested modules into explicit test-only remapped dependencies.
+    // Verify the outer bytes before reading/extracting anything from the archive.
+    def original = squaremapArtifact.singleFile
+    def sha256 = { byte[] bytes -> HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(bytes)) }
+    byte[] originalBytes = Files.readAllBytes(original.toPath())
+    if (sha256(originalBytes) != squaremapSha256) throw new GradleException('Pinned squaremap release checksum mismatch')
+    def moduleRoot = rootProject.layout.buildDirectory.dir("visual-test-tools/squaremap/${squaremapSha256}").get().asFile.toPath()
+    Files.createDirectories(moduleRoot)
+    Closure unpack
+    unpack = { byte[] bytes, boolean root ->
+        def entries = [:]
+        new java.util.zip.ZipInputStream(new ByteArrayInputStream(bytes)).withCloseable { archive ->
+            for (def entry = archive.nextEntry; entry != null; entry = archive.nextEntry) {
+                if (!entry.directory && (entry.name == 'fabric.mod.json' || entry.name.startsWith('META-INF/jars/'))) entries[entry.name] = archive.readAllBytes()
+            }
+        }
+        if (!entries.containsKey('fabric.mod.json')) throw new GradleException('Pinned squaremap nested JAR lacks Fabric metadata')
+        def metadata = new JsonSlurper().parseText(new String(entries['fabric.mod.json'], java.nio.charset.StandardCharsets.UTF_8))
+        if (!root) {
+            if (!(metadata.id ==~ /[a-z][a-z0-9_-]*/)) throw new GradleException('Unsafe squaremap nested module ID')
+            def hash = sha256(bytes)
+            def file = moduleRoot.resolve("${metadata.id}-${hash}.jar")
+            if (!Files.isRegularFile(file) || sha256(Files.readAllBytes(file)) != hash) Files.write(file, bytes)
+            dependencies.add('modGametestRuntimeOnly', files(file.toFile()))
+            squaremapModules.add([id: metadata.id, version: metadata.version, sha256: hash, bytes: bytes.length])
+        }
+        (metadata.jars ?: []).each { nested ->
+            byte[] child = entries[nested.file]
+            if (child == null) throw new GradleException("Pinned squaremap nested JAR missing: ${nested.file}")
+            unpack(child, false)
+        }
+    }
+    unpack(originalBytes, true)
+}
 def writeJson = { File target, Object value ->
     def temporary = target.toPath().resolveSibling(target.name + '.partial')
     Files.writeString(temporary, JsonOutput.prettyPrint(JsonOutput.toJson(value)) + '\n')
@@ -64,6 +119,9 @@ loom.runs.named('clientGameTest') {
     vmArg "-Dterrarium.visualTest.seed=${requestedSeed}"
     if (regionMode) vmArg "-Dterrarium.visualTest.scenario=${scenarioFile.absolutePath}"
     vmArg '-Dfabric.client.gametest.modid=terrarium_expanded_visual_test'
+    // Loader 0.18.5 has no disable_error_gui property: its supported condition
+    // is GraphicsEnvironment.isHeadless(). Minecraft still renders with GLFW.
+    vmArg '-Djava.awt.headless=true'
     vmArg '-XX:ActiveProcessorCount=4'
 }
 
@@ -166,6 +224,7 @@ def finishRun = tasks.register('collectVisualTestEvidence') {
             if (regionResult.failureCategory != null) manifest.failureCategory = regionResult.failureCategory
             if (regionResult.termination != null) manifest.termination = regionResult.termination
             try {
+                writeVisualReport(runDirectory, manifest, regionResult)
                 def previousArtifacts = [:]
                 if (manifest.artifacts instanceof List) {
                     manifest.artifacts.findAll { it instanceof Map && it.path instanceof String }.each { previousArtifacts[it.path] = it }
@@ -192,6 +251,7 @@ def finishRun = tasks.register('collectVisualTestEvidence') {
                                 artifact.role = relative.startsWith('logs/') || relative.startsWith('crash-reports/') ? 'runtime-log' : 'run-evidence'
                             }
                             if (artifact.complete == null) artifact.complete = true
+                            if (artifact.samplePolicyVersion == null) artifact.samplePolicyVersion = 'retained-file-sha256-v1'
                             if (artifact.completeness == null) artifact.completeness = 'file present and hashed; owning stage records semantic readiness'
                             artifacts.add(artifact)
                         }
@@ -214,6 +274,11 @@ def finishRun = tasks.register('collectVisualTestEvidence') {
                 manifest.finishedAt = regionResult.finishedAt
                 manifest.finalizationFailure = failure.toString()
                 writeJson(manifestFile, manifest)
+                try {
+                    project.ext.writeVisualReport(runDirectory, manifest, regionResult)
+                } catch (Exception reportFailure) {
+                    failure.addSuppressed(reportFailure)
+                }
                 throw new GradleException('Could not finalize retained region evidence', failure)
             }
         }
@@ -290,6 +355,51 @@ tasks.named('runClientGameTest') {
         }
         Files.createDirectory(runtimeDirectory.toPath())
         Files.copy(eulaSource.toPath(), new File(runtimeDirectory, 'eula.txt').toPath())
+        if (regionMode) {
+            def tool = squaremapArtifact.singleFile
+            def actualHash = MessageDigest.getInstance('SHA-256').digest(Files.readAllBytes(tool.toPath()))
+            if (HexFormat.of().formatHex(actualHash) != squaremapSha256) {
+                throw new GradleException('Pinned squaremap artifact checksum mismatch; refusing to launch')
+            }
+            def squaremapDirectory = new File(runtimeDirectory, 'squaremap')
+            Files.createDirectory(squaremapDirectory.toPath())
+            // Loaded by squaremap before GameTest starts. The collector adds the exact rectangle
+            // to the in-memory config before world loading; no background render can race it.
+            Files.writeString(new File(squaremapDirectory, 'config.yml').toPath(), '''config-version: 2
+settings:
+  update-checker: false
+  internal-webserver:
+    enabled: false
+    bind: 127.0.0.1
+  web-directory:
+    path: web
+world-settings:
+  default:
+    map:
+      enabled: false
+      max-height: -1
+      max-render-threads: 2
+      background-render:
+        enabled: false
+      zoom:
+        maximum: 3
+      biomes:
+        enabled: true
+        blend-biomes: 3
+      markers:
+        spawn-icon:
+          enabled: false
+        world-border:
+          enabled: false
+    player-tracker:
+      enabled: false
+''')
+            writeJson(new File(runDirectory, 'squaremap-tool.json'), [version: '1.3.12', minecraft: '1.21.11',
+                artifact: tool.name, sha256: squaremapSha256,
+                nestedModules: squaremapModules,
+                source: 'https://github.com/jpenilla/squaremap/releases/tag/v1.3.12',
+                scope: 'region-review GameTest runtime only'])
+        }
         logger.lifecycle("Visual GameTest run: ${runId}; evidence: ${runDirectory}")
     }
     doLast {
