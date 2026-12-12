@@ -4,6 +4,8 @@ Status: **All four stages are implemented and their exit gates passed.** Stage 1
 
 ## Goal and scope
 
+The [December 12 regional investigation](investigations/2026-12-12/README.md) extends discovery to reported-coordinate leads, matched order/zoom/aquifer controls, a tiled monument census and saved-block connectivity audits. Its current-code findings remain distinct from historical reproduction and the stage exit gates above.
+
 Generate actual Terrarium Earth worlds with vanilla Minecraft biomes, blocks, features, and structures, then give developers and AI agents repeatable maps, diagnostic layers, and real Minecraft screenshots of those worlds.
 
 Fabric is the testing platform because its official client GameTest API provides the lifecycle, input, thread coordination, rendering waits, screenshots, and image comparisons needed here. The configured versions are Fabric API `0.141.3+1.21.11`, Fabric Loader `0.18.5`, Architectury API `19.0.1`, and Java 21+.
