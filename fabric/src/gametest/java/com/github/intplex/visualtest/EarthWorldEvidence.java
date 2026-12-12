@@ -49,6 +49,10 @@ public final class EarthWorldEvidence {
     }
 
     public static JsonObject inspect(MinecraftServer server, long expectedSeed) {
+        return inspect(server, expectedSeed, bundledPreset(), true);
+    }
+
+    public static JsonObject inspect(MinecraftServer server, long expectedSeed, JsonObject expectedPreset, boolean bundledOnly) {
         ServerLevel level = server.overworld();
         require(level != null, "The actual overworld is missing");
         require(server.isDedicatedServer(), "The foundation requires the official dedicated-server layout");
@@ -59,14 +63,14 @@ public final class EarthWorldEvidence {
         require(generator.getBiomeSource() instanceof EcoregionBiomeSource,
             "The actual overworld does not use Terrarium's Earth biome source");
         EcoregionBiomeSource source = (EcoregionBiomeSource) generator.getBiomeSource();
-        JsonObject bundled = bundledPreset();
+        JsonObject bundled = expectedPreset;
         JsonObject bundledSource = bundled.getAsJsonObject("dimensions").getAsJsonObject("minecraft:overworld")
             .getAsJsonObject("generator").getAsJsonObject("biome_source");
         EarthGenerationProfile expectedProfile = decodeProfile(bundledSource);
         require(source.generationProfile().equals(expectedProfile),
             "The actual Earth profile differs from the unmodified bundled Earth preset");
-        require(source.biomeIntegration() == BiomeIntegrationMode.AUTO,
-            "The bundled Earth preset must retain its AUTO biome selection");
+        String integration = bundledSource.has("biome_integration") ? bundledSource.get("biome_integration").getAsString() : "auto";
+        require(source.biomeIntegration().serializedName().equals(integration), "The active biome integration differs from the request");
 
         JsonObject encodedGenerator = ChunkGenerator.CODEC
             .encodeStart(RegistryOps.create(JsonOps.INSTANCE, server.registryAccess()), generator)
@@ -81,10 +85,15 @@ public final class EarthWorldEvidence {
         evidence.addProperty("biome_source_class", source.getClass().getName());
         evidence.add("generator", encodedGenerator);
         evidence.add("earth_profile", new Gson().toJsonTree(source.generationProfile()));
+        evidence.add("profile_options", profileOptions(source.generationProfile(), source.biomeIntegration().serializedName()));
         evidence.add("earth_profile_codec", EarthGenerationProfile.CODEC.codec()
             .encodeStart(JsonOps.INSTANCE, source.generationProfile()).getOrThrow());
         evidence.addProperty("biome_integration", source.biomeIntegration().serializedName());
         evidence.addProperty("resolved_biome_integration", "vanilla");
+        evidence.addProperty("dimension_min_y", level.getMinY());
+        evidence.addProperty("dimension_height", level.getHeight());
+        evidence.addProperty("resolved_max_mountain_y", com.github.intplex.earth.EarthGenConfig.activeMaxMountainY());
+        evidence.addProperty("generate_structures", server.getWorldData().worldGenOptions().generateStructures());
 
         Set<String> possibleBiomes = new TreeSet<>();
         source.possibleBiomes().forEach(holder -> possibleBiomes.add(vanillaBiomeId(holder)));
@@ -97,7 +106,7 @@ public final class EarthWorldEvidence {
 
         JsonArray packs = new JsonArray();
         server.getPackRepository().getSelectedPacks().forEach(pack -> {
-            require(!pack.getId().startsWith("file/"), "Player datapacks are outside the bundled-default foundation");
+            require(!bundledOnly || !pack.getId().startsWith("file/"), "Player datapacks are outside the bundled-default foundation");
             JsonObject item = new JsonObject();
             item.addProperty("id", pack.getId());
             item.addProperty("title", pack.getTitle().getString());
@@ -111,7 +120,7 @@ public final class EarthWorldEvidence {
             try (InputStream input = resource.open()) {
                 byte[] bytes = input.readAllBytes();
                 JsonElement content = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8));
-                require(content.equals(bundled), "A loaded pack overrides the bundled Earth preset");
+                if (bundledOnly) require(content.equals(bundled), "A loaded pack overrides the bundled Earth preset");
                 JsonObject item = new JsonObject();
                 item.addProperty("pack_id", resource.sourcePackId());
                 item.addProperty("resource", PRESET_RESOURCE.toString());
@@ -122,6 +131,13 @@ public final class EarthWorldEvidence {
             }
         }
         evidence.add("earth_preset_resources", resources);
+        try (InputStream input = server.getResourceManager().getResource(PRESET_RESOURCE).orElseThrow().open()) {
+            JsonObject resolved = JsonParser.parseString(new String(input.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+            require(resolved.equals(expectedPreset), "The winning loaded Earth preset differs from the resolved request");
+            evidence.add("resolved_preset", resolved);
+        } catch (IOException failure) {
+            throw new IllegalStateException("Could not read winning Earth resource", failure);
+        }
         JsonObject spawn = new JsonObject();
         spawn.addProperty("x", level.getRespawnData().pos().getX());
         spawn.addProperty("y", level.getRespawnData().pos().getY());
@@ -180,6 +196,10 @@ public final class EarthWorldEvidence {
 
     /** Reads persisted evidence after the server has saved/closed; seed stays a decimal string in JSON. */
     public static JsonObject inspectSavedWorld(Path worldDirectory, long expectedSeed) {
+        return inspectSavedWorld(worldDirectory, expectedSeed, bundledPreset());
+    }
+
+    public static JsonObject inspectSavedWorld(Path worldDirectory, long expectedSeed, JsonObject expectedPreset) {
         try {
             Path levelDat = worldDirectory.resolve("level.dat");
             CompoundTag data = NbtIo.readCompressed(levelDat, NbtAccounter.unlimitedHeap())
@@ -194,17 +214,63 @@ public final class EarthWorldEvidence {
                 .orElseThrow(() -> new IllegalStateException("level.dat has no overworld generator"));
             JsonObject generator = NbtOps.INSTANCE.convertTo(JsonOps.INSTANCE, generatorNbt).getAsJsonObject();
             verifyGeneratorIds(generator);
-            JsonObject bundledSource = bundledPreset().getAsJsonObject("dimensions").getAsJsonObject("minecraft:overworld")
+            JsonObject bundledSource = expectedPreset.getAsJsonObject("dimensions").getAsJsonObject("minecraft:overworld")
                 .getAsJsonObject("generator").getAsJsonObject("biome_source");
             require(decodeProfile(generator.getAsJsonObject("biome_source")).equals(decodeProfile(bundledSource)),
                 "The persisted Earth profile differs from the bundled preset");
+            String expectedIntegration = bundledSource.has("biome_integration") ? bundledSource.get("biome_integration").getAsString() : "auto";
+            JsonObject savedSource = generator.getAsJsonObject("biome_source");
+            String savedIntegration = savedSource.has("biome_integration") ? savedSource.get("biome_integration").getAsString() : "auto";
+            require(expectedIntegration.equals(savedIntegration),
+                "The saved biome integration differs from the request");
+            JsonObject savedDimensions = NbtOps.INSTANCE.convertTo(JsonOps.INSTANCE,
+                settings.getCompound("dimensions").orElseThrow(() -> new IllegalStateException("level.dat has no dimensions"))).getAsJsonObject();
+            JsonObject expectedDimensions = expectedPreset.getAsJsonObject("dimensions");
+            require(savedDimensions.keySet().equals(expectedDimensions.keySet()), "Saved dimension IDs differ from the complete requested preset");
+            for (String dimension : expectedDimensions.keySet()) {
+                JsonObject expected = expectedDimensions.getAsJsonObject(dimension);
+                JsonObject saved = savedDimensions.getAsJsonObject(dimension);
+                verifySavedSubset(expected.get("type"), saved.get("type"), dimension + ".type");
+                if (dimension.equals("minecraft:overworld")) {
+                    // The profile codec above compares defaults and normalization (including endpoint slashes).
+                    // Registry IDs and the dimension type are independent of that decoded player profile.
+                    JsonObject expectedGenerator = expected.getAsJsonObject("generator");
+                    for (String field : List.of("type", "settings")) {
+                        verifySavedSubset(expectedGenerator.get(field), generator.get(field), dimension + ".generator." + field);
+                    }
+                } else {
+                    // Vanilla codecs may persist extra default fields. Every supplied setting must survive.
+                    verifySavedSubset(expected.get("generator"), saved.get("generator"), dimension + ".generator");
+                }
+            }
+            JsonObject savedPacks = NbtOps.INSTANCE.convertTo(JsonOps.INSTANCE,
+                data.getCompound("DataPacks").orElseThrow(() -> new IllegalStateException("level.dat has no saved datapack configuration"))).getAsJsonObject();
+            require(savedPacks.has("Enabled") && savedPacks.get("Enabled").isJsonArray(), "Saved datapack configuration has no enabled order");
             JsonObject evidence = new JsonObject();
             evidence.addProperty("level_dat", levelDat.toAbsolutePath().toString());
             evidence.addProperty("saved_seed", Long.toString(seed));
             evidence.add("saved_generator", generator);
+            evidence.add("profile_options", profileOptions(decodeProfile(savedSource), savedIntegration));
+            evidence.add("saved_dimensions", savedDimensions);
+            evidence.add("saved_datapacks", savedPacks);
+            evidence.add("enabled_packs", savedPacks.getAsJsonArray("Enabled").deepCopy());
+            evidence.addProperty("generate_structures", settings.getBoolean("generate_features").orElseThrow());
+            evidence.addProperty("level_dat_sha256", FoundationFiles.sha256(levelDat));
             return evidence;
         } catch (IOException failure) {
             throw new IllegalStateException("Could not verify the retained level.dat", failure);
+        }
+    }
+
+    private static void verifySavedSubset(JsonElement expected, JsonElement actual, String path) {
+        require(expected != null && actual != null, "Missing saved setting " + path);
+        if (expected.isJsonObject()) {
+            require(actual.isJsonObject(), "Saved setting is not an object: " + path);
+            for (var entry : expected.getAsJsonObject().entrySet()) {
+                verifySavedSubset(entry.getValue(), actual.getAsJsonObject().get(entry.getKey()), path + "." + entry.getKey());
+            }
+        } else {
+            require(expected.equals(actual), "Saved setting differs at " + path + ": expected " + expected + ", observed " + actual);
         }
     }
 
@@ -218,6 +284,17 @@ public final class EarthWorldEvidence {
 
     private static EarthGenerationProfile decodeProfile(JsonObject source) {
         return EarthGenerationProfile.CODEC.codec().parse(JsonOps.INSTANCE, source).getOrThrow();
+    }
+
+    private static JsonObject profileOptions(EarthGenerationProfile profile, String integration) {
+        JsonObject options = new com.google.gson.GsonBuilder().setFieldNamingPolicy(com.google.gson.FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES)
+            .create().toJsonTree(profile).getAsJsonObject();
+        options.add("generation", options.remove("worldgen_toggles"));
+        for (String mode : List.of("above_sea_height_mode", "below_sea_height_mode")) {
+            options.addProperty(mode, options.get(mode).getAsString().toLowerCase(java.util.Locale.ROOT));
+        }
+        options.addProperty("biome_integration", integration);
+        return options;
     }
 
     private static JsonObject bundledPreset() {

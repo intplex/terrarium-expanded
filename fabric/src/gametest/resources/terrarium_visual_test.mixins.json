@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "com.github.intplex.visualtest.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["WorldCreationScreenAccess"],
+  "injectors": {"defaultRequire": 1}
+}

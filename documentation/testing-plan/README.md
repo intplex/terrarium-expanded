@@ -1,6 +1,6 @@
 # Terrarium vanilla terrain testing plan
 
-Status: **Stage 1 implemented and its exit gate passed** in reviewed run `20261211-230855-58861da0`. Stages 2–4 remain planned. Target Minecraft **1.21.11** with **Fabric** and its official client GameTest framework. See the [Stage 1 implementation handoff](01-foundation-handoff.md) for the working command, retained evidence, and validation results.
+Status: **Stages 1 and 2 implemented and their exit gates passed.** Stage 1's reviewed run is `20261211-230855-58861da0`; Stage 2 includes the matching repeat pair `20261212-014102-71ece5e8` / `20261212-014429-5583b873`, edited presets and three geographic scenes. Stages 3–4 remain planned. Target Minecraft **1.21.11** with **Fabric** and its official client GameTest framework. See the [Stage 1 handoff](01-foundation-handoff.md) and [Stage 2 handoff](02-world-scenarios-handoff.md) for commands, retained evidence, and validation results.
 
 ## Goal and scope
 

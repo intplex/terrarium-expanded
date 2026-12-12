@@ -1,6 +1,6 @@
 # Stage 2 — Vanilla Earth scenarios and the local region runner
 
-Status: implementation plan. Target Minecraft **1.21.11** with Fabric's official client GameTest framework, Fabric API `0.141.3+1.21.11`, Fabric Loader `0.18.5`, Architectury API `19.0.1`, and Java 21+. Fabric supplies the client-testing facilities needed for this local terrain-review workflow.
+Status: **implemented; Stage 2 exit gate passed**. See the [implementation handoff](02-world-scenarios-handoff.md) for the working command, canonical contracts, reviewed worlds and validation evidence. The broader behavior/option matrix remains explicitly incomplete. Target Minecraft **1.21.11** with Fabric's official client GameTest framework, Fabric API `0.141.3+1.21.11`, Fabric Loader `0.18.5`, Architectury API `19.0.1`, and Java 21+.
 
 ## Prerequisite and outcome
 
@@ -32,7 +32,7 @@ Preserve the complete player preset, including Nether and End, while scoring the
 
 ## Step 1 — Define and validate `scenario.json`
 
-Use JSON rather than a second terrain-settings language. Proposed scenario resources live in `fabric/src/gametest/resources/scenarios/`; a local investigation can supply a scenario path. Paths and command names in this plan remain proposals until implementation provides a working command.
+Use JSON rather than a second terrain-settings language. Implemented scenario resources live in `fabric/src/gametest/resources/scenarios/`; a local investigation can supply a scenario path. Run `.\scripts\region-review.ps1 <scenario-id-or-path>`; the [handoff](02-world-scenarios-handoff.md) records the canonical schema and implemented extensions to this plan's example.
 
 ```json
 {

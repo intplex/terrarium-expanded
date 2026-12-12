@@ -1,6 +1,6 @@
 # Stage 1 implementation handoff
 
-**Stage 1 exit gate passed** in reviewed run `20261211-230855-58861da0` on December 11, 2026. The official client GameTest generated a genuine vanilla-biome Earth world, captured a useful terrain image, verified its saved settings, and closed normally. The user explicitly accepted the Minecraft EULA; the test-only acceptance file is `build/visual-test-config/eula.txt`. Stages 2–4 remain unimplemented.
+**Stage 1 exit gate passed** in reviewed run `20261211-230855-58861da0` on December 11, 2026. The official client GameTest generated a genuine vanilla-biome Earth world, captured a useful terrain image, verified its saved settings, and closed normally. The user explicitly accepted the Minecraft EULA; the test-only acceptance file is `build/visual-test-config/eula.txt`. Subsequent Stage 2 work is recorded in [its implementation handoff](02-world-scenarios-handoff.md); Stages 3–4 remain planned. The foundation validation below is the historical Stage 1 record.
 
 ## Invocation
 

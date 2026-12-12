@@ -54,6 +54,10 @@ public final class EarthVisualGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        if (System.getProperty("terrarium.visualTest.scenario") != null) {
+            new RegionReviewGameTest().runTest(context);
+            return;
+        }
         Path run = Path.of(System.getProperty("terrarium.visualTest.runDir"));
         Path recordFile = run.resolve("foundation.json");
         JsonObject record = new JsonObject();
@@ -255,7 +259,7 @@ public final class EarthVisualGameTest implements FabricClientGameTest {
         });
     }
 
-    private static Properties serverProperties(Path world) throws IOException {
+    static Properties serverProperties(Path world) throws IOException {
         Properties properties = new Properties();
         properties.setProperty("level-name", world.toString());
         properties.setProperty("server-ip", "127.0.0.1");
@@ -275,7 +279,7 @@ public final class EarthVisualGameTest implements FabricClientGameTest {
         return properties;
     }
 
-    private static JsonObject runtimeInventory() throws IOException {
+    static JsonObject runtimeInventory() throws IOException {
         FabricLoader loader = FabricLoader.getInstance();
         Set<String> allowed = Set.of("minecraft", "java", "fabricloader", "fabric-api", "architectury",
             "terrarium_expanded", "terrarium_expanded_visual_test", "mixinextras");

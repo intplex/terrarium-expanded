@@ -1,0 +1,298 @@
+{
+  "schemaVersion": 1,
+  "scope": "Vanilla Earth; initial setup/generation/capture coverage; no image baseline or terrain quality approval.",
+  "anchorSource": "documentation/vanilla (z=10)/readme.md",
+  "entries": [
+    {
+      "id": "GEO-SF-COAST",
+      "name": "San Francisco",
+      "status": "discovery-required",
+      "originalAnchor": {
+        "latitude": 37.786374,
+        "longitude": -122.462042
+      },
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Coastal silhouette, connected ocean, shoreline and water heights."
+    },
+    {
+      "id": "GEO-COMO-LAKE",
+      "name": "Lake Como",
+      "status": "specified",
+      "originalAnchor": {
+        "latitude": 45.794153,
+        "longitude": 9.053021
+      },
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Inland-water continuity; wet/dry sheets; inland-water on/off.",
+      "scenario": "lake-como-z10-vanilla.json",
+      "initialReview": {
+        "runId": "20261212-013022-c4400061",
+        "bounds": {
+          "minX": 6464,
+          "minZ": -37728,
+          "maxXExclusive": 6720,
+          "maxZExclusive": -37472,
+          "width": 256,
+          "depth": 256
+        },
+        "captures": [
+          "captures/overhead.png",
+          "captures/oblique.png"
+        ],
+        "observation": "Forested slope and water visible. Full lake outline and water continuity remain unverified.",
+        "terrainBaselineApproved": false
+      }
+    },
+    {
+      "id": "GEO-FUJI-RELIEF",
+      "name": "Mt. Fuji gallery",
+      "status": "discovery-required",
+      "originalAnchor": {
+        "latitude": 35.114543,
+        "longitude": 138.680079
+      },
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Discover summit-containing bounds. Gallery anchor is not asserted to be summit."
+    },
+    {
+      "id": "GEO-BRISBANE-RIVER",
+      "name": "Brisbane",
+      "status": "discovery-required",
+      "originalAnchor": {
+        "latitude": -27.343835,
+        "longitude": 153.159104
+      },
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Southern hemisphere orientation; river/coast connectivity."
+    },
+    {
+      "id": "GEO-FERNANDO-ISLAND",
+      "name": "Fernando Po",
+      "status": "discovery-required",
+      "originalAnchor": {
+        "latitude": 3.486905,
+        "longitude": 8.559661
+      },
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Discover island-containing bounds; surrounding ocean; tropical vanilla mapping."
+    },
+    {
+      "id": "GEO-ADEN-ARID",
+      "name": "Aden",
+      "status": "discovery-required",
+      "originalAnchor": {
+        "latitude": 12.745366,
+        "longitude": 45.011938
+      },
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Dry terrain and arid coast; actual biome IDs and materials."
+    },
+    {
+      "id": "GEO-GIBRALTAR-CHANNEL",
+      "name": "Gibraltar",
+      "status": "specified",
+      "originalAnchor": {
+        "latitude": 35.979335,
+        "longitude": -5.368864
+      },
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Discover channel-containing bounds before geographic shape assertions.",
+      "scenario": "gibraltar-z10-vanilla.json",
+      "initialReview": {
+        "runId": "20261212-012612-93d13273",
+        "bounds": {
+          "minX": -4048,
+          "minZ": -28256,
+          "maxXExclusive": -3792,
+          "maxZExclusive": -28000,
+          "width": 256,
+          "depth": 256
+        },
+        "captures": [
+          "captures/overhead.png",
+          "captures/oblique.png"
+        ],
+        "observation": "Open water and submerged vegetation visible; coast-containing region has surface samples 62..90. Shoreline/channel masks remain unverified.",
+        "terrainBaselineApproved": false
+      }
+    },
+    {
+      "id": "GEO-MONTREAL-WATER",
+      "name": "Montreal",
+      "status": "discovery-required",
+      "originalAnchor": {
+        "latitude": 45.421641,
+        "longitude": -73.558653
+      },
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Waterways and islands; thresholds; water surfaces and connectivity."
+    },
+    {
+      "id": "GEO-CANYON-RELIEF",
+      "name": "Grand Canyon",
+      "status": "specified",
+      "originalAnchor": {
+        "latitude": 36.096309,
+        "longitude": -112.121206
+      },
+      "revisedCenter": null,
+      "featureBoundsStatus": "local-canyon-segment-reviewed",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Verify canyon-containing bounds; zooms 10/12; alignment and relief.",
+      "scenario": "grand-canyon-z10-vanilla.json",
+      "initialReview": {
+        "runId": "20261212-013331-a9707f13",
+        "bounds": {
+          "minX": -81776,
+          "minZ": -28352,
+          "maxXExclusive": -81520,
+          "maxZExclusive": -28096,
+          "width": 256,
+          "depth": 256
+        },
+        "captures": [
+          "captures/overhead.png",
+          "captures/oblique.png"
+        ],
+        "observation": "Overhead and oblique captures confirm local canyon relief, terracotta slopes and a water channel within these bounds. Entire canyon alignment and geographic masks remain unverified.",
+        "terrainBaselineApproved": false
+      }
+    },
+    {
+      "id": "GEO-CANADA-COAST",
+      "status": "incomplete-reproduction",
+      "originalAnchor": null,
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "issue": 7,
+      "notes": "Exact seed, zoom, precise defect bounds and settings not established."
+    },
+    {
+      "id": "GEO-OCEAN-DEEP",
+      "status": "discovery-required",
+      "originalAnchor": null,
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "issue": null,
+      "notes": "Discover open ocean and shelf containing real depth variation."
+    },
+    {
+      "id": "GEO-OCEAN-MONUMENTS",
+      "status": "incomplete-reproduction",
+      "originalAnchor": null,
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "issue": 6,
+      "notes": "Discover west-African marine bounds at zoom 8; smoke area is not census."
+    },
+    {
+      "id": "GEO-SEASONAL-WATER",
+      "status": "discovery-required",
+      "originalAnchor": null,
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "issue": null,
+      "notes": "Discover qualifying seasonal pixels in actual source data."
+    },
+    {
+      "id": "GEO-COLD-TRANSITION",
+      "status": "discovery-required",
+      "originalAnchor": null,
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "issue": null,
+      "notes": "Discover vanilla cold land/water transition."
+    },
+    {
+      "id": "GEO-CAVE-SURFACE-MATERIAL",
+      "status": "discovery-required",
+      "originalAnchor": null,
+      "revisedCenter": null,
+      "featureBoundsStatus": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "issue": null,
+      "notes": "Discover exposed cave plus intact control column."
+    },
+    {
+      "id": "EDGE-CHUNK",
+      "status": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+    },
+    {
+      "id": "EDGE-TILE",
+      "status": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+    },
+    {
+      "id": "EDGE-PRIME-MERIDIAN",
+      "status": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+    },
+    {
+      "id": "EDGE-EARTH",
+      "status": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+    },
+    {
+      "id": "EDGE-BORDER",
+      "status": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+    },
+    {
+      "id": "EDGE-POLAR-WATER",
+      "status": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+    },
+    {
+      "id": "LIFE-RELOAD",
+      "status": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+    },
+    {
+      "id": "LIFE-PRESET-EDIT",
+      "status": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+    },
+    {
+      "id": "LIFE-ORDER",
+      "status": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+    },
+    {
+      "id": "LIFE-CACHE",
+      "status": "discovery-required",
+      "behaviorStatus": "pending-stage-3",
+      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+    }
+  ]
+}

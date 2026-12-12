@@ -38,6 +38,31 @@ final class FoundationFiles {
         return world;
     }
 
+    /**
+     * Called inside the official builder's settings callback, after its fresh
+     * destination deletion and before registry data/server startup. Fabric's
+     * dedicated-server creation hook does not perform vanilla's datapack copy.
+     */
+    static Path prepareFreshWorldDatapacks(Path run, Path world) throws IOException {
+        Path owned = run.toAbsolutePath().normalize();
+        Path runs = owned.getParent();
+        Path build = runs == null ? null : runs.getParent();
+        Path project = build == null ? null : build.getParent();
+        if (project == null || !runs.getFileName().toString().equals("visual-tests")
+                || !build.getFileName().toString().equals("build")) {
+            throw new IOException("Datapack preparation requires an owned build/visual-tests run");
+        }
+        Path runtime = owned.resolve("runtime");
+        Path expected = freshWorld(project, owned, runtime);
+        if (!world.toAbsolutePath().normalize().equals(expected)) {
+            throw new IOException("Datapacks may only be staged in this run's fresh runtime/earth-world");
+        }
+        // Both operations fail if another caller creates the path first. Never
+        // merge into, remove, or recreate any existing world or pack directory.
+        Files.createDirectory(expected);
+        return Files.createDirectory(expected.resolve("datapacks"));
+    }
+
     static void writeRecord(Path destination, JsonObject record) throws IOException {
         Path temporary = destination.resolveSibling(destination.getFileName() + ".partial");
         Files.writeString(temporary, new GsonBuilder().setPrettyPrinting().create().toJson(record) + "\n");

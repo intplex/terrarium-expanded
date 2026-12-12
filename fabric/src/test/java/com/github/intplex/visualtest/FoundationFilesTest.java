@@ -36,6 +36,67 @@ class FoundationFilesTest {
     }
 
     @Test
+    void createsDatapackDirectoryOnlyInsideTheAbsentOwnedWorld() throws IOException {
+        Layout layout = layout();
+        Path world = layout.runtime().resolve("earth-world");
+
+        Path packs = FoundationFiles.prepareFreshWorldDatapacks(layout.run(), world);
+
+        assertEquals(world.resolve("datapacks"), packs);
+        assertTrue(Files.isDirectory(packs));
+        try (var entries = Files.list(world)) {
+            assertEquals(List.of(packs), entries.toList());
+        }
+        assertThrows(IOException.class, () -> FoundationFiles.prepareFreshWorldDatapacks(layout.run(), world),
+            "Even a new empty destination must never be reused");
+    }
+
+    @Test
+    void datapackPreparationPreservesExistingWorldsAndPlayerSaves() throws IOException {
+        Layout layout = layout();
+        Path world = Files.createDirectory(layout.runtime().resolve("earth-world"));
+        Path saved = Files.writeString(world.resolve("level.dat"), "retained evidence world");
+        Path player = Files.createDirectories(layout.project().resolve("fabric/run/saves/player-world"));
+        Path playerSave = Files.writeString(player.resolve("level.dat"), "player save");
+
+        assertThrows(IOException.class, () -> FoundationFiles.prepareFreshWorldDatapacks(layout.run(), world));
+        assertThrows(IOException.class, () -> FoundationFiles.prepareFreshWorldDatapacks(layout.run(), player));
+
+        assertEquals("retained evidence world", Files.readString(saved));
+        assertEquals("player save", Files.readString(playerSave));
+        assertFalse(Files.exists(world.resolve("datapacks")));
+        assertFalse(Files.exists(player.resolve("datapacks")));
+    }
+
+    @Test
+    void datapackPreparationRejectsOutsideDestinationsAndRunsWithoutCreatingThem() throws IOException {
+        Layout layout = layout();
+        Path outside = temporary.resolve("outside-world");
+        Path outsideRun = Files.createDirectories(temporary.resolve("outside/run/runtime")).getParent();
+
+        assertThrows(IOException.class, () -> FoundationFiles.prepareFreshWorldDatapacks(layout.run(), outside));
+        assertThrows(IOException.class, () -> FoundationFiles.prepareFreshWorldDatapacks(outsideRun, outsideRun.resolve("runtime/earth-world")));
+
+        assertFalse(Files.exists(outside));
+        assertFalse(Files.exists(layout.runtime().resolve("earth-world")));
+        assertFalse(Files.exists(outsideRun.resolve("runtime/earth-world")));
+    }
+
+    @Test
+    void datapackPreparationRejectsARedirectedRuntimeWithoutTouchingItsTarget() throws IOException {
+        Layout layout = layout();
+        Files.delete(layout.runtime());
+        Path external = Files.createDirectories(temporary.resolve("player-runtime"));
+        Path sentinel = Files.writeString(external.resolve("keep.txt"), "external player files");
+        createSymbolicLinkOrSkip(layout.runtime(), external);
+
+        assertThrows(IOException.class, () -> FoundationFiles.prepareFreshWorldDatapacks(layout.run(), layout.runtime().resolve("earth-world")));
+
+        assertEquals("external player files", Files.readString(sentinel));
+        assertFalse(Files.exists(external.resolve("earth-world")));
+    }
+
+    @Test
     void rejectsEvenAnEmptyExistingDestination() throws IOException {
         Layout layout = layout();
         Path world = Files.createDirectory(layout.runtime().resolve("earth-world"));
@@ -110,6 +171,9 @@ class FoundationFilesTest {
         assertThrows(IOException.class,
             () -> FoundationFiles.freshWorld(layout.project(), layout.run(), layout.runtime()));
 
+        assertThrows(IOException.class,
+            () -> FoundationFiles.prepareFreshWorldDatapacks(layout.run(), layout.runtime().resolve("earth-world")));
+
         assertEquals("linked player save", Files.readString(sentinel));
     }
 
@@ -123,6 +187,9 @@ class FoundationFilesTest {
 
         assertThrows(IOException.class,
             () -> FoundationFiles.freshWorld(layout.project(), redirectedRun, redirectedRun.resolve("runtime")));
+
+        assertThrows(IOException.class,
+            () -> FoundationFiles.prepareFreshWorldDatapacks(redirectedRun, redirectedRun.resolve("runtime/earth-world")));
 
         assertEquals("external evidence", Files.readString(sentinel));
         assertFalse(Files.exists(externalRun.resolve("runtime/earth-world")));

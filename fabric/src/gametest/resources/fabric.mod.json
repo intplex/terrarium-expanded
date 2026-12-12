@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "name": "Terrarium Earth visual foundation test",
   "environment": "client",
+  "mixins": ["terrarium_visual_test.mixins.json"],
   "entrypoints": {
     "fabric-client-gametest": [
       "com.github.intplex.visualtest.EarthVisualGameTest"

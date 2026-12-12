@@ -2,7 +2,9 @@ import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
@@ -24,7 +26,9 @@ dependencies {
 }
 sourceSets.test {
     compileClasspath += sourceSets.gametest.output
+    compileClasspath += sourceSets.gametest.compileClasspath
     runtimeClasspath += sourceSets.gametest.output
+    runtimeClasspath += sourceSets.gametest.compileClasspath
 }
 tasks.named('test') {
     useJUnitPlatform()
@@ -36,6 +40,9 @@ def runDirectory = new File(runsRoot, runId).canonicalFile
 def runtimeDirectory = new File(runDirectory, 'runtime').canonicalFile
 def eulaSource = rootProject.file(providers.gradleProperty('visualTestEulaFile').getOrElse('fabric/run/eula.txt'))
 def requestedSeed = providers.gradleProperty('visualTestSeed').getOrElse('7123456')
+def scenarioProperty = providers.gradleProperty('regionScenario')
+def regionMode = scenarioProperty.isPresent()
+def scenarioFile = regionMode ? rootProject.file(scenarioProperty.get()).absoluteFile : null
 def writeJson = { File target, Object value ->
     def temporary = target.toPath().resolveSibling(target.name + '.partial')
     Files.writeString(temporary, JsonOutput.prettyPrint(JsonOutput.toJson(value)) + '\n')
@@ -55,6 +62,7 @@ loom.runs.named('clientGameTest') {
     vmArg "-Dterrarium.visualTest.runId=${runId}"
     vmArg "-Dterrarium.visualTest.projectDir=${rootProject.projectDir.absolutePath}"
     vmArg "-Dterrarium.visualTest.seed=${requestedSeed}"
+    if (regionMode) vmArg "-Dterrarium.visualTest.scenario=${scenarioFile.absolutePath}"
     vmArg '-Dfabric.client.gametest.modid=terrarium_expanded_visual_test'
     vmArg '-XX:ActiveProcessorCount=4'
 }
@@ -102,17 +110,113 @@ def finishRun = tasks.register('collectVisualTestEvidence') {
                 foundationStatus = 'invalid_record'
             }
         }
-        writeJson(new File(runDirectory, 'launch-status.json'), [
+        def regionStatus = 'not_requested'
+        def regionResult
+        if (regionMode) {
+            def resultsFile = new File(runDirectory, 'results.json')
+            def result
+            try {
+                result = resultsFile.isFile() ? new JsonSlurper().parse(resultsFile) : null
+            } catch (Exception ignored) { }
+            if (!(result instanceof Map) || !(result.status in ['passed', 'failed', 'incomplete', 'unsupported'])) {
+                result = [schemaVersion: 1, runId: runId, status: 'incomplete', failureCategory: 'infrastructure',
+                    assertions: [], baselineComparison: [status: 'not_requested']]
+            }
+            if (result.status == 'incomplete' || (result.status == 'passed' && gameTask.state.failure != null)) {
+                result.status = gameTask.state.failure == null ? 'incomplete' : 'failed'
+                result.failureCategory = 'infrastructure'
+                result.finishedAt = Instant.now().toString()
+                result.termination = [source: 'gradle_finalizer', taskFailureChain: failureChain,
+                    reason: failureChain.isEmpty() ? 'Minecraft exited before the region runner finalized its evidence.' : failureChain.join('\nCaused by: ')]
+                if (!(result.assertions instanceof List)) result.assertions = []
+                result.assertions.add([id: 'launcher-completion', status: 'failed', expected: 'Normal process exit and finalized region result',
+                    observed: result.termination.reason, evidence: ['launch-status.json', 'logs/']])
+                writeJson(resultsFile, result)
+            }
+            regionStatus = result.status
+            regionResult = result
+        }
+        def launchStatus = [
             run_id: runId,
             finished_at: Instant.now().toString(),
-            status: gameTask.state.failure == null && foundationStatus == 'complete' ? 'success' : 'failed',
+            status: gameTask.state.failure == null && (regionMode ? regionStatus == 'passed' : foundationStatus == 'complete') ? 'success' : 'failed',
             task_failed: gameTask.state.failure != null,
             task_failure: gameTask.state.failure?.toString(),
             failure_chain: failureChain,
             foundation_status: foundationStatus,
+            region_status: regionStatus,
             runtime_directory: runtimeDirectory.absolutePath,
             logs_directory: new File(runDirectory, 'logs').absolutePath
-        ])
+        ]
+        writeJson(new File(runDirectory, 'launch-status.json'), launchStatus)
+        if (regionMode) {
+            def manifestFile = new File(runDirectory, 'manifest.json')
+            def manifest
+            try {
+                manifest = manifestFile.isFile() ? new JsonSlurper().parse(manifestFile) : null
+            } catch (Exception ignored) { }
+            if (!(manifest instanceof Map)) {
+                manifest = [schemaVersion: 1, runId: runId, runtimePath: 'runtime', worldPath: 'runtime/earth-world']
+            }
+            // The GameTest cannot hash final logs: shutdown and the framework
+            // still append messages after the test's own evidence checkpoint.
+            // Rebuild only retained-file fingerprints once the JVM has exited.
+            manifest.status = regionResult.status
+            manifest.finishedAt = regionResult.finishedAt ?: launchStatus.finished_at
+            if (regionResult.failureCategory != null) manifest.failureCategory = regionResult.failureCategory
+            if (regionResult.termination != null) manifest.termination = regionResult.termination
+            try {
+                def previousArtifacts = [:]
+                if (manifest.artifacts instanceof List) {
+                    manifest.artifacts.findAll { it instanceof Map && it.path instanceof String }.each { previousArtifacts[it.path] = it }
+                }
+                def artifacts = []
+                Files.walk(runDirectory.toPath()).withCloseable { paths ->
+                    paths.filter { Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }
+                        .filter { file ->
+                            def relative = runDirectory.toPath().relativize(file).toString().replace('\\', '/')
+                            !relative.startsWith('runtime/') && !(relative in ['manifest.json', 'results.json']) && !relative.endsWith('.partial')
+                        }.sorted().forEach { file ->
+                            def relative = runDirectory.toPath().relativize(file).toString().replace('\\', '/')
+                            def artifact = new LinkedHashMap(previousArtifacts[relative] ?: [:])
+                            def hash = MessageDigest.getInstance('SHA-256')
+                            Files.newInputStream(file).withCloseable { input ->
+                                byte[] buffer = new byte[65536]
+                                int length
+                                while ((length = input.read(buffer)) != -1) hash.update(buffer, 0, length)
+                            }
+                            artifact.path = relative
+                            artifact.sha256 = HexFormat.of().formatHex(hash.digest())
+                            artifact.bytes = Files.size(file)
+                            if (artifact.role == null) {
+                                artifact.role = relative.startsWith('logs/') || relative.startsWith('crash-reports/') ? 'runtime-log' : 'run-evidence'
+                            }
+                            if (artifact.complete == null) artifact.complete = true
+                            if (artifact.completeness == null) artifact.completeness = 'file present and hashed; owning stage records semantic readiness'
+                            artifacts.add(artifact)
+                        }
+                }
+                manifest.artifacts = artifacts
+                manifest.artifactsFinalizedBy = 'gradle_finalizer_after_jvm_exit'
+                writeJson(manifestFile, manifest)
+            } catch (Exception failure) {
+                regionResult.status = 'failed'
+                regionResult.failureCategory = 'infrastructure'
+                regionResult.finishedAt = Instant.now().toString()
+                regionResult.finalizationFailure = failure.toString()
+                writeJson(new File(runDirectory, 'results.json'), regionResult)
+                launchStatus.status = 'failed'
+                launchStatus.region_status = 'failed'
+                launchStatus.evidence_finalization_failure = failure.toString()
+                writeJson(new File(runDirectory, 'launch-status.json'), launchStatus)
+                manifest.status = 'failed'
+                manifest.failureCategory = 'infrastructure'
+                manifest.finishedAt = regionResult.finishedAt
+                manifest.finalizationFailure = failure.toString()
+                writeJson(manifestFile, manifest)
+                throw new GradleException('Could not finalize retained region evidence', failure)
+            }
+        }
         logger.lifecycle("Visual GameTest evidence: ${runDirectory}")
     }
 }
@@ -135,22 +239,47 @@ tasks.named('runClientGameTest') {
             throw new GradleException("Visual GameTest refuses to reuse an existing run: ${runDirectory}")
         }
         Files.createDirectories(runDirectory.toPath())
+        def gitRead = { List<String> arguments ->
+            def bytes = new ByteArrayOutputStream()
+            try {
+                def outcome = project.exec {
+                    workingDir rootProject.projectDir
+                    commandLine(['git', '-c', "safe.directory=${rootProject.projectDir.absolutePath.replace('\\', '/')}" ] + arguments)
+                    standardOutput = bytes
+                    errorOutput = new ByteArrayOutputStream()
+                    ignoreExitValue = true
+                }
+                return outcome.exitValue == 0 ? bytes.toString('UTF-8').trim() : null
+            } catch (Exception ignored) { return null }
+        }
+        def gitStatus = gitRead(['status', '--porcelain'])
         writeJson(new File(runDirectory, 'launch.json'), [
             schema_version: 1,
             run_id: runId,
             started_at: Instant.now().toString(),
             task: ':fabric:runClientGameTest',
             runtime_directory: runtimeDirectory.absolutePath,
-            requested_seed: requestedSeed,
+            requested_seed: regionMode ? null : requestedSeed,
+            scenario_source: scenarioFile?.absolutePath,
+            mode: regionMode ? 'region-review' : 'foundation',
+            code: [commit: gitRead(['rev-parse', 'HEAD']), dirty: gitStatus == null ? null : !gitStatus.isEmpty()],
             eula_source: eulaSource.absolutePath,
             dependencies: [minecraft: rootProject.minecraft_version, fabric_loader: rootProject.fabric_loader_version,
                            fabric_api: rootProject.fabric_api_version, architectury_api: rootProject.architectury_api_version]
         ])
-        if (!(requestedSeed ==~ /-?\d+/)) {
+        if (regionMode) {
+            writeJson(new File(runDirectory, 'results.json'), [schemaVersion: 1, runId: runId, status: 'incomplete',
+                stage: 'launch-preflight', assertions: [], baselineComparison: [status: 'not_requested']])
+            if (!scenarioFile.isFile()) throw new GradleException("Region scenario does not exist: ${scenarioFile}")
+            Files.copy(scenarioFile.toPath(), new File(runDirectory, 'scenario.json').toPath())
+        } else if (gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'regionReview' }) {
+            throw new GradleException('regionReview requires -PregionScenario=<scenario.json>; use scripts/region-review.ps1 for catalogue selection.')
+        }
+        if (!regionMode && !(requestedSeed ==~ /-?\d+/)) {
             throw new GradleException('visualTestSeed must be a signed decimal 64-bit integer')
         }
         try {
-            Long.parseLong(requestedSeed)
+            if (!regionMode) Long.parseLong(requestedSeed)
         } catch (NumberFormatException ignored) {
             throw new GradleException('visualTestSeed must be a signed decimal 64-bit integer')
         }
@@ -164,6 +293,14 @@ tasks.named('runClientGameTest') {
         logger.lifecycle("Visual GameTest run: ${runId}; evidence: ${runDirectory}")
     }
     doLast {
+        if (regionMode) {
+            def resultsFile = new File(runDirectory, 'results.json')
+            def result = resultsFile.isFile() ? new JsonSlurper().parse(resultsFile) : null
+            if (!(result instanceof Map) || result.status != 'passed') {
+                throw new GradleException("Region review did not pass (status=${result?.status}, phase=${result?.phase ?: result?.stage}): ${resultsFile}")
+            }
+            return
+        }
         def foundationFile = new File(runDirectory, 'foundation.json')
         if (!foundationFile.isFile()) {
             throw new GradleException("Minecraft exited without a foundation record: ${foundationFile}")
@@ -178,4 +315,10 @@ tasks.named('runClientGameTest') {
             throw new GradleException("Minecraft exited without a completed foundation test (status=${foundation.status}, stage=${foundation.stage}): ${foundationFile}")
         }
     }
+}
+
+tasks.register('regionReview') {
+    group = 'verification'
+    description = 'Runs one local region-review scenario with the official Fabric client GameTest (-PregionScenario=<path>).'
+    dependsOn tasks.named('runClientGameTest')
 }
