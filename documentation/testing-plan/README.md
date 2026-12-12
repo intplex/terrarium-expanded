@@ -1,6 +1,6 @@
 # Terrarium vanilla terrain testing plan
 
-Status: planned local implementation. Target Minecraft **1.21.11** with **Fabric** and its official client GameTest framework. These documents describe implementation work; they do not claim the visual pipelines already exist.
+Status: **Stage 1 implemented and its exit gate passed** in reviewed run `20261211-230855-58861da0`. Stages 2–4 remain planned. Target Minecraft **1.21.11** with **Fabric** and its official client GameTest framework. See the [Stage 1 implementation handoff](01-foundation-handoff.md) for the working command, retained evidence, and validation results.
 
 ## Goal and scope
 

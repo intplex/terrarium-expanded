@@ -1,0 +1,257 @@
+package com.github.intplex.visualtest;
+
+import com.github.intplex.earth.biome.BiomeIntegrationMode;
+import com.github.intplex.earth.biome.EcoregionBiomeSource;
+import com.github.intplex.earth.terrain.EarthGenerationProfile;
+import com.github.intplex.earth.terrain.IncompleteEarthChunk;
+import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import net.minecraft.core.Holder;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.RegistryOps;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+
+/** Evidence from actual server state; all live-world methods run on the server thread. */
+public final class EarthWorldEvidence {
+    private static final String PRESET_PATH = "data/terrarium_expanded/worldgen/world_preset/earth.json";
+    private static final Identifier PRESET_RESOURCE =
+        Identifier.fromNamespaceAndPath("terrarium_expanded", "worldgen/world_preset/earth.json");
+
+    private EarthWorldEvidence() {
+    }
+
+    public static JsonObject inspect(MinecraftServer server, long expectedSeed) {
+        ServerLevel level = server.overworld();
+        require(level != null, "The actual overworld is missing");
+        require(server.isDedicatedServer(), "The foundation requires the official dedicated-server layout");
+        require(level.getSeed() == expectedSeed, "The actual server seed differs from the requested seed");
+        require(level.getChunkSource().getGenerator() instanceof NoiseBasedChunkGenerator,
+            "The actual overworld generator is not a noise generator");
+        NoiseBasedChunkGenerator generator = (NoiseBasedChunkGenerator) level.getChunkSource().getGenerator();
+        require(generator.getBiomeSource() instanceof EcoregionBiomeSource,
+            "The actual overworld does not use Terrarium's Earth biome source");
+        EcoregionBiomeSource source = (EcoregionBiomeSource) generator.getBiomeSource();
+        JsonObject bundled = bundledPreset();
+        JsonObject bundledSource = bundled.getAsJsonObject("dimensions").getAsJsonObject("minecraft:overworld")
+            .getAsJsonObject("generator").getAsJsonObject("biome_source");
+        EarthGenerationProfile expectedProfile = decodeProfile(bundledSource);
+        require(source.generationProfile().equals(expectedProfile),
+            "The actual Earth profile differs from the unmodified bundled Earth preset");
+        require(source.biomeIntegration() == BiomeIntegrationMode.AUTO,
+            "The bundled Earth preset must retain its AUTO biome selection");
+
+        JsonObject encodedGenerator = ChunkGenerator.CODEC
+            .encodeStart(RegistryOps.create(JsonOps.INSTANCE, server.registryAccess()), generator)
+            .getOrThrow().getAsJsonObject();
+        verifyGeneratorIds(encodedGenerator);
+
+        JsonObject evidence = new JsonObject();
+        evidence.addProperty("requested_preset", "terrarium_expanded:earth");
+        evidence.addProperty("actual_seed", Long.toString(level.getSeed()));
+        evidence.addProperty("dedicated_server", server.isDedicatedServer());
+        evidence.addProperty("generator_class", generator.getClass().getName());
+        evidence.addProperty("biome_source_class", source.getClass().getName());
+        evidence.add("generator", encodedGenerator);
+        evidence.add("earth_profile", new Gson().toJsonTree(source.generationProfile()));
+        evidence.add("earth_profile_codec", EarthGenerationProfile.CODEC.codec()
+            .encodeStart(JsonOps.INSTANCE, source.generationProfile()).getOrThrow());
+        evidence.addProperty("biome_integration", source.biomeIntegration().serializedName());
+        evidence.addProperty("resolved_biome_integration", "vanilla");
+
+        Set<String> possibleBiomes = new TreeSet<>();
+        source.possibleBiomes().forEach(holder -> possibleBiomes.add(vanillaBiomeId(holder)));
+        require(!possibleBiomes.isEmpty(), "Earth has no resolved possible biomes");
+        evidence.add("resolved_possible_biome_ids", strings(possibleBiomes));
+        Set<String> baseBiomes = new TreeSet<>();
+        source.baseBiomeMappings().values().forEach(holder -> baseBiomes.add(vanillaBiomeId(holder)));
+        require(!baseBiomes.isEmpty(), "Earth has no resolved base biome mappings");
+        evidence.add("resolved_base_biome_ids", strings(baseBiomes));
+
+        JsonArray packs = new JsonArray();
+        server.getPackRepository().getSelectedPacks().forEach(pack -> {
+            require(!pack.getId().startsWith("file/"), "Player datapacks are outside the bundled-default foundation");
+            JsonObject item = new JsonObject();
+            item.addProperty("id", pack.getId());
+            item.addProperty("title", pack.getTitle().getString());
+            packs.add(item);
+        });
+        evidence.add("loaded_packs", packs);
+        JsonArray resources = new JsonArray();
+        List<Resource> presetResources = server.getResourceManager().getResourceStack(PRESET_RESOURCE);
+        require(!presetResources.isEmpty(), "The server has no Earth preset resource");
+        for (Resource resource : presetResources) {
+            try (InputStream input = resource.open()) {
+                byte[] bytes = input.readAllBytes();
+                JsonElement content = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8));
+                require(content.equals(bundled), "A loaded pack overrides the bundled Earth preset");
+                JsonObject item = new JsonObject();
+                item.addProperty("pack_id", resource.sourcePackId());
+                item.addProperty("resource", PRESET_RESOURCE.toString());
+                item.addProperty("sha256", sha256(bytes));
+                resources.add(item);
+            } catch (IOException failure) {
+                throw new IllegalStateException("Could not read the loaded Earth preset", failure);
+            }
+        }
+        evidence.add("earth_preset_resources", resources);
+        JsonObject spawn = new JsonObject();
+        spawn.addProperty("x", level.getRespawnData().pos().getX());
+        spawn.addProperty("y", level.getRespawnData().pos().getY());
+        spawn.addProperty("z", level.getRespawnData().pos().getZ());
+        evidence.add("spawn", spawn);
+        return evidence;
+    }
+
+    /** Never requests generation or waits on a chunk future. Safe to poll through official tick waits. */
+    public static JsonObject inspectFootprint(MinecraftServer server, List<ChunkPos> requestedChunks) {
+        require(!requestedChunks.isEmpty(), "The foundation footprint is empty");
+        ServerLevel level = server.overworld();
+        JsonObject evidence = new JsonObject();
+        JsonArray chunks = new JsonArray();
+        Set<String> sampledBiomes = new TreeSet<>();
+        int completed = 0;
+        for (ChunkPos pos : requestedChunks) {
+            JsonObject item = new JsonObject();
+            item.addProperty("x", pos.x);
+            item.addProperty("z", pos.z);
+            LevelChunk chunk = level.getChunkSource().getChunkNow(pos.x, pos.z);
+            boolean generationFailed = chunk != null
+                && ((IncompleteEarthChunk) chunk).terrariumExpanded$generationFailed();
+            boolean full = chunk != null && chunk.getPersistedStatus() == ChunkStatus.FULL && !generationFailed;
+            item.addProperty("complete", full);
+            item.addProperty("generation_failed", generationFailed);
+            item.addProperty("status", chunk == null ? "not_loaded" : chunk.getPersistedStatus().toString());
+            if (full) {
+                completed++;
+                int blockX = pos.getMiddleBlockX();
+                int blockZ = pos.getMiddleBlockZ();
+                int surfaceY = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, blockX & 15, blockZ & 15);
+                JsonArray samples = new JsonArray();
+                for (int y : new int[] {surfaceY, 0, -32}) {
+                    String biome = vanillaBiomeId(chunk.getNoiseBiome(blockX >> 2, y >> 2, blockZ >> 2));
+                    sampledBiomes.add(biome);
+                    JsonObject sample = new JsonObject();
+                    sample.addProperty("block_x", blockX);
+                    sample.addProperty("block_y", y);
+                    sample.addProperty("block_z", blockZ);
+                    sample.addProperty("biome_id", biome);
+                    samples.add(sample);
+                }
+                item.addProperty("surface_y", surfaceY);
+                item.add("stored_biome_samples", samples);
+            }
+            chunks.add(item);
+        }
+        evidence.addProperty("requested_chunk_count", requestedChunks.size());
+        evidence.addProperty("completed_chunk_count", completed);
+        evidence.addProperty("complete", completed == requestedChunks.size());
+        evidence.add("chunks", chunks);
+        evidence.add("sampled_vanilla_biome_ids", strings(sampledBiomes));
+        return evidence;
+    }
+
+    /** Reads persisted evidence after the server has saved/closed; seed stays a decimal string in JSON. */
+    public static JsonObject inspectSavedWorld(Path worldDirectory, long expectedSeed) {
+        try {
+            Path levelDat = worldDirectory.resolve("level.dat");
+            CompoundTag data = NbtIo.readCompressed(levelDat, NbtAccounter.unlimitedHeap())
+                .getCompound("Data").orElseThrow(() -> new IllegalStateException("level.dat has no Data compound"));
+            CompoundTag settings = data.getCompound("WorldGenSettings")
+                .orElseThrow(() -> new IllegalStateException("level.dat has no WorldGenSettings"));
+            long seed = settings.getLong("seed")
+                .orElseThrow(() -> new IllegalStateException("level.dat has no world seed"));
+            require(seed == expectedSeed, "The persisted seed differs from the requested seed");
+            CompoundTag generatorNbt = settings.getCompoundOrEmpty("dimensions")
+                .getCompoundOrEmpty("minecraft:overworld").getCompound("generator")
+                .orElseThrow(() -> new IllegalStateException("level.dat has no overworld generator"));
+            JsonObject generator = NbtOps.INSTANCE.convertTo(JsonOps.INSTANCE, generatorNbt).getAsJsonObject();
+            verifyGeneratorIds(generator);
+            JsonObject bundledSource = bundledPreset().getAsJsonObject("dimensions").getAsJsonObject("minecraft:overworld")
+                .getAsJsonObject("generator").getAsJsonObject("biome_source");
+            require(decodeProfile(generator.getAsJsonObject("biome_source")).equals(decodeProfile(bundledSource)),
+                "The persisted Earth profile differs from the bundled preset");
+            JsonObject evidence = new JsonObject();
+            evidence.addProperty("level_dat", levelDat.toAbsolutePath().toString());
+            evidence.addProperty("saved_seed", Long.toString(seed));
+            evidence.add("saved_generator", generator);
+            return evidence;
+        } catch (IOException failure) {
+            throw new IllegalStateException("Could not verify the retained level.dat", failure);
+        }
+    }
+
+    private static void verifyGeneratorIds(JsonObject generator) {
+        require("minecraft:noise".equals(generator.get("type").getAsString()), "The actual generator ID is not minecraft:noise");
+        require("terrarium_expanded:earth_overworld".equals(generator.get("settings").getAsString()),
+            "The actual noise settings are not terrarium_expanded:earth_overworld");
+        require("terrarium_expanded:ecoregion_tiles".equals(generator.getAsJsonObject("biome_source").get("type").getAsString()),
+            "The actual biome-source ID is not terrarium_expanded:ecoregion_tiles");
+    }
+
+    private static EarthGenerationProfile decodeProfile(JsonObject source) {
+        return EarthGenerationProfile.CODEC.codec().parse(JsonOps.INSTANCE, source).getOrThrow();
+    }
+
+    private static JsonObject bundledPreset() {
+        try (InputStream input = EcoregionBiomeSource.class.getResourceAsStream("/" + PRESET_PATH)) {
+            require(input != null, "The bundled Earth preset is missing");
+            return JsonParser.parseReader(new InputStreamReader(input, StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (IOException failure) {
+            throw new IllegalStateException("Could not read the bundled Earth preset", failure);
+        }
+    }
+
+    private static String vanillaBiomeId(Holder<Biome> biome) {
+        Identifier id = biome.unwrapKey().orElseThrow(() -> new IllegalStateException("An unregistered biome was generated")).identifier();
+        require("minecraft".equals(id.getNamespace()), "A non-vanilla biome was resolved/generated: " + id);
+        return id.toString();
+    }
+
+    private static JsonArray strings(Iterable<String> values) {
+        JsonArray result = new JsonArray();
+        values.forEach(result::add);
+        return result;
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) {
+            throw new IllegalStateException(message);
+        }
+    }
+}

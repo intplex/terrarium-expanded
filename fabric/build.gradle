@@ -81,3 +81,4 @@ tasks.named('runOutageTest') {
 }
 
 apply from: rootProject.file('gradle/outage-world-tests.gradle')
+apply from: rootProject.file('gradle/visual-tests.gradle')

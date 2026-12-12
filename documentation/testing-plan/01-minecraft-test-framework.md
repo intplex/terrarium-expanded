@@ -1,6 +1,6 @@
 # Stage 1 — Establish the Fabric client GameTest foundation
 
-Status: implementation plan for **Minecraft 1.21.11 on Fabric**. The official APIs and cached build artifacts have been inspected; this document does not claim the new visual test has been implemented or run.
+Status: **implemented and exit gate passed** for **Minecraft 1.21.11 on Fabric**, with reviewed dedicated-world/screenshot run `20261211-230855-58861da0`. See the [implementation handoff](01-foundation-handoff.md) for the actual wiring, working command, retained evidence, and validation results. The steps below retain the original design rationale.
 
 Start with [the plan overview](README.md). Complete this stage's exit gate before beginning [Stage 2 — scenarios and player settings](02-world-scenarios.md). The objective here is deliberately small: launch the real Earth preset with vanilla biomes, observe a small completed area, and save one actual Minecraft screenshot using the official framework.
 

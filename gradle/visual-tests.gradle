@@ -1,0 +1,181 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+// Official Fabric client GameTests, kept separate from both player jars and the
+// outage fixture (which deliberately replaces world generation).
+fabricApi.configureTests {
+    createSourceSet = true
+    modId = 'terrarium_expanded_visual_test'
+    enableGameTests = false
+    enableClientGameTests = true
+    clearRunDirectory = false
+    eula = false
+}
+
+dependencies {
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+}
+sourceSets.test {
+    compileClasspath += sourceSets.gametest.output
+    runtimeClasspath += sourceSets.gametest.output
+}
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
+def runId = DateTimeFormatter.ofPattern('yyyyMMdd-HHmmss').withZone(ZoneOffset.UTC).format(Instant.now()) + '-' + UUID.randomUUID().toString().substring(0, 8)
+def runsRoot = rootProject.layout.buildDirectory.dir('visual-tests').get().asFile.canonicalFile
+def runDirectory = new File(runsRoot, runId).canonicalFile
+def runtimeDirectory = new File(runDirectory, 'runtime').canonicalFile
+def eulaSource = rootProject.file(providers.gradleProperty('visualTestEulaFile').getOrElse('fabric/run/eula.txt'))
+def requestedSeed = providers.gradleProperty('visualTestSeed').getOrElse('7123456')
+def writeJson = { File target, Object value ->
+    def temporary = target.toPath().resolveSibling(target.name + '.partial')
+    Files.writeString(temporary, JsonOutput.prettyPrint(JsonOutput.toJson(value)) + '\n')
+    try {
+        Files.move(temporary, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } catch (AtomicMoveNotSupportedException ignored) {
+        Files.move(temporary, target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    }
+}
+
+loom.runs.named('clientGameTest') {
+    // Loom resolves this with new File(projectDir, runDir), which concatenates
+    // even absolute child paths on Windows. Pass a project-relative path.
+    runDir project.relativePath(runtimeDirectory)
+    ideConfigGenerated false
+    vmArg "-Dterrarium.visualTest.runDir=${runDirectory.absolutePath}"
+    vmArg "-Dterrarium.visualTest.runId=${runId}"
+    vmArg "-Dterrarium.visualTest.projectDir=${rootProject.projectDir.absolutePath}"
+    vmArg "-Dterrarium.visualTest.seed=${requestedSeed}"
+    vmArg '-Dfabric.client.gametest.modid=terrarium_expanded_visual_test'
+    vmArg '-XX:ActiveProcessorCount=4'
+}
+
+def finishRun = tasks.register('collectVisualTestEvidence') {
+    group = 'verification'
+    description = 'Retains launch status and runtime logs for the owned visual GameTest run.'
+    doLast {
+        if (!new File(runDirectory, 'launch.json').isFile()) return
+        project.copy {
+            from new File(runtimeDirectory, 'logs')
+            into new File(runDirectory, 'logs')
+        }
+        project.copy {
+            from new File(runtimeDirectory, 'crash-reports')
+            into new File(runDirectory, 'crash-reports')
+        }
+        def gameTask = tasks.named('runClientGameTest').get()
+        def failureChain = []
+        for (Throwable failure = gameTask.state.failure; failure != null && failureChain.size() < 16; failure = failure.cause) {
+            failureChain.add(failure.toString())
+        }
+        def foundationFile = new File(runDirectory, 'foundation.json')
+        def foundationStatus = 'not_started'
+        if (foundationFile.isFile()) {
+            try {
+                def foundation = new JsonSlurper().parse(foundationFile)
+                foundationStatus = foundation.status
+                if (foundationStatus == 'running') {
+                    def reason = failureChain.isEmpty()
+                        ? 'Minecraft exited before the foundation test finalized its evidence.'
+                        : failureChain.join('\nCaused by: ')
+                    foundation.status = 'failed'
+                    foundation.finished_at = Instant.now().toString()
+                    foundation.termination = [source: 'gradle_finalizer', reason: reason, task_failure_chain: failureChain]
+                    if (!foundation.containsKey('failure')) {
+                        foundation.failure = [type: 'FoundationRunTerminated', message: reason]
+                    }
+                    // Preserve the last observed stage and all world observations.
+                    // Termination cannot verify that Minecraft saved the world.
+                    writeJson(foundationFile, foundation)
+                    foundationStatus = 'failed'
+                }
+            } catch (Exception ignored) {
+                foundationStatus = 'invalid_record'
+            }
+        }
+        writeJson(new File(runDirectory, 'launch-status.json'), [
+            run_id: runId,
+            finished_at: Instant.now().toString(),
+            status: gameTask.state.failure == null && foundationStatus == 'complete' ? 'success' : 'failed',
+            task_failed: gameTask.state.failure != null,
+            task_failure: gameTask.state.failure?.toString(),
+            failure_chain: failureChain,
+            foundation_status: foundationStatus,
+            runtime_directory: runtimeDirectory.absolutePath,
+            logs_directory: new File(runDirectory, 'logs').absolutePath
+        ])
+        logger.lifecycle("Visual GameTest evidence: ${runDirectory}")
+    }
+}
+
+tasks.named('runClientGameTest') {
+    group = 'verification'
+    description = 'Observes a fresh bundled Earth world with the official Fabric client GameTest.'
+    maxHeapSize = '4G'
+    timeout = Duration.ofMinutes(15)
+    finalizedBy finishRun
+    doFirst {
+        // No configurable output path and no cleanup: each invocation receives a
+        // new UUID. Prove containment before creating anything in that location.
+        if (!runDirectory.toPath().startsWith(runsRoot.toPath()) || runDirectory == runsRoot
+                || runtimeDirectory.parentFile != runDirectory
+                || new File(project.projectDir, loom.runs.getByName('clientGameTest').runDir).canonicalFile != runtimeDirectory) {
+            throw new GradleException('Visual GameTest runtime escaped the owned build/visual-tests run directory')
+        }
+        if (runDirectory.exists()) {
+            throw new GradleException("Visual GameTest refuses to reuse an existing run: ${runDirectory}")
+        }
+        Files.createDirectories(runDirectory.toPath())
+        writeJson(new File(runDirectory, 'launch.json'), [
+            schema_version: 1,
+            run_id: runId,
+            started_at: Instant.now().toString(),
+            task: ':fabric:runClientGameTest',
+            runtime_directory: runtimeDirectory.absolutePath,
+            requested_seed: requestedSeed,
+            eula_source: eulaSource.absolutePath,
+            dependencies: [minecraft: rootProject.minecraft_version, fabric_loader: rootProject.fabric_loader_version,
+                           fabric_api: rootProject.fabric_api_version, architectury_api: rootProject.architectury_api_version]
+        ])
+        if (!(requestedSeed ==~ /-?\d+/)) {
+            throw new GradleException('visualTestSeed must be a signed decimal 64-bit integer')
+        }
+        try {
+            Long.parseLong(requestedSeed)
+        } catch (NumberFormatException ignored) {
+            throw new GradleException('visualTestSeed must be a signed decimal 64-bit integer')
+        }
+        Properties existingEula = new Properties()
+        if (eulaSource.isFile()) eulaSource.withInputStream { existingEula.load(it) }
+        if (!'true'.equalsIgnoreCase(existingEula.getProperty('eula', 'false').trim())) {
+            throw new GradleException("Visual GameTest requires an existing accepted EULA file. ${eulaSource} does not contain eula=true. Supply an already accepted file using -PvisualTestEulaFile=<path>.")
+        }
+        Files.createDirectory(runtimeDirectory.toPath())
+        Files.copy(eulaSource.toPath(), new File(runtimeDirectory, 'eula.txt').toPath())
+        logger.lifecycle("Visual GameTest run: ${runId}; evidence: ${runDirectory}")
+    }
+    doLast {
+        def foundationFile = new File(runDirectory, 'foundation.json')
+        if (!foundationFile.isFile()) {
+            throw new GradleException("Minecraft exited without a foundation record: ${foundationFile}")
+        }
+        def foundation
+        try {
+            foundation = new JsonSlurper().parse(foundationFile)
+        } catch (Exception failure) {
+            throw new GradleException("Minecraft exited with an unreadable foundation record: ${foundationFile}", failure)
+        }
+        if (foundation.status != 'complete') {
+            throw new GradleException("Minecraft exited without a completed foundation test (status=${foundation.status}, stage=${foundation.stage}): ${foundationFile}")
+        }
+    }
+}
