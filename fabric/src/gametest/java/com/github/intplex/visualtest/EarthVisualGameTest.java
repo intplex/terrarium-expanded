@@ -29,7 +29,6 @@ import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
-import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.metadata.ModOrigin;
@@ -195,8 +194,11 @@ public final class EarthVisualGameTest implements FabricClientGameTest {
                         screenshot.addProperty("status", "capture_started");
                         record.add("screenshot", screenshot);
                         checkpoint(recordFile, record, "capturing_framebuffer");
-                        Path png = context.takeScreenshot(TestScreenshotOptions.of("earth-foundation")
-                            .disableCounterPrefix().withSize(WIDTH, HEIGHT).withDestinationDir(run.resolve("screenshots")));
+                        CaptureView.Frame frame = CaptureView.capture(context, "earth-foundation", run.resolve("screenshots"), WIDTH, HEIGHT, 180, 60);
+                        Path png = frame.image();
+                        screenshot.add("renderedCamera", frame.renderedCamera());
+                        screenshot.add("usefulness", frame.usefulness());
+                        screenshot.add("attempts", frame.attempts());
                         screenshot.addProperty("status", "written_unverified");
                         FoundationFiles.writeRecord(recordFile, record);
                         BufferedImage decoded = ImageIO.read(png.toFile());
@@ -207,6 +209,8 @@ public final class EarthVisualGameTest implements FabricClientGameTest {
                         screenshot.addProperty("width", decoded.getWidth());
                         screenshot.addProperty("height", decoded.getHeight());
                         screenshot.addProperty("status", "decoded");
+                        require(!"unusable".equals(frame.usefulness().get("status").getAsString()),
+                            "Foundation capture is unusable: " + frame.usefulness().get("explanation").getAsString());
                         record.add("screenshot", screenshot);
                         checkpoint(recordFile, record, "saving_world");
                     }

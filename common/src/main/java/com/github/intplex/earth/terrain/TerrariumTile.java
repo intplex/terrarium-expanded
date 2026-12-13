@@ -7,12 +7,18 @@ public final class TerrariumTile implements WeightedCacheValue {
     private static final int BYTES_PER_PIXEL = 3;
     private final TileKey key;
     private final byte[] rgb;
+    private final String sourcePngSha256;
 
     public TerrariumTile(TileKey key, BufferedImage image) {
+        this(key, image, null);
+    }
+
+    TerrariumTile(TileKey key, BufferedImage image, String sourcePngSha256) {
         if (image.getWidth() != EarthGenConfig.TILE_SIZE || image.getHeight() != EarthGenConfig.TILE_SIZE) {
             throw new IllegalArgumentException("Unexpected tile dimensions for " + key + ": " + image.getWidth() + "x" + image.getHeight());
         }
         this.key = key;
+        this.sourcePngSha256 = sourcePngSha256;
         int[] packed = image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
         this.rgb = new byte[packed.length * BYTES_PER_PIXEL];
         for (int i = 0; i < packed.length; i++) {
@@ -26,6 +32,11 @@ public final class TerrariumTile implements WeightedCacheValue {
 
     public TileKey key() {
         return key;
+    }
+
+    /** Null when the tile was not decoded with explicit source provenance enabled. */
+    public String sourcePngSha256() {
+        return sourcePngSha256;
     }
 
     public double sampleMeters(int localX, int localY) {

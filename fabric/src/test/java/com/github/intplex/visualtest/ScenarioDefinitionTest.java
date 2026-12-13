@@ -18,6 +18,31 @@ class ScenarioDefinitionTest {
     @TempDir Path temporary;
     private final Path project = projectRoot();
 
+    @Test void screenshotsAreOptionalButDiagnosticExpectationsRemainExplicit() throws IOException {
+        JsonObject input = request("bundled-defaults");
+        input.add("captures", new JsonArray());
+        assertDoesNotThrow(() -> load(input));
+        input.add("expectations", new JsonArray());
+        assertCode("scenario-schema", input);
+    }
+
+    @Test void mapOnlyRejectsRequestsForSkippedEvidenceInsteadOfSilentlyIgnoringThem() throws IOException {
+        JsonObject input = request("bundled-defaults");
+        input.add("captures", new JsonArray());
+        input.add("expectations", new JsonArray());
+        assertDoesNotThrow(() -> ScenarioDefinition.validateEvidenceRequest(input, true, false, false));
+        assertThrows(ScenarioDefinition.ConfigurationException.class, () -> ScenarioDefinition.validateEvidenceRequest(input, true, true, false));
+        assertThrows(ScenarioDefinition.ConfigurationException.class, () -> ScenarioDefinition.validateEvidenceRequest(input, true, false, true));
+        input.addProperty("rendererCalibration", true);
+        assertThrows(ScenarioDefinition.ConfigurationException.class, () -> ScenarioDefinition.validateEvidenceRequest(input, true, false, false));
+        input.remove("rendererCalibration");
+        input.add("captures", request("bundled-defaults").get("captures"));
+        assertThrows(ScenarioDefinition.ConfigurationException.class, () -> ScenarioDefinition.validateEvidenceRequest(input, true, false, false));
+        input.add("captures", new JsonArray());
+        input.add("expectations", request("bundled-defaults").get("expectations"));
+        assertThrows(ScenarioDefinition.ConfigurationException.class, () -> ScenarioDefinition.validateEvidenceRequest(input, true, false, false));
+    }
+
     @Test void calibrationRequiresRoomInsideAnExplicitGeneratedHalo() throws IOException {
         JsonObject input = request("bundled-defaults"); input.addProperty("rendererCalibration", true);
         assertDoesNotThrow(() -> load(input));

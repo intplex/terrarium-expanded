@@ -6,11 +6,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,7 +30,10 @@ final class RegionReport {
             portableManifest.add("artifacts", embedded);
         }
         metadata.add("manifest", portableManifest); metadata.add("results", results);
+        JsonArray components = componentOutcomes(run, manifest, results);
+        metadata.add("componentOutcomes", components);
         JsonObject bounds = object(object(manifest, "region"), "interior");
+        boolean mapOnly = "maps".equals(value(manifest, "evidenceMode", "diagnostics"));
         String status = value(results, "status", "incomplete");
         StringBuilder html = new StringBuilder("<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Terrarium region review</title>");
         html.append("<style>").append(STYLE).append("</style><body><main><h1>Terrarium region review</h1>");
@@ -40,15 +41,24 @@ final class RegionReport {
         if (results.has("failureCategory")) html.append(" · ").append(escape(value(results, "failureCategory", "")));
         html.append("</p><p>Run <code>").append(escape(value(manifest, "runId", value(results, "runId", "unknown")))).append("</code> · Scenario <code>")
             .append(escape(value(manifest, "scenarioId", value(results, "scenarioId", "unknown")))).append("</code></p>");
-        if (results.has("failure")) details(html, "Failure", results.get("failure"), true);
-        if (results.has("termination")) details(html, "Process termination", results.get("termination"), true);
-        html.append("<h2>Completion and coverage</h2>");
-        if (results.has("missingArtifacts")) details(html, "Required missing outputs", results.get("missingArtifacts"), true);
-        if (results.has("stages")) details(html, "Stages and timings", results.get("stages"), true);
-        details(html, "Generated region and halo", manifest.get("region"), true);
+        html.append("<h2>What completed and what needs attention</h2><div class=\"table-scroll\"><table><thead><tr><th>Component</th><th>Outcome</th><th>Explanation</th></tr></thead><tbody id=\"component-outcomes\">");
+        for (JsonElement element : components) {
+            JsonObject component = element.getAsJsonObject();
+            html.append("<tr><td>").append(escape(value(component, "label", ""))).append("</td><td>")
+                .append(escape(value(component, "status", "not-recorded"))).append("</td><td>")
+                .append(escape(value(component, "explanation", ""))).append("</td></tr>");
+        }
+        html.append("</tbody></table></div>");
+        if (results.has("failure")) details(html, "Full failure details", results.get("failure"), false);
+        if (results.has("termination")) details(html, "Process termination details", results.get("termination"), false);
+        html.append("<details><summary>Completion, coverage and timing records</summary>");
+        if (results.has("missingArtifacts")) details(html, "Required missing outputs", results.get("missingArtifacts"), false);
+        if (results.has("stages")) details(html, "Stages and timings", results.get("stages"), false);
+        details(html, "Generated region and halo", manifest.get("region"), false);
+        html.append("</details>");
         html.append("<p class=\"notice\">A retained image or successfully written report does not establish a passed terrain test. Missing or partial observations remain explicit. All paths are relative to this bundle.</p>");
         html.append("<h2>Player settings and observation policy</h2><div class=\"columns\">");
-        details(html, "Requested settings and seed", selected(manifest, "settings", "requestedSeed", "serverProperties"), true);
+        details(html, "Requested settings and seed", selected(manifest, "settings", "requestedSeed", "serverProperties"), false);
         details(html, "Actual Earth profile and dimension", manifest.get("world"), false);
         details(html, "Stabilization and observation ticks", selected(manifest, "stabilization", "stabilizationPolicy", "diagnostics", "squaremap", "save"), false);
         html.append("</div><h2>Aligned regional layers</h2>");
@@ -59,8 +69,8 @@ final class RegionReport {
             html.append("<p id=\"coordinate\" class=\"coordinate\" aria-live=\"polite\">Move over a regional map to inspect its absolute block coordinate.</p>");
         } else html.append("<p class=\"notice\">World bounds are unavailable; no coordinate coverage is claimed.</p>");
         html.append("<div class=\"maps\">");
-        for (var layer : LAYERS.entrySet()) figure(html, run, layer.getKey(), layer.getValue(), bounds, true);
-        figure(html, run, "data/vertical-section.png", "Selected vertical cave / fluid section (X versus Y at fixed Z; see policy)", null, false);
+        for (var layer : LAYERS.entrySet()) if (!mapOnly || layer.getKey().equals("images/surface.png")) figure(html, run, layer.getKey(), layer.getValue(), bounds, true);
+        if (!mapOnly) figure(html, run, "data/vertical-section.png", "Selected vertical cave / fluid section (X versus Y at fixed Z; see policy)", null, false);
         for (String directory : List.of("data/cave-slices", "images/cave-slices")) {
             Path folder = run.resolve(directory);
             if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
@@ -80,38 +90,49 @@ final class RegionReport {
             figure(html, run, "images/renderer-calibration.png", "Synthetic material calibration (its own bounds)", fixtureBounds, true);
             details(html, "Calibration states, material/color samples and coordinates", calibration, false);
         }
-        html.append("<h3>Legends and extraction rules</h3>");
-        JsonObject palette = readObject(run.resolve("data/biome-palette.json"));
-        if (palette != null) {
-            JsonObject colors = object(palette, "colors");
-            if (colors != null) {
-                html.append("<ul class=\"biomes\">");
-                for (var entry : colors.entrySet()) {
-                    String color = entry.getValue().isJsonPrimitive() ? entry.getValue().getAsString() : "";
-                    if (!color.matches("#[0-9a-fA-F]{6}")) continue;
-                    html.append("<li><span style=\"background:").append(color).append("\">&nbsp;</span> ").append(escape(entry.getKey())).append("</li>");
+        if (!mapOnly) {
+            html.append("<h3>Legends and extraction rules</h3>");
+            JsonObject palette = readObject(run.resolve("data/biome-palette.json"));
+            if (palette != null) {
+                JsonObject colors = object(palette, "colors");
+                if (colors != null) {
+                    html.append("<ul class=\"biomes\">");
+                    for (var entry : colors.entrySet()) {
+                        String color = entry.getValue().isJsonPrimitive() ? entry.getValue().getAsString() : "";
+                        if (!color.matches("#[0-9a-fA-F]{6}")) continue;
+                        html.append("<li><span style=\"background:").append(color).append("\">&nbsp;</span> ").append(escape(entry.getKey())).append("</li>");
+                    }
+                    html.append("</ul>");
                 }
-                html.append("</ul>");
+                details(html, "Stable namespaced biome palette", palette, false);
             }
-            details(html, "Stable namespaced biome palette", palette, false);
-        }
-        html.append("<p>Heights use fixed extraction color limits; magenta or transparent unknown masks must be read with the numeric data. Surface colors can include canopy, snow, ice and structures. Biome identity comes from generated namespaced IDs, not surface color. Water under a solid roof is not exposed surface water.</p>");
-        html.append("<p><a href=\"data/columns.json.gz\">Lossless column measurements</a> · <a href=\"data/structures.json\">Structure starts and bounds</a> · <a href=\"data/biome-palette.json\">Biome palette</a></p>");
-        html.append("<h2>Fixed Minecraft captures</h2><p>Perspective images have their own visible footprint; they do not establish regional map coverage.</p><div class=\"maps\">");
+            html.append("<p>Heights use fixed extraction color limits; magenta or transparent unknown masks must be read with the numeric data. Surface colors can include canopy, snow, ice and structures. Biome identity comes from generated namespaced IDs, not surface color. Water under a solid roof is not exposed surface water.</p>");
+            html.append("<p><a href=\"data/columns.json.gz\">Lossless column measurements</a> · <a href=\"data/structures.json\">Structure starts and bounds</a> · <a href=\"data/biome-palette.json\">Biome palette</a></p>");
+        } else html.append("<p>Map-only evidence contains the rendered Squaremap surface. Detailed block, water, biome, structure and cave extraction was not requested. Surface colors can include canopy, snow, ice and structures; they do not certify geographic correctness.</p>");
+        html.append("<h2>Minecraft screenshots</h2><p>Perspective images are optional and have their own visible footprint.</p><div class=\"maps\">");
         JsonArray captures = array(manifest, "captures");
-        if (captures == null || captures.isEmpty()) html.append("<p class=\"missing\">No completed Minecraft captures recorded.</p>");
+        if (captures == null || captures.isEmpty()) html.append(manifest.has("initialCapturesRequested") && !truth(manifest, "initialCapturesRequested")
+            ? "<p>No initial Minecraft screenshots were requested.</p>" : "<p class=\"missing\">No completed Minecraft captures recorded.</p>");
         else for (JsonElement element : captures) {
             if (!element.isJsonObject()) continue;
             JsonObject capture = element.getAsJsonObject();
             String id = value(capture, "id", "capture"), path = value(capture, "path", "captures/" + id + ".png");
+            JsonObject usefulness = object(capture, "usefulness");
+            boolean unusable = usefulness != null && "unusable".equals(value(usefulness, "status", ""));
+            boolean needsReview = usefulness != null && !"usable".equals(value(usefulness, "status", ""));
+            if (needsReview) html.append("<details><summary>").append(unusable ? "Unusable capture retained: " : "Capture needs review: ").append(escape(id)).append("</summary>");
             figure(html, run, path, "Minecraft: " + id + " (" + value(capture, "status", "incomplete") + ")", null, false);
+            if (usefulness != null) html.append("<p class=\"notice\">").append(escape(value(usefulness, "status", "not-assessed")))
+                .append(": ").append(escape(value(usefulness, "explanation", ""))).append("</p>");
             details(html, "Capture pose, readiness and ticks: " + id, capture, false);
+            if (needsReview) html.append("</details>");
         }
         html.append("</div><h2>Assertions and comparison</h2>");
         if (Files.isDirectory(run.resolve("capture-sessions")) || Boolean.getBoolean("terrarium.visualTest.liveReview"))
             html.append("<p><a href=\"review.html\">Live follow-up observations and receipts</a> · <a href=\"review-session.json\">Session state</a> · <a href=\"reviews/\">Coordinate-linked findings</a></p>");
-        details(html, "Measured assertions (expected, observed and tolerance)", results.get("assertions"), true);
-        details(html, "Baseline comparison", results.has("comparison") ? results.get("comparison") : results.get("baselineComparison"), true);
+        assertionTable(html, array(results, "assertions"));
+        details(html, "Measured assertions (full expected, observed and tolerance)", results.get("assertions"), false);
+        details(html, "Baseline comparison", results.has("comparison") ? results.get("comparison") : results.get("baselineComparison"), false);
         JsonObject comparison = object(results, "comparison");
         if (comparison != null && List.of("passed", "failed").contains(value(comparison, "status", ""))) {
             html.append("<div class=\"maps\">");
@@ -131,6 +152,123 @@ final class RegionReport {
         Path target = run.resolve("report.html"), partial = run.resolve("report.html." + java.util.UUID.randomUUID() + ".partial");
         try { Files.writeString(partial, html); AtomicFiles.moveReplace(partial, target); }
         finally { Files.deleteIfExists(partial); }
+    }
+
+    static JsonArray componentOutcomes(Path run, JsonObject manifest, JsonObject results) throws IOException {
+        JsonArray components = new JsonArray();
+        String pipeline = value(results, "status", "incomplete");
+        JsonObject failure = object(results, "failure");
+        component(components, "pipeline", "Overall pipeline", pipeline,
+            "passed".equals(pipeline) ? "Required pipeline work completed. Terrain correctness is limited to the declared assertions below."
+                : "Stopped or failed at " + value(results, "failedStage", value(failure, "stage", "an unrecorded stage"))
+                    + ": " + value(failure, "message", value(results, "finalizationFailure", "Inspect missing outputs and component outcomes below.")));
+        JsonArray stages = array(results, "stages");
+        for (String id : RegionBundle.REQUIRED_STAGES) {
+            JsonObject stage = null;
+            if (stages != null) for (JsonElement element : stages) {
+                if (element.isJsonObject() && id.equals(value(element.getAsJsonObject(), "id", ""))) stage = element.getAsJsonObject();
+            }
+            String stageStatus = value(stage, "status", "not-recorded");
+            String explanation = switch (id) {
+                case "setup" -> "Scenario, dependencies and fresh owned world setup";
+                case "profile" -> "Active Earth preset, seed and runtime settings";
+                case "generation" -> "Requested chunks reaching FULL generation";
+                case "squaremap" -> "Squaremap rendering and scored surface coverage";
+                case "extraction" -> "Generated block, water, biome and structure measurements";
+                case "assertions" -> "Declared semantic expectations; see the assertion table";
+                case "capture" -> "Screenshot delivery and camera readiness";
+                case "save" -> "World saving and persisted settings";
+                case "report" -> "Offline report publication";
+                default -> id;
+            };
+            String detail = value(stage, "reason", value(stage, "completionEvidence", ""));
+            if (!detail.isBlank() && !"Stage completed".equals(detail)) explanation += ": " + detail;
+            if (stage == null) explanation += ". No stage result was recorded.";
+            component(components, "stage:" + id, id.substring(0, 1).toUpperCase() + id.substring(1), stageStatus, explanation);
+        }
+        JsonArray assertions = array(results, "assertions");
+        int terrain = 0, terrainFailed = 0;
+        if (assertions != null) for (JsonElement element : assertions) {
+            if (!element.isJsonObject()) continue;
+            JsonObject assertion = element.getAsJsonObject();
+            if (value(assertion, "id", "").startsWith("terrain:")) {
+                terrain++;
+                if (!"passed".equals(value(assertion, "status", ""))) terrainFailed++;
+            }
+        }
+        component(components, "terrain-expectations", "Terrain expectations",
+            terrain == 0 ? "not-requested" : terrainFailed == 0 ? "passed" : "failed",
+            terrain == 0 ? "No scene-specific terrain expectation was declared. A successful run does not establish geographic correctness."
+                : terrain + " declared terrain expectation(s); " + terrainFailed + " did not pass. Read expected and observed values below.");
+        JsonArray captures = array(manifest, "captures");
+        int assessed = 0, unusable = 0, review = 0;
+        if (captures != null) for (JsonElement element : captures) {
+            if (!element.isJsonObject()) continue;
+            JsonObject usefulness = object(element.getAsJsonObject(), "usefulness");
+            if (usefulness == null) continue;
+            assessed++;
+            if ("unusable".equals(value(usefulness, "status", ""))) unusable++;
+            if ("needs-review".equals(value(usefulness, "status", ""))) review++;
+        }
+        component(components, "capture-usefulness", "Screenshot usefulness",
+            unusable > 0 ? "failed" : review > 0 ? "needs-review" : assessed > 0 ? "checked" : manifest.has("initialCapturesRequested") && !truth(manifest, "initialCapturesRequested") ? "not-requested" : "not-assessed",
+            assessed == 0 ? manifest.has("initialCapturesRequested") && !truth(manifest, "initialCapturesRequested")
+                ? "No initial Minecraft screenshots were requested. Squaremap supplies the regional overhead view."
+                : "This bundle has no rendered-camera usefulness assessment. PNG presence alone does not establish a useful view."
+                : assessed + " view(s) checked; " + unusable + " unusable; " + review + " need inspection. Matching views still require visual confirmation of the intended symptom.");
+        boolean normalSave = truth(manifest, "liveSaveCompleted") && truth(manifest, "serverClosedNormally");
+        boolean retentionSave = manifest.has("failureRetentionSaveCompletedTick");
+        component(components, "closure", "Save and normal closure", normalSave ? "passed" : retentionSave ? "partial" : "not-certified",
+            normalSave ? "World save and normal server closure were both recorded."
+                : retentionSave ? "A failure-retention save exists, but normal completion and closure are not both certified."
+                    : "A complete world save and normal server closure have not both been recorded.");
+        JsonObject launch = readObject(run.resolve("launch-status.json"));
+        String launchStatus = value(launch, "status", "not-recorded");
+        component(components, "launcher", "Owning launcher", launchStatus,
+            "success".equals(launchStatus) ? "The owning process completed successfully."
+                : "failed".equals(launchStatus) ? "The owning process failed. Inspect launch-status.json and logs; retained images remain observations."
+                    : "The launcher writes its final outcome after the GameTest exits. Check launch-status.json before treating this run as complete.");
+        return components;
+    }
+
+    private static boolean truth(JsonObject source, String key) {
+        return source.has(key) && source.get(key).isJsonPrimitive() && source.get(key).getAsBoolean();
+    }
+
+    private static void component(JsonArray components, String id, String label, String status, String explanation) {
+        JsonObject result = new JsonObject();
+        result.addProperty("id", id);
+        result.addProperty("label", label);
+        result.addProperty("status", status);
+        result.addProperty("explanation", explanation);
+        components.add(result);
+    }
+
+    private static void assertionTable(StringBuilder html, JsonArray assertions) {
+        if (assertions == null || assertions.isEmpty()) {
+            html.append("<p>No assertions were recorded.</p>");
+            return;
+        }
+        html.append("<div class=\"table-scroll\"><table><thead><tr><th>Check</th><th>Outcome</th><th>Expected</th><th>Observed</th></tr></thead><tbody>");
+        for (JsonElement element : assertions) {
+            if (!element.isJsonObject()) continue;
+            JsonObject assertion = element.getAsJsonObject();
+            html.append("<tr><td>").append(escape(value(assertion, "id", "unnamed"))).append("</td><td>")
+                .append(escape(value(assertion, "status", "not-recorded"))).append("</td><td>")
+                .append(escape(shortValue(assertion.get("expected")))).append("</td><td>")
+                .append(escape(shortValue(assertion.get("observed")))).append("</td></tr>");
+        }
+        html.append("</tbody></table></div>");
+    }
+
+    private static String shortValue(JsonElement value) {
+        if (value == null || value.isJsonNull()) return "Not recorded";
+        if (value.isJsonPrimitive()) {
+            String text = value.getAsString();
+            return text.length() <= 240 ? text : text.substring(0, 237) + "…";
+        }
+        String text = value.toString();
+        return text.length() <= 240 ? text : "Recorded structured evidence; expand full assertion details below.";
     }
 
     private static void figure(StringBuilder html, Path run, String path, String title, JsonObject bounds, boolean regional) throws IOException {
@@ -181,7 +319,7 @@ final class RegionReport {
         return result;
     }
     private static final String STYLE = """
-        :root{font-family:system-ui,sans-serif;color:#e6e9e5;background:#151a18;color-scheme:dark}body{margin:0}main{max-width:1500px;margin:auto;padding:24px}h1{margin-bottom:12px}h2{margin-top:36px;border-top:1px solid #3c4841;padding-top:16px}a{color:#90d6f5}code{overflow-wrap:anywhere}.status{font-size:1.4rem;font-weight:700;padding:14px;background:#4d431b;border-radius:5px}.passed{background:#20543b}.failed,.incomplete,.unsupported{background:#692d31}.notice,.missing{padding:12px;border:1px solid #907439;background:#302b20}.maps,.columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px}figure{margin:0;min-width:0;padding:10px;background:#202923}figcaption{font-weight:600;margin-bottom:9px}img{display:block;width:100%;height:auto;image-rendering:pixelated}details{min-width:0;margin:10px 0}summary{cursor:pointer;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:480px;overflow:auto;padding:12px;background:#101612;font-size:12px}.coordinate{position:sticky;top:0;z-index:1;padding:12px;background:#213a2d;border:1px solid #578269}p{line-height:1.5}
+        :root{font-family:system-ui,sans-serif;color:#e6e9e5;background:#151a18;color-scheme:dark}body{margin:0}main{max-width:1500px;margin:auto;padding:24px}h1{margin-bottom:12px}h2{margin-top:36px;border-top:1px solid #3c4841;padding-top:16px}a{color:#90d6f5}code{overflow-wrap:anywhere}.status{font-size:1.4rem;font-weight:700;padding:14px;background:#4d431b;border-radius:5px}.passed{background:#20543b}.failed,.incomplete,.unsupported{background:#692d31}.notice,.missing{padding:12px;border:1px solid #907439;background:#302b20}.maps,.columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px}figure{margin:0;min-width:0;padding:10px;background:#202923}figcaption{font-weight:600;margin-bottom:9px}img{display:block;width:100%;height:auto;image-rendering:pixelated}details{min-width:0;margin:10px 0}summary{cursor:pointer;font-weight:600}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:480px;overflow:auto;padding:12px;background:#101612;font-size:12px}.table-scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;margin:14px 0}th,td{padding:10px;text-align:left;vertical-align:top;border-bottom:1px solid #3c4841;overflow-wrap:anywhere}th{background:#202923}td:nth-child(2){white-space:nowrap}.coordinate{position:sticky;top:0;z-index:1;padding:12px;background:#213a2d;border:1px solid #578269}p{line-height:1.5}
         """;
     private static final String SCRIPT = """
         const readout=document.getElementById('coordinate');

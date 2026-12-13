@@ -1,12 +1,15 @@
 package com.github.intplex.visualtest;
 
 import com.github.intplex.earth.terrain.BadTerrainTileRegistry;
+import com.github.intplex.earth.terrain.EarthSamplingFacade;
+import com.github.intplex.earth.terrain.TerrainSampleProvenance;
 import com.github.intplex.earth.biome.EcoregionBiomeSource;
 import com.github.intplex.earth.terrain.TerrainService;
 import com.github.intplex.earth.terrain.InlandWaterChunkPostProcessor;
 import com.github.intplex.earth.terrain.WaterBodyKind;
 import com.github.intplex.earth.EarthGenConfig;
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -42,7 +45,7 @@ final class TerrainInvestigationEvidence {
             evidence.addProperty("snapshotTick", server.getTickCount());
             evidence.addProperty("snapshotGameTime", server.overworld().getGameTime());
             evidence.addProperty("sourceSamplingPolicy", "production-source-reference-v1; supporting inputs, never generated blocks; resampling may consume additional cached/source tiles");
-            evidence.addProperty("recoveryRuleInterpretation", "Per-tile configured source zoom only. Production applies bad-tile recovery to nonpositive raw source heights; applied-per-column recovery and bathymetry provenance are not instrumented.");
+            evidence.addProperty("recoveryRuleInterpretation", "Source-reference columns contain per-tile configured source zoom only, not applied recovery. Optional source provenance separately records bounded post-generation production replays; original generation decisions remain uninstrumented.");
             var generator = (NoiseBasedChunkGenerator) server.overworld().getChunkSource().getGenerator();
             var profile = ((EcoregionBiomeSource) generator.getBiomeSource()).generationProfile();
             boolean includeInlandWater = InlandWaterChunkPostProcessor.shouldProcess(generator);
@@ -85,6 +88,12 @@ final class TerrainInvestigationEvidence {
             }
             evidence.addProperty("sourceSamples", "data/source-samples.json.gz");
             evidence.addProperty("sourceSamplesSha256", FoundationFiles.sha256(samples));
+            if (TerrainSampleProvenance.enabled()) {
+                Path provenance = captureProvenance(server, bounds, data);
+                evidence.addProperty("sourceProvenance", "data/source-provenance.json.gz");
+                evidence.addProperty("sourceProvenanceSha256", FoundationFiles.sha256(provenance));
+                evidence.addProperty("sourceProvenancePhase", TerrainSampleProvenance.PHASE);
+            }
             JsonObject vanilla = vanillaMonumentConfiguration(server);
             Path config = run.resolve("configuration/vanilla-monument.json");
             FoundationFiles.writeRecord(config, vanilla);
@@ -95,6 +104,75 @@ final class TerrainInvestigationEvidence {
         } catch (Exception failure) {
             throw new IllegalStateException("Cannot archive terrain investigation inputs", failure);
         }
+    }
+
+    private static Path captureProvenance(MinecraftServer server, RegionBounds bounds, Path data) throws Exception {
+        Path output = data.resolve("source-provenance.json.gz");
+        Gson json = new GsonBuilder().serializeNulls().create();
+        var caches = EarthSamplingFacade.LocalTileCaches.hotPathCaches(16);
+        int width = bounds.maxXExclusive() - bounds.minX();
+        int depth = bounds.maxZExclusive() - bounds.minZ();
+        int xSamples = Math.min(64, width), zSamples = Math.min(64, depth);
+        int completed = 0, failed = 0;
+        try (var writer = new JsonWriter(new OutputStreamWriter(new GZIPOutputStream(Files.newOutputStream(output)), StandardCharsets.UTF_8))) {
+            writer.beginObject();
+            writer.name("schemaVersion").value(1);
+            writer.name("phase").value(TerrainSampleProvenance.PHASE);
+            writer.name("snapshotTick").value(server.getTickCount());
+            writer.name("snapshotGameTime").value(server.overworld().getGameTime());
+            writer.name("bounds"); json.toJson(bounds.toJson().get("interior"), writer);
+            writer.name("sampling").beginObject();
+            writer.name("maxSamples").value(4096);
+            writer.name("maxSamplesPerAxis").value(64);
+            writer.name("sampleCount").value(xSamples * zSamples);
+            writer.name("selection").value("Evenly spaced integer columns on each scored axis, including both edges. Unselected columns are unobserved, never inferred.");
+            writer.endObject();
+            writer.name("blockEvidencePath").value("data/columns.json.gz");
+            writer.name("identityPolicy").value("pngSha256 hashes the bytes decoded into the exact sampled tile object, not a candidate cache inventory. Null means no hash was recorded; source URL is not instrumented.");
+            writer.name("sourceValuePolicy").value("rawMeters is the decoded primary-source value at primarySource.pixelX/pixelY before recovery. Production seam correction can change that pixel from projectedPixelX/projectedPixelY; seamPixelPatched records this explicitly.");
+            writer.name("limitations").beginArray();
+            writer.value("This is a new production-sampler replay after generation. It is not a trace of original chunk-generation consumption or original recovery decisions.");
+            writer.value("Replay may request additional source tiles and update sampling diagnostics. Its fresh local recovery memo is separate from generation; immutable source bytes must be retained for later comparisons.");
+            writer.value("Raw elevation zero is a numeric source value, not an independently verified ocean or no-data classification. Final generated blocks and their snapshot tick remain in blockEvidencePath.");
+            writer.endArray();
+            writer.name("columns").beginArray();
+            for (int zi = 0; zi < zSamples; zi++) {
+                int z = bounds.minZ() + sampleOffset(zi, zSamples, depth);
+                for (int xi = 0; xi < xSamples; xi++) {
+                    int x = bounds.minX() + sampleOffset(xi, xSamples, width);
+                    JsonObject column;
+                    try {
+                        TerrainSampleProvenance replay = EarthSamplingFacade.replayTerrainSample(x, z, caches);
+                        column = json.toJsonTree(replay).getAsJsonObject();
+                        int reference = TerrainService.terrainYAtXZ(x, z);
+                        column.addProperty("sourceReferenceTerrainY", reference);
+                        column.addProperty("sourceReferenceEffectiveSolidTopY", TerrainService.effectiveSolidTopYAtXZ(x, z));
+                        column.addProperty("matchesSourceReferenceTerrainY", replay.terrainY() != null && replay.terrainY() == reference);
+                        column.addProperty("status", "passed");
+                        completed++;
+                    } catch (RuntimeException unavailable) {
+                        column = new JsonObject();
+                        column.addProperty("x", x); column.addProperty("z", z);
+                        column.addProperty("phase", TerrainSampleProvenance.PHASE);
+                        column.addProperty("status", "failed");
+                        column.addProperty("reasonCode", "source-provenance-replay-failed");
+                        column.addProperty("explanation", unavailable.getClass().getSimpleName() + ": " + unavailable.getMessage());
+                        failed++;
+                    }
+                    json.toJson(column, writer);
+                }
+            }
+            writer.endArray();
+            writer.name("completedSamples").value(completed);
+            writer.name("failedSamples").value(failed);
+            writer.name("status").value(failed == 0 ? "passed" : completed == 0 ? "failed" : "partial");
+            writer.endObject();
+        }
+        return output;
+    }
+
+    static int sampleOffset(int index, int samples, int length) {
+        return samples <= 1 ? 0 : (int) ((long) index * (length - 1) / (samples - 1));
     }
 
     static Integer mappedWaterSurface(int solidTopY, int seaLevel, Integer inlandWaterY) {

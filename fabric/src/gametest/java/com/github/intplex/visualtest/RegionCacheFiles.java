@@ -26,6 +26,11 @@ final class RegionCacheFiles {
     private RegionCacheFiles() { }
 
     static Session restore(Path projectRoot, Path runDirectory, JsonObject biomeSource) throws IOException {
+        return restore(projectRoot, runDirectory, biomeSource, true);
+    }
+
+    /** Map-only runs may reuse existing source bytes without retaining another cumulative snapshot. */
+    static Session restore(Path projectRoot, Path runDirectory, JsonObject biomeSource, boolean publishSharedSnapshot) throws IOException {
         Path project = projectRoot.toRealPath();
         Path run = runDirectory.toAbsolutePath().normalize();
         if (!run.getParent().equals(project.resolve("build/visual-tests")) || !run.toRealPath().equals(run)) {
@@ -76,7 +81,7 @@ final class RegionCacheFiles {
                 }
             }
         }
-        Session session = new Session(project, run, cache, shared, identity, sources, restoredFrom, snapshot(cache, null));
+        Session session = new Session(project, run, cache, shared, identity, sources, restoredFrom, snapshot(cache, null), publishSharedSnapshot);
         FoundationFiles.writeRecord(run.resolve("cache-session.json"), session.receipt(null));
         return session;
     }
@@ -212,11 +217,13 @@ final class RegionCacheFiles {
         private final JsonObject sources;
         private final JsonArray restoredFrom;
         private final JsonArray before;
+        private final boolean publishSharedSnapshot;
         private JsonObject finished;
 
-        private Session(Path project, Path run, Path cache, Path shared, String identity, JsonObject sources, JsonArray restoredFrom, JsonArray before) {
+        private Session(Path project, Path run, Path cache, Path shared, String identity, JsonObject sources, JsonArray restoredFrom, JsonArray before, boolean publishSharedSnapshot) {
             this.project = project; this.run = run; this.cache = cache; this.shared = shared;
             this.identity = identity; this.sources = sources; this.restoredFrom = restoredFrom; this.before = before;
+            this.publishSharedSnapshot = publishSharedSnapshot;
         }
 
         private JsonObject receipt(JsonArray after) {
@@ -229,6 +236,8 @@ final class RegionCacheFiles {
             result.add("before", before.deepCopy());
             if (after != null) result.add("after", after);
             result.addProperty("completeness", after == null ? "started" : "snapshot-complete");
+            result.addProperty("sharedSnapshotPublication", publishSharedSnapshot ? after == null ? "pending" : "requested" : "not-requested");
+            if (!publishSharedSnapshot) result.addProperty("sharedSnapshotPolicy", "Map-only mode reuses existing complete snapshots but publishes no new shared cache copy. Newly acquired source bytes remain temporary; recorded hashes do not retain those bytes or certify replay.");
             return result;
         }
 
@@ -245,15 +254,18 @@ final class RegionCacheFiles {
             before.forEach(value -> hashes.put(value.getAsJsonObject().get("path").getAsString(), value.getAsJsonObject().get("sha256").getAsString()));
             JsonArray after = snapshot(cache, hashes);
             JsonObject result = receipt(after);
-            Path published = shared.resolve(run.getFileName().toString());
-            Files.createDirectory(published);
-            copyTree(cache, published.resolve("cache"));
-            JsonObject complete = new JsonObject();
-            complete.addProperty("sourceIdentity", identity);
-            complete.addProperty("runId", run.getFileName().toString());
-            complete.add("files", after.deepCopy());
-            FoundationFiles.writeRecord(published.resolve("complete.json"), complete);
-            result.addProperty("sharedSnapshot", project.relativize(published).toString().replace('\\', '/'));
+            if (publishSharedSnapshot) {
+                Path published = shared.resolve(run.getFileName().toString());
+                Files.createDirectory(published);
+                copyTree(cache, published.resolve("cache"));
+                JsonObject complete = new JsonObject();
+                complete.addProperty("sourceIdentity", identity);
+                complete.addProperty("runId", run.getFileName().toString());
+                complete.add("files", after.deepCopy());
+                FoundationFiles.writeRecord(published.resolve("complete.json"), complete);
+                result.addProperty("sharedSnapshot", project.relativize(published).toString().replace('\\', '/'));
+                result.addProperty("sharedSnapshotPublication", "complete");
+            }
             FoundationFiles.writeRecord(run.resolve("cache-session.json"), result);
             finished = result;
             return result.deepCopy();

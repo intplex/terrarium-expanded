@@ -17,11 +17,11 @@ import java.util.concurrent.CompletableFuture;
 import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
-import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.core.registries.Registries;
@@ -45,6 +45,8 @@ final class RegionReviewGameTest {
     private JsonObject activeStage;
     private String phase = "setup";
     private ClientGameTestContext fileContext;
+    private final boolean mapOnly = Boolean.getBoolean("terrarium.visualTest.mapOnly");
+    private final boolean screenshots = Boolean.parseBoolean(System.getProperty("terrarium.visualTest.screenshots", "true"));
 
     void runTest(ClientGameTestContext context) {
         fileContext = context;
@@ -55,6 +57,8 @@ final class RegionReviewGameTest {
         manifest.addProperty("runtimePath", "runtime");
         manifest.addProperty("worldPath", "runtime/earth-world");
         manifest.addProperty("status", "incomplete");
+        manifest.addProperty("evidenceMode", mapOnly ? "maps" : "diagnostics");
+        manifest.addProperty("initialCapturesRequested", !mapOnly && screenshots);
         results.addProperty("schemaVersion", 1);
         results.add("runId", manifest.get("runId"));
         results.addProperty("status", "incomplete");
@@ -93,6 +97,8 @@ final class RegionReviewGameTest {
             }
             require(expectedFailure == null, "Expected configuration failure did not occur");
             scenario.stage(run);
+            boolean captureInitial = !mapOnly && screenshots && !scenario.captures().isEmpty();
+            manifest.addProperty("initialCapturesRequested", captureInitial);
             manifest.addProperty("scenarioId", scenario.id());
             results.addProperty("scenarioId", scenario.id());
             manifest.addProperty("requestedSeed", scenario.seed());
@@ -118,7 +124,7 @@ final class RegionReviewGameTest {
                 Files.copy(project.resolve("fabric/src/gametest/resources/" + name), run.resolve("configuration/" + name));
             }
             world = FoundationFiles.freshWorld(project, run, FabricLoader.getInstance().getGameDir());
-            cache = RegionCacheFiles.restore(project, run, ScenarioDefinition.profile(scenario.resolvedPreset()));
+            cache = RegionCacheFiles.restore(project, run, ScenarioDefinition.profile(scenario.resolvedPreset()), !mapOnly);
             var properties = EarthVisualGameTest.serverProperties(world);
             boolean structures = scenario.serverProperties().get("generate-structures").getAsBoolean();
             properties.setProperty("generate-structures", Boolean.toString(structures));
@@ -226,114 +232,130 @@ final class RegionReviewGameTest {
                     manifest.add("squaremap", SquaremapCollector.collect(context, server, bounds, renderBounds, run, deadline(scenario, "mapTicks", 20 * 600)));
                     if (calibration != null) manifest.add("rendererCalibration", RendererCalibration.collect(run, bounds, calibration, manifest.getAsJsonObject("squaremap")));
                     assertion("squaremap-coverage", true, "complete opaque one-pixel-per-column live map", manifest.get("squaremap"), "images/surface.png");
-                    checkpoint("extraction");
-                    long extractionStart = System.nanoTime();
-                    var snapshot = server.computeOnServer(s -> WorldDiagnostics.snapshot(s.overworld(), bounds));
-                    var encoding = CompletableFuture.supplyAsync(() -> {
-                        try { return WorldDiagnostics.write(snapshot, run); }
-                        catch (Exception failure) { throw new java.util.concurrent.CompletionException(failure); }
-                    });
-                    context.waitFor(c -> encoding.isDone(), deadline(scenario, "mapTicks", 20 * 600));
-                    JsonObject diagnostics = encoding.join();
-                    diagnostics.addProperty("status", "complete");
-                    diagnostics.addProperty("durationMillis", (System.nanoTime() - extractionStart) / 1_000_000);
-                    diagnostics.addProperty("completedTick", (int) server.computeOnServer(s -> s.getTickCount()));
-                    manifest.add("diagnostics", diagnostics);
-                    manifest.add("investigations", server.computeOnServer(s -> TerrainInvestigationEvidence.capture(s, bounds, run)));
-                    checkpoint("assertions");
-                    if (diagnostics.has("assertions")) diagnostics.getAsJsonArray("assertions").forEach(assertions::add);
-                    RegionMeasurements.evaluate(scenario.request().getAsJsonArray("expectations"), diagnostics, assertions);
-                    terrainAssertionFailed = java.util.stream.StreamSupport.stream(assertions.spliterator(), false)
-                            .anyMatch(a -> "failed".equals(a.getAsJsonObject().get("status").getAsString()));
-                    finishStage(terrainAssertionFailed ? "failed" : "passed", "Generated-world semantic assertions evaluated; see assertions");
-                    checkpoint("capture");
-                    configurePresentation(context);
-                    try (var connection = server.connect()) {
-                        server.runCommand("gamemode spectator @a");
-                        server.runOnServer(s -> {
-                            s.overworld().setDayTime(6000);
-                            s.overworld().setWeatherParameters(0, 6000, false, false);
-                            s.overworld().getGameRules().set(GameRules.ADVANCE_TIME, false, s);
-                            s.overworld().getGameRules().set(GameRules.ADVANCE_WEATHER, false, s);
+                    if (!mapOnly) {
+                        checkpoint("extraction");
+                        long extractionStart = System.nanoTime();
+                        var snapshot = server.computeOnServer(s -> WorldDiagnostics.snapshot(s.overworld(), bounds));
+                        var encoding = CompletableFuture.supplyAsync(() -> {
+                            try { return WorldDiagnostics.write(snapshot, run); }
+                            catch (Exception failure) { throw new java.util.concurrent.CompletionException(failure); }
                         });
-                        JsonArray captures = new JsonArray();
-                        manifest.add("captures", captures);
-                        Files.createDirectories(run.resolve("captures"));
-                        for (JsonElement item : scenario.captures()) {
-                            long captureStart = System.nanoTime();
-                            JsonObject capture = item.getAsJsonObject();
-                            String id = capture.get("id").getAsString();
-                            double x = bounds.centerX(), z = bounds.centerZ();
-                            double y = capture.has("y") ? capture.get("y").getAsDouble()
-                                : server.computeOnServer(s -> s.overworld().getHeight(Heightmap.Types.WORLD_SURFACE, (int) Math.floor(x), (int) Math.floor(z))) + capture.get("surfaceOffset").getAsDouble();
-                            float yaw = capture.get("yaw").getAsFloat(), pitch = capture.get("pitch").getAsFloat();
-                            server.runCommand(String.format(Locale.ROOT, "tp @a %.4f %.4f %.4f %.4f %.4f", x, y, z, yaw, pitch));
-                            context.waitFor(c -> c.player != null && c.player.isSpectator() && c.player.distanceToSqr(x, y, z) < .01
-                                && Math.abs(c.player.getXRot() - pitch) < .01 && Math.abs(Math.IEEEremainder(c.player.getYRot() - yaw, 360)) < .01, 400);
-                            int width = capture.get("width").getAsInt(), height = capture.get("height").getAsInt();
-                            context.getInput().resizeWindow(width, height);
-                            JsonObject observation = new JsonObject();
-                            observation.addProperty("id", id);
-                            observation.addProperty("status", "incomplete");
-                            captures.add(observation);
-                            int renderDeadline = deadline(scenario, "renderTicks", 20 * 300);
-                            observation.addProperty("downloadWaitTicks", connection.getClientWorld().waitForChunksDownload(renderDeadline));
-                            observation.addProperty("renderWaitTicks", connection.getClientWorld().waitForChunksRender(renderDeadline));
-                            context.waitTicks(5);
-                            observation.add("pose", context.computeOnClient(c -> {
-                                JsonObject pose = new JsonObject();
-                                pose.addProperty("x", c.player.getX()); pose.addProperty("y", c.player.getY()); pose.addProperty("z", c.player.getZ());
-                                pose.addProperty("eyeY", c.player.getEyeY()); pose.addProperty("yaw", c.player.getYRot()); pose.addProperty("pitch", c.player.getXRot());
-                                pose.addProperty("framebufferWidth", c.getWindow().getWidth()); pose.addProperty("framebufferHeight", c.getWindow().getHeight());
-                                pose.addProperty("clientTick", c.level.getGameTime());
-                                pose.addProperty("renderDistance", c.options.renderDistance().get());
-                                pose.addProperty("simulationDistance", c.options.simulationDistance().get());
-                                pose.addProperty("fov", c.options.fov().get()); pose.addProperty("gamma", c.options.gamma().get());
-                                pose.addProperty("bobView", c.options.bobView().get()); pose.addProperty("hideGui", c.options.hideGui);
-                                pose.addProperty("camera", c.options.getCameraType().name());
-                                pose.addProperty("chunkSectionFadeInTime", c.options.chunkSectionFadeInTime().get());
-                                pose.addProperty("dayTime", c.level.getDayTime()); pose.addProperty("raining", c.level.isRaining());
-                                return pose;
-                            }));
-                            observation.addProperty("serverTick", (int) server.computeOnServer(s -> s.getTickCount()));
-                            observation.add("requested", capture);
-                            checkpoint("capture");
-                            Path png = context.takeScreenshot(TestScreenshotOptions.of(id).disableCounterPrefix().withSize(width, height).withDestinationDir(run.resolve("captures")));
-                            var decoded = ImageIO.read(png.toFile());
-                            require(decoded != null && decoded.getWidth() == width && decoded.getHeight() == height, "Invalid capture dimensions: " + id);
-                            observation.addProperty("path", relative(png));
-                            observation.addProperty("sha256", FoundationFiles.sha256(png));
-                            observation.addProperty("width", decoded.getWidth()); observation.addProperty("height", decoded.getHeight());
-                            observation.addProperty("readiness", "pose-confirmed; official download and render waits completed; five further ticks");
-                            observation.addProperty("status", "complete");
-                            observation.addProperty("durationMillis", (System.nanoTime() - captureStart) / 1_000_000);
-                            writeRecord(run.resolve("captures/" + id + ".json"), observation);
-                            assertion("initial-capture:" + id, true, width + "x" + height + " decoded PNG", observation, relative(png));
-                        }
-                        if (Boolean.getBoolean("terrarium.visualTest.liveReview")) {
-                            server.runOnServer(s -> require(s.saveEverything(true, true, true), "Initial review save failed"));
-                            manifest.addProperty("initialReviewSaveTick", (int) server.computeOnServer(s -> s.getTickCount()));
-                            manifest.add("data", cache.observe());
-                            finishStage("passed", "Fixed captures complete; same client retained for review");
-                            writeReport();
-                            Files.copy(run.resolve("report.html"), run.resolve("report.initial.html"));
-                            Files.createDirectory(run.resolve("review-baseline"));
-                            checkpoint("live-review");
-                            for (String name : List.of("manifest.json", "results.json", "report.html"))
-                                Files.copy(run.resolve(name), run.resolve("review-baseline").resolve(name));
-                            JsonObject initialArtifacts = new JsonObject();
-                            JsonArray immutableArtifacts = new JsonArray();
-                            for (var value : RegionArtifacts.inventory(run, manifest)) {
-                                String path = value.getAsJsonObject().get("path").getAsString();
-                                if (path.startsWith("images/") || path.startsWith("data/") || path.startsWith("captures/")
-                                    || path.startsWith("review-baseline/") || path.startsWith("configuration/datapack/")
-                                    || List.of("scenario.json", "report.initial.html", "configuration/resolved-earth-preset.json", "configuration/source-identity.json").contains(path)) immutableArtifacts.add(value);
+                        context.waitFor(c -> encoding.isDone(), deadline(scenario, "mapTicks", 20 * 600));
+                        JsonObject diagnostics = encoding.join();
+                        diagnostics.addProperty("status", "complete");
+                        diagnostics.addProperty("durationMillis", (System.nanoTime() - extractionStart) / 1_000_000);
+                        diagnostics.addProperty("completedTick", (int) server.computeOnServer(s -> s.getTickCount()));
+                        manifest.add("diagnostics", diagnostics);
+                        manifest.add("investigations", server.computeOnServer(s -> TerrainInvestigationEvidence.capture(s, bounds, run)));
+                        checkpoint("assertions");
+                        if (diagnostics.has("assertions")) diagnostics.getAsJsonArray("assertions").forEach(assertions::add);
+                        RegionMeasurements.evaluate(scenario.request().getAsJsonArray("expectations"), diagnostics, assertions);
+                        terrainAssertionFailed = java.util.stream.StreamSupport.stream(assertions.spliterator(), false)
+                                .anyMatch(a -> "failed".equals(a.getAsJsonObject().get("status").getAsString()));
+                        finishStage(terrainAssertionFailed ? "failed" : "passed", "Generated-world semantic assertions evaluated; see assertions");
+                    } else {
+                        checkpoint("extraction");
+                        finishStage("not-requested", "Map-only mode retains rendered surface evidence; detailed block extraction was not requested");
+                        checkpoint("assertions");
+                        finishStage("not-requested", "Map-only mode has no declared semantic terrain expectations; generation and save checks remain required");
+                    }
+                    checkpoint("capture");
+                    JsonArray captures = new JsonArray();
+                    manifest.add("captures", captures);
+                    if (!captureInitial) finishStage("not-requested", "No initial Minecraft screenshots requested");
+                    if (captureInitial || Boolean.getBoolean("terrarium.visualTest.liveReview")) {
+                        configurePresentation(context);
+                        try (var connection = server.connect()) {
+                            server.runCommand("gamemode spectator @a");
+                            server.runOnServer(s -> {
+                                s.overworld().setDayTime(6000);
+                                s.overworld().setWeatherParameters(0, 6000, false, false);
+                                s.overworld().getGameRules().set(GameRules.ADVANCE_TIME, false, s);
+                                s.overworld().getGameRules().set(GameRules.ADVANCE_WEATHER, false, s);
+                            });
+                            if (captureInitial) Files.createDirectories(run.resolve("captures"));
+                            for (JsonElement item : captureInitial ? scenario.captures() : new JsonArray()) {
+                                long captureStart = System.nanoTime();
+                                JsonObject capture = item.getAsJsonObject();
+                                String id = capture.get("id").getAsString();
+                                double x = bounds.centerX(), z = bounds.centerZ();
+                                double y = capture.has("y") ? capture.get("y").getAsDouble()
+                                    : server.computeOnServer(s -> s.overworld().getHeight(Heightmap.Types.WORLD_SURFACE, (int) Math.floor(x), (int) Math.floor(z))) + capture.get("surfaceOffset").getAsDouble();
+                                float yaw = capture.get("yaw").getAsFloat(), pitch = capture.get("pitch").getAsFloat();
+                                server.runCommand(String.format(Locale.ROOT, "tp @a %.4f %.4f %.4f %.4f %.4f", x, y, z, yaw, pitch));
+                                context.waitFor(c -> c.player != null && c.player.isSpectator() && c.player.distanceToSqr(x, y, z) < .01
+                                    && Math.abs(c.player.getXRot() - pitch) < .01 && Math.abs(Math.IEEEremainder(c.player.getYRot() - yaw, 360)) < .01, 400);
+                                int width = capture.get("width").getAsInt(), height = capture.get("height").getAsInt();
+                                context.getInput().resizeWindow(width, height);
+                                JsonObject observation = new JsonObject();
+                                observation.addProperty("id", id);
+                                observation.addProperty("status", "incomplete");
+                                captures.add(observation);
+                                int renderDeadline = deadline(scenario, "renderTicks", 20 * 300);
+                                observation.addProperty("downloadWaitTicks", connection.getClientWorld().waitForChunksDownload(renderDeadline));
+                                observation.addProperty("renderWaitTicks", connection.getClientWorld().waitForChunksRender(renderDeadline));
+                                context.waitTicks(5);
+                                observation.add("pose", context.computeOnClient(c -> {
+                                    JsonObject pose = new JsonObject();
+                                    pose.addProperty("x", c.player.getX()); pose.addProperty("y", c.player.getY()); pose.addProperty("z", c.player.getZ());
+                                    pose.addProperty("eyeY", c.player.getEyeY()); pose.addProperty("yaw", c.player.getYRot()); pose.addProperty("pitch", c.player.getXRot());
+                                    pose.addProperty("framebufferWidth", c.getWindow().getWidth()); pose.addProperty("framebufferHeight", c.getWindow().getHeight());
+                                    pose.addProperty("clientTick", c.level.getGameTime());
+                                    pose.addProperty("renderDistance", c.options.renderDistance().get());
+                                    pose.addProperty("simulationDistance", c.options.simulationDistance().get());
+                                    pose.addProperty("fov", c.options.fov().get()); pose.addProperty("gamma", c.options.gamma().get());
+                                    pose.addProperty("bobView", c.options.bobView().get()); pose.addProperty("hideGui", c.options.hideGui);
+                                    pose.addProperty("camera", c.options.getCameraType().name());
+                                    pose.addProperty("chunkSectionFadeInTime", c.options.chunkSectionFadeInTime().get());
+                                    pose.addProperty("dayTime", c.level.getDayTime()); pose.addProperty("raining", c.level.isRaining());
+                                    return pose;
+                                }));
+                                observation.addProperty("serverTick", (int) server.computeOnServer(s -> s.getTickCount()));
+                                observation.add("requested", capture);
+                                checkpoint("capture");
+                                CaptureView.Frame frame = CaptureView.capture(context, id, run.resolve("captures"), width, height, yaw, pitch);
+                                Path png = frame.image();
+                                observation.add("renderedCamera", frame.renderedCamera());
+                                observation.add("usefulness", frame.usefulness());
+                                observation.add("attempts", frame.attempts());
+                                var decoded = ImageIO.read(png.toFile());
+                                require(decoded != null && decoded.getWidth() == width && decoded.getHeight() == height, "Invalid capture dimensions: " + id);
+                                observation.addProperty("path", relative(png));
+                                observation.addProperty("sha256", FoundationFiles.sha256(png));
+                                observation.addProperty("width", decoded.getWidth()); observation.addProperty("height", decoded.getHeight());
+                                observation.addProperty("readiness", "player pose confirmed; official download/render waits; rendered camera explicitly updated and checked; decoded PNG and usefulness assessed");
+                                observation.addProperty("status", "complete");
+                                observation.addProperty("durationMillis", (System.nanoTime() - captureStart) / 1_000_000);
+                                writeRecord(run.resolve("captures/" + id + ".json"), observation);
+                                boolean usable = !"unusable".equals(frame.usefulness().get("status").getAsString());
+                                assertion("initial-capture:" + id, usable, width + "x" + height + " decoded PNG with matching rendered camera and terrain view", observation, relative(png));
+                                require(usable, "Capture " + id + " is unusable: " + frame.usefulness().get("explanation").getAsString());
                             }
-                            initialArtifacts.addProperty("policy", "Immutable initial observations; final root manifest/results/report and save-validation bookkeeping may advance normally.");
-                            initialArtifacts.add("artifacts", immutableArtifacts);
-                            writeRecord(run.resolve("review-baseline/artifacts.json"), initialArtifacts);
-                            liveReview = new LiveReviewSession(run, bounds, manifest, context);
-                            liveReview.review(context, server, connection, cache);
+                            if (Boolean.getBoolean("terrarium.visualTest.liveReview")) {
+                                server.runOnServer(s -> require(s.saveEverything(true, true, true), "Initial review save failed"));
+                                manifest.addProperty("initialReviewSaveTick", (int) server.computeOnServer(s -> s.getTickCount()));
+                                manifest.add("data", cache.observe());
+                                finishStage("passed", "Fixed captures complete; same client retained for review");
+                                writeReport();
+                                Files.copy(run.resolve("report.html"), run.resolve("report.initial.html"));
+                                Files.createDirectory(run.resolve("review-baseline"));
+                                checkpoint("live-review");
+                                for (String name : List.of("manifest.json", "results.json", "report.html"))
+                                    Files.copy(run.resolve(name), run.resolve("review-baseline").resolve(name));
+                                JsonObject initialArtifacts = new JsonObject();
+                                JsonArray immutableArtifacts = new JsonArray();
+                                for (var value : RegionArtifacts.inventory(run, manifest)) {
+                                    String path = value.getAsJsonObject().get("path").getAsString();
+                                    if (path.startsWith("images/") || path.startsWith("data/") || path.startsWith("captures/")
+                                        || path.startsWith("review-baseline/") || path.startsWith("configuration/datapack/")
+                                        || List.of("scenario.json", "report.initial.html", "configuration/resolved-earth-preset.json", "configuration/source-identity.json").contains(path)) immutableArtifacts.add(value);
+                                }
+                                initialArtifacts.addProperty("policy", "Immutable initial observations; final root manifest/results/report and save-validation bookkeeping may advance normally.");
+                                initialArtifacts.add("artifacts", immutableArtifacts);
+                                writeRecord(run.resolve("review-baseline/artifacts.json"), initialArtifacts);
+                                liveReview = new LiveReviewSession(run, bounds, manifest, context);
+                                liveReview.review(context, server, connection, cache);
+                            }
                         }
                     }
                     checkpoint("save");
@@ -355,6 +377,12 @@ final class RegionReviewGameTest {
                 }
             }
             manifest.addProperty("serverClosedNormally", true);
+            // Dedicated-server close does not reset the world-creation screen.
+            // A connected client's close normally does; map-only runs never connect.
+            // Use the official context API to satisfy the runner's final UI contract.
+            context.setScreen(TitleScreen::new);
+            context.waitForScreen(TitleScreen.class);
+            manifest.addProperty("clientReturnedToTitleScreen", true);
             if (liveReview != null) liveReview.closed(true);
             JsonObject saved = EarthWorldEvidence.inspectSavedWorld(world, scenario.seedLong(), scenario.resolvedPreset());
             manifest.add("savedWorld", saved);
@@ -364,8 +392,9 @@ final class RegionReviewGameTest {
             manifest.getAsJsonObject("world").getAsJsonArray("loaded_packs").forEach(p -> activePackIds.add(p.getAsJsonObject().get("id")));
             require(activePackIds.equals(saved.get("enabled_packs")), "Saved enabled pack order differs from active packs");
             assertion("save", true, "saved seed, complete dimensions and Earth profile", saved, "runtime/earth-world/level.dat");
-            JsonArray summaries = new JsonArray();
-            Files.readString(run.resolve("runtime/logs/latest.log")).lines().filter(l -> l.contains("[TX-WORLDGEN] Active Earth generator:")).forEach(summaries::add);
+            JsonObject logEvidence = WorldgenLogEvidence.collect(run);
+            JsonArray summaries = logEvidence.getAsJsonArray("summaries");
+            manifest.add("worldgenLogEvidence", logEvidence);
             manifest.add("worldgenLogSummary", summaries);
             require(!summaries.isEmpty(), "Missing actual TX-WORLDGEN summary");
             if (terrainAssertionFailed) throw new TerrainAssertionFailure("Generated-world semantic assertions failed; captures and save retained");
@@ -420,7 +449,7 @@ final class RegionReviewGameTest {
                 checkpoint("report");
                 writeReport();
                 finishStage("passed", "Offline report written");
-                RegionBundle.completeStages(stages, manifest.has("expectedStartupFailure"));
+                RegionBundle.completeStages(stages, manifest.has("expectedStartupFailure"), manifest);
                 manifest.addProperty("finishedAt", Instant.now().toString());
                 manifest.addProperty("durationMillis", java.time.Duration.between(start, Instant.now()).toMillis());
                 manifest.add("status", results.get("status"));

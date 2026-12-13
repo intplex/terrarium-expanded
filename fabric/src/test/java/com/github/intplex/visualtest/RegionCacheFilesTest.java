@@ -12,6 +12,39 @@ import static org.junit.jupiter.api.Assertions.*;
 class RegionCacheFilesTest {
     @TempDir Path temporary;
 
+    @Test void mapOnlyObservesCacheBytesWithoutPublishingANewSharedCopy() throws IOException {
+        Path first = run("001");
+        RegionCacheFiles.Session cold = RegionCacheFiles.restore(temporary, first, new JsonObject(), false);
+        write(first, "terrarium/8/1/1.png", "temporary source bytes");
+        JsonObject receipt = cold.finish();
+        assertEquals("not-requested", receipt.get("sharedSnapshotPublication").getAsString());
+        assertFalse(receipt.has("sharedSnapshot"));
+        assertEquals(1, receipt.getAsJsonArray("after").size());
+        Path identityRoot = temporary.resolve("build/visual-test-cache").resolve(receipt.get("sourceIdentity").getAsString());
+        try (var snapshots = Files.list(identityRoot)) { assertEquals(0, snapshots.count()); }
+        assertEquals(receipt, cold.finish(), "Repeated finalization must not publish a cache copy");
+        assertTrue(Files.isRegularFile(first.resolve("cache-session.json")));
+    }
+
+    @Test void mapOnlyRestoresExistingDiagnosticSnapshotWithoutChangingIt() throws IOException {
+        Path diagnostic = run("001");
+        RegionCacheFiles.Session original = RegionCacheFiles.restore(temporary, diagnostic, new JsonObject());
+        write(diagnostic, "terrarium/8/1/1.png", "existing diagnostic bytes");
+        JsonObject existing = original.finish();
+        Path retained = temporary.resolve(existing.get("sharedSnapshot").getAsString());
+        String originalReceipt = Files.readString(retained.resolve("complete.json"));
+        Path mapping = run("002");
+        RegionCacheFiles.Session map = RegionCacheFiles.restore(temporary, mapping, new JsonObject(), false);
+        assertEquals("existing diagnostic bytes", Files.readString(cache(mapping).resolve("terrarium/8/1/1.png")));
+        write(mapping, "terrarium/8/2/1.png", "new temporary map bytes");
+        JsonObject receipt = map.finish();
+        assertEquals(1, receipt.getAsJsonArray("restoredFrom").size());
+        assertEquals(2, receipt.getAsJsonArray("after").size());
+        assertFalse(Files.exists(retained.getParent().resolve("002")));
+        assertEquals(originalReceipt, Files.readString(retained.resolve("complete.json")));
+        assertFalse(Files.exists(retained.resolve("cache/terrarium/8/2/1.png")));
+    }
+
     @Test
     void preservesTileBytesMissingMarkersAndLowerZoomDependenciesAcrossWarmRuns() throws IOException {
         Path first = run("001");

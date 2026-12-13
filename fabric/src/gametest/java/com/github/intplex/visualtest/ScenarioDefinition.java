@@ -58,6 +58,8 @@ final class ScenarioDefinition {
         JsonObject request = readObject(scenario, "scenario-schema");
         JsonObject schema = readObject(project.resolve("fabric/src/gametest/resources/scenario.schema.json"), "infrastructure");
         validate(request, schema, "$", "scenario-schema");
+        validateEvidenceRequest(request, Boolean.getBoolean("terrarium.visualTest.mapOnly"),
+            Boolean.getBoolean("terrarium.visualTest.liveReview"), Boolean.getBoolean("terrarium.visualTest.sourceProvenance"));
         String seed = request.get("seed").getAsString();
         try {
             Long.parseLong(seed);
@@ -197,6 +199,19 @@ final class ScenarioDefinition {
             }
         }
         return new ScenarioDefinition(scenario, project, request, preset, primaryPreset, resolvedBytes, effectivePresetSource, packs, order);
+    }
+
+    /** Map-only runs omit diagnostics deliberately; incompatible requests must not disappear silently. */
+    static void validateEvidenceRequest(JsonObject request, boolean mapOnly, boolean liveReview, boolean sourceProvenance) {
+        if (!mapOnly) {
+            if (request.getAsJsonArray("expectations").isEmpty())
+                throw error("scenario-schema", "Diagnostic scenarios require at least one explicit expectation");
+            return;
+        }
+        if (!request.getAsJsonArray("captures").isEmpty() || !request.getAsJsonArray("expectations").isEmpty())
+            throw error("scenario-schema", "Map-only scenarios require empty captures and expectations arrays; use a diagnostic run for those observations");
+        if (liveReview || sourceProvenance || request.has("rendererCalibration") && request.get("rendererCalibration").getAsBoolean())
+            throw error("scenario-schema", "Map-only runs do not support live review, source-provenance replay or renderer calibration");
     }
 
     String id() { return request.get("id").getAsString(); }

@@ -1,0 +1,327 @@
+import groovy.json.JsonOutput
+import groovy.json.JsonSlurper
+import java.util.regex.Matcher
+
+// The game JVM normally writes the full report. This fallback is deliberately
+// Gradle-only: EULA/preflight failures and killed JVMs must leave readable output.
+def atomicWrite = evaluate(rootProject.file('scripts/visualtest/gradle/visual-atomic-publication.groovy'))
+ext.writeVisualText = atomicWrite
+def componentOutcomes = { File bundle, Map manifest, Map result ->
+    def components = []
+    def add = { String id, String label, Object status, Object explanation ->
+        components.add([id: id, label: label, status: status, explanation: explanation])
+    }
+    def failure = result.failure instanceof Map ? result.failure : [:]
+    add('pipeline', 'Overall pipeline', result.status ?: 'incomplete', result.status == 'passed'
+        ? 'Required pipeline work completed. Terrain correctness is limited to the declared assertions below.'
+        : "Stopped or failed at ${result.failedStage ?: failure.stage ?: 'an unrecorded stage'}: ${failure.message ?: result.termination?.reason ?: result.finalizationFailure ?: 'Inspect component outcomes and missing outputs below.'}")
+    def descriptions = [
+        setup: 'Scenario, dependencies and fresh owned world setup',
+        profile: 'Active Earth preset, seed and runtime settings',
+        generation: 'Requested chunks reaching FULL generation',
+        squaremap: 'Squaremap rendering and scored surface coverage',
+        extraction: 'Generated block, water, biome and structure measurements',
+        assertions: 'Declared semantic expectations; see the assertion details',
+        capture: 'Screenshot delivery and camera readiness',
+        save: 'World saving and persisted settings', report: 'Offline report publication'
+    ]
+    descriptions.each { id, description ->
+        def stage = result.stages?.find { it instanceof Map && it.id == id }
+        def detail = stage?.reason ?: stage?.completionEvidence
+        add("stage:${id}", id.capitalize(), stage?.status ?: 'not-recorded',
+            description + (detail && detail != 'Stage completed' ? ": ${detail}" : stage == null ? '. No stage result was recorded.' : ''))
+    }
+    def terrain = (result.assertions ?: []).findAll { it instanceof Map && it.id?.toString()?.startsWith('terrain:') }
+    def terrainFailed = terrain.count { it.status != 'passed' }
+    add('terrain-expectations', 'Terrain expectations', terrain.isEmpty() ? 'not-requested' : terrainFailed ? 'failed' : 'passed',
+        terrain.isEmpty() ? 'No scene-specific terrain expectation was declared. A successful run does not establish geographic correctness.'
+            : "${terrain.size()} declared terrain expectation(s); ${terrainFailed} did not pass. Read expected and observed values below.")
+    def assessed = (manifest.captures ?: []).findAll { it instanceof Map && it.usefulness instanceof Map }
+    def unusable = assessed.count { it.usefulness.status == 'unusable' }
+    def review = assessed.count { it.usefulness.status == 'needs-review' }
+    add('capture-usefulness', 'Screenshot usefulness', unusable ? 'failed' : review ? 'needs-review' : assessed ? 'checked' : manifest.initialCapturesRequested == false ? 'not-requested' : 'not-assessed',
+        assessed ? "${assessed.size()} view(s) checked; ${unusable} unusable; ${review} need inspection. Matching views still require visual confirmation of the intended symptom."
+            : manifest.initialCapturesRequested == false ? 'No initial Minecraft screenshots were requested. Squaremap supplies the regional overhead view.'
+                : 'This bundle has no rendered-camera usefulness assessment. PNG presence alone does not establish a useful view.')
+    def normalSave = manifest.liveSaveCompleted == true && manifest.serverClosedNormally == true
+    add('closure', 'Save and normal closure', normalSave ? 'passed' : manifest.failureRetentionSaveCompletedTick != null ? 'partial' : 'not-certified',
+        normalSave ? 'World save and normal server closure were both recorded.'
+            : manifest.failureRetentionSaveCompletedTick != null ? 'A failure-retention save exists, but normal completion and closure are not both certified.'
+                : 'A complete world save and normal server closure have not both been recorded.')
+    def launch = [:]
+    try {
+        def parsed = new JsonSlurper().parse(new File(bundle, 'launch-status.json'))
+        if (parsed instanceof Map) launch = parsed
+    } catch (Exception ignored) { /* No final launcher result is fabricated. */ }
+    add('launcher', 'Owning launcher', launch.status ?: 'not-recorded', launch.status == 'success'
+        ? 'The owning process completed successfully.'
+        : launch.status == 'failed' ? 'The owning process failed. Inspect launch-status.json and logs; retained images remain observations.'
+            : 'The launcher has not recorded a final outcome. Check launch-status.json before treating this run as complete.')
+    return components
+}
+ext.writeVisualReport = { File bundle, Map manifest, Map result ->
+    def report = new File(bundle, 'report.html')
+    def esc = { Object value ->
+        String.valueOf(value == null ? 'unavailable' : value)
+            .replace('&', '&amp;')
+            .replace('<', '&lt;')
+            .replace('>', '&gt;')
+            .replace('"', '&quot;')
+            .replace("'", '&#39;')
+    }
+    def json = { Object value -> esc(JsonOutput.prettyPrint(JsonOutput.toJson(value))) }
+    def scenario = [:]
+    try {
+        scenario = new JsonSlurper().parse(new File(bundle, 'scenario.json')) as Map
+    } catch (Exception ignored) {
+        // The fallback reports missing or invalid scenario input explicitly.
+    }
+    manifest.scenarioId = manifest.scenarioId ?: scenario.id
+    def launchConfiguration = [:]
+    try {
+        def parsed = new JsonSlurper().parse(new File(bundle, 'launch.json'))
+        if (parsed instanceof Map) launchConfiguration = parsed
+    } catch (Exception ignored) { /* Older retained runs have no evidence-mode launch fields. */ }
+    manifest.evidenceMode = manifest.evidenceMode ?: launchConfiguration.evidence_mode ?: 'diagnostics'
+    def mapOnly = manifest.evidenceMode == 'maps'
+    if (mapOnly) manifest.initialCapturesRequested = false
+    if (!manifest.containsKey('initialCapturesRequested') && launchConfiguration.containsKey('screenshots_requested')) {
+        manifest.initialCapturesRequested = !mapOnly && launchConfiguration.screenshots_requested == true && (scenario.captures ?: []).size() > 0
+    }
+    result.scenarioId = result.scenarioId ?: manifest.scenarioId
+    result.comparison = result.comparison ?: [status: 'not-requested', explanation: 'No approved baseline was requested. Semantic assertions remain independent.']
+    result.stages = result.stages ?: []
+    if (result.termination != null && result.stages instanceof List) {
+        result.stages.findAll { it instanceof Map && it.status == 'running' }.each {
+            it.status = 'incomplete'
+            it.finishedAt = result.finishedAt
+            it.reason = result.termination.reason
+        }
+    }
+    def expectedNegative = manifest.expectedStartupFailure == true && result.status == 'passed'
+    def notRequestedStage = { id -> (mapOnly && id in ['extraction', 'assertions', 'capture']) || (id == 'capture' && manifest.initialCapturesRequested == false) }
+    ['setup', 'profile', 'generation', 'squaremap', 'extraction', 'assertions', 'capture', 'save', 'report'].each { id ->
+        if (!result.stages.any { it instanceof Map && it.id == id }) {
+            result.stages.add([
+                id: id,
+                status: id == 'report' ? 'passed' : notRequestedStage(id) ? 'not-requested' : expectedNegative ? 'skipped' : 'incomplete',
+                startedAt: id == 'report' ? result.finishedAt : null,
+                finishedAt: id == 'report' ? result.finishedAt : null,
+                reason: id == 'report'
+                    ? 'Offline Gradle fallback report written.'
+                    : notRequestedStage(id)
+                        ? 'This observation was not requested by the selected evidence mode.'
+                    : expectedNegative
+                        ? 'Expected precise setup diagnostic; no world observation requested.'
+                        : result.termination?.reason ?: 'An earlier required stage did not complete.'
+            ])
+        }
+    }
+    result.componentOutcomes = componentOutcomes(bundle, manifest, result)
+    def componentRows = result.componentOutcomes.collect { component ->
+        '<tr><td>' + esc(component.label) + '</td><td>' + esc(component.status) + '</td><td>' + esc(component.explanation) + '</td></tr>'
+    }.join('')
+    def componentTable = '<h2>What completed and what needs attention</h2><div class="table-scroll"><table><thead><tr><th>Component</th><th>Outcome</th><th>Explanation</th></tr></thead><tbody id="component-outcomes">' + componentRows + '</tbody></table></div>'
+    if (report.isFile()) {
+        // The owning process has now exited. Refresh only derived outcomes in
+        // the existing report; retain its maps, useful captures, raw attempts,
+        // policies and links. Initial reports and baseline metadata are immutable.
+        String content = report.getText('UTF-8')
+        String marker = '<tbody id="component-outcomes">'
+        int start = content.indexOf(marker)
+        int end = start < 0 ? -1 : content.indexOf('</tbody>', start)
+        if (end >= 0) {
+            content = content.substring(0, start + marker.length()) + componentRows + content.substring(end)
+        } else {
+            int heading = content.indexOf('</h1>')
+            int insert = heading >= 0 ? heading + '</h1>'.length() : Math.max(0, content.indexOf('</body>'))
+            content = content.substring(0, insert) + componentTable + content.substring(insert)
+        }
+        String banner = '<p class="status ' + esc(result.status ?: 'incomplete') + '">Status: ' + esc(result.status ?: 'incomplete') +
+            (result.failureCategory ? ' · ' + esc(result.failureCategory) : '') + '</p>'
+        content = java.util.regex.Pattern.compile('(?s)<p class="status[^"]*">Status:.*?</p>')
+            .matcher(content).replaceFirst(Matcher.quoteReplacement(banner))
+        String scriptMarker = '<script id="run-metadata" type="application/json">'
+        int metadataStart = content.indexOf(scriptMarker)
+        int metadataEnd = metadataStart < 0 ? -1 : content.indexOf('</script>', metadataStart)
+        if (metadataEnd >= 0) {
+            try {
+                def metadata = new JsonSlurper().parseText(content.substring(metadataStart + scriptMarker.length(), metadataEnd))
+                if (metadata instanceof Map) {
+                    metadata.componentOutcomes = result.componentOutcomes
+                    metadata.results = result
+                    if (metadata.manifest instanceof Map) {
+                        ['status', 'failureCategory', 'termination', 'finishedAt'].each { key ->
+                            if (manifest.containsKey(key)) metadata.manifest[key] = manifest[key]
+                        }
+                    }
+                    String encoded = JsonOutput.toJson(metadata).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
+                    content = content.substring(0, metadataStart + scriptMarker.length()) + encoded + content.substring(metadataEnd)
+                }
+            } catch (Exception ignored) {
+                // Keep original malformed metadata visible; the component table
+                // and structured results still carry the final launcher outcome.
+            }
+        }
+        atomicWrite(report, content)
+        atomicWrite(new File(bundle, 'results.json'), JsonOutput.prettyPrint(JsonOutput.toJson(result)) + '\n')
+        return
+    }
+    def required = [
+        'images/surface.png': 'squaremap', 'images/visible-height.png': 'extraction', 'images/ground-height.png': 'extraction',
+        'images/height-hillshade.png': 'extraction', 'images/surface-water.png': 'extraction', 'images/water-surface-height.png': 'extraction',
+        'images/water-floor-height.png': 'extraction', 'images/surface-biomes.png': 'extraction', 'images/unknown-ground.png': 'extraction',
+        'images/structure-starts.png': 'extraction', 'images/chunk-grid.png': 'extraction', 'data/columns.json.gz': 'extraction',
+        'data/biome-palette.json': 'extraction', 'data/structures.json': 'extraction', 'data/diagnostics.json': 'extraction',
+        'data/vertical-section.png': 'extraction', 'data/vertical-section.bin': 'extraction',
+        'data/cave-slices/policy.json': 'extraction', 'configuration/resolved-earth-preset.json': 'setup',
+        'configuration/source-identity.json': 'setup', 'configuration/squaremap/config.yml': 'squaremap',
+        'configuration/squaremap/render.json': 'squaremap', 'runtime/earth-world/level.dat': 'save'
+    ]
+    if (mapOnly) required = required.findAll { path, stage -> stage != 'extraction' }
+    def minY = manifest.world?.dimension_min_y
+    def height = manifest.world?.dimension_height
+    if (scenario.rendererCalibration == true) {
+        required['images/renderer-calibration.png'] = 'squaremap'
+        required['data/renderer-calibration.json'] = 'squaremap'
+    }
+    if (!mapOnly && minY instanceof Number && height instanceof Number) {
+        def selectedYs = [-32, 0, 32, 62].findAll { it >= minY && it < minY + height }
+        if (selectedYs.isEmpty()) {
+            selectedYs.add(minY)
+        }
+        selectedYs.each { y ->
+            required["data/cave-slices/y-${y}.png".toString()] = 'extraction'
+            required["data/cave-slices/y-${y}.bin".toString()] = 'extraction'
+        }
+    } else if (!mapOnly) {
+        required['data/cave-slices/'] = 'extraction'
+    }
+    def missing = result.missingArtifacts instanceof List ? new ArrayList(result.missingArtifacts) : []
+    if (!expectedNegative) {
+        required.each { path, stage ->
+            def exists = path.endsWith('/') ? new File(bundle, path).isDirectory() && (new File(bundle, path).listFiles()?.any { it.isFile() && it.name.endsWith('.png') } ?: false) : new File(bundle, path).isFile()
+            if (!exists && !missing.any { it instanceof Map && it.path == path }) {
+                missing.add([path: path, stage: stage, required: true, reason: result.termination?.reason ?: 'Owning stage did not produce this required output.'])
+            }
+        }
+        (mapOnly || manifest.initialCapturesRequested == false ? [] : scenario.captures ?: []).findAll { it instanceof Map && it.id instanceof String && it.id ==~ /[a-z0-9][a-z0-9-]{0,79}/ }.each { capture ->
+            ['png', 'json'].each { extension ->
+                def path = "captures/${capture.id}.${extension}"
+                if (!new File(bundle, path).isFile() && !missing.any { it instanceof Map && it.path == path }) {
+                    missing.add([path: path, stage: 'capture', required: true, reason: 'Fixed capture did not finish.'])
+                }
+            }
+        }
+    }
+    result.missingArtifacts = missing
+    manifest.requiredArtifacts = required.collect { path, stage -> [path: path, stage: stage, required: !expectedNegative] }
+    def b = manifest.region?.interior
+    def coordinateText = b instanceof Map ? "Raw pixel (u,v) = world block (${b.minX} + u, ${b.minZ} + v). Bounds [${b.minX},${b.maxXExclusive}) × [${b.minZ},${b.maxZExclusive}); east +X right, south +Z down, north up. One pixel per column." : 'World bounds were not resolved. No regional coverage is claimed.'
+    def html = new StringBuilder(
+        '<!doctype html>' +
+        '<html lang="en">' +
+        '<meta charset="utf-8">' +
+        '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+        '<title>' +
+        'Terrarium region review — incomplete run</title>' +
+        '<style>' +
+        'body{font:16px system-ui;background:#151a18;color:#e6e9e5;margin:24px auto;padding:0 24px;max-width:1400px}' +
+        'a{color:#90d6f5}' +
+        '.status{padding:16px;background:#692d31;font-size:24px;font-weight:bold}' +
+        '.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}' +
+        'figure{margin:0;padding:12px;background:#202923}' +
+        'img{width:100%;height:auto;image-rendering:pixelated}' +
+        '.missing{border:1px solid #907439;padding:12px}' +
+        'pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101612;padding:12px;max-height:480px;overflow:auto}' +
+        '.table-scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;margin:14px 0}th,td{padding:10px;text-align:left;vertical-align:top;border-bottom:1px solid #3c4841;overflow-wrap:anywhere}th{background:#202923}' +
+        'h2{margin-top:32px}' +
+        '</style>' +
+        '<body>' +
+        '<h1>' +
+        'Terrarium region review</h1>'
+    )
+    html.append('<p class="status">Status: ')
+        .append(esc(result.status))
+        .append(' · ')
+        .append(esc(result.failureCategory))
+        .append('</p>')
+    html.append('<p>Run <code>')
+        .append(esc(manifest.runId ?: result.runId))
+        .append('</code> · Scenario <code>')
+        .append(esc(manifest.scenarioId))
+        .append('</code></p>')
+    html.append('<p>Gradle retained this report after startup failure or incomplete execution. File presence and a report do not establish a terrain pass. The run and any partial save remain retained.</p>')
+    html.append(componentTable)
+    html.append('<details><summary>Full failure, missing stages and outputs</summary><pre>')
+        .append(json([failure: result.failure, termination: result.termination, stages: result.stages, missingArtifacts: missing]))
+        .append('</pre></details>')
+    html.append('<details><summary>Player settings, generation and coverage records</summary><pre>')
+        .append(json([settings: manifest.settings ?: scenario.settings, seed: manifest.requestedSeed ?: scenario.seed, serverProperties: manifest.serverProperties ?: scenario.serverProperties, world: manifest.world, region: manifest.region, stabilization: manifest.stabilization ?: manifest.stabilizationPolicy]))
+        .append('</pre></details>')
+    html.append('<h2>Aligned regional layers</h2><p>')
+        .append(esc(coordinateText))
+        .append('</p><div class="maps">')
+    required.findAll { it.key.endsWith('.png') }.each { path, stage ->
+        html.append('<figure><figcaption>')
+            .append(esc(path))
+            .append('</figcaption>')
+        if (new File(bundle, path).isFile()) {
+            html.append('<a href="')
+                .append(esc(path))
+                .append('"><img src="')
+                .append(esc(path))
+                .append('" alt="')
+                .append(esc(path))
+                .append('"></a><p>Retained observation; consult owning stage readiness.</p>')
+        }
+        else {
+            html.append('<p class="missing">Missing output from ')
+                .append(esc(stage))
+                .append('. This is not valid terrain coverage.</p>')
+        }
+        html.append('</figure>')
+    }
+    html.append('</div><h2>Fixed Minecraft captures</h2><div class="maps">')
+    if (mapOnly || manifest.initialCapturesRequested == false) html.append('<p>No initial Minecraft screenshots requested.</p>')
+    (mapOnly || manifest.initialCapturesRequested == false ? [] : scenario.captures ?: []).findAll { it instanceof Map && it.id instanceof String && it.id ==~ /[a-z0-9][a-z0-9-]{0,79}/ }.each { capture ->
+        def path = "captures/${capture.id}.png"
+        html.append('<figure><figcaption>')
+            .append(esc(capture.id))
+            .append('</figcaption>')
+        if (new File(bundle, path).isFile()) {
+            html.append('<a href="')
+                .append(esc(path))
+                .append('"><img src="')
+                .append(esc(path))
+                .append('" alt="Minecraft capture"></a>')
+        }
+        else {
+            html.append('<p class="missing">Capture incomplete or absent.</p>')
+        }
+        html.append('</figure>')
+    }
+    html.append('</div><h2>Assertions and independent comparison</h2><div class="table-scroll"><table><thead><tr><th>Check</th><th>Outcome</th><th>Expected</th><th>Observed</th></tr></thead><tbody>')
+    (result.assertions ?: []).findAll { it instanceof Map }.each { assertion ->
+        def shortValue = { Object value ->
+            String text = value instanceof Map || value instanceof List ? JsonOutput.toJson(value) : String.valueOf(value == null ? 'Not recorded' : value)
+            text.length() <= 240 ? text : 'Recorded structured evidence; expand full assertion details below.'
+        }
+        html.append('<tr><td>').append(esc(assertion.id)).append('</td><td>').append(esc(assertion.status))
+            .append('</td><td>').append(esc(shortValue(assertion.expected))).append('</td><td>').append(esc(shortValue(assertion.observed))).append('</td></tr>')
+    }
+    html.append('</tbody></table></div><details><summary>Full assertion and comparison records</summary><pre>')
+        .append(json([assertions: result.assertions, comparison: result.comparison]))
+        .append('</pre></details>')
+    if (new File(bundle, 'review-session.json').isFile()) {
+        html.append('<p><a href="review.html">Live follow-up observations and receipts</a> · <a href="report.initial.html">Initial report</a> · <a href="review-session.json">Session state</a> · <a href="reviews/">Coordinate-linked findings</a></p>')
+    }
+    html.append('<h2>Evidence and retention</h2><p><a href="manifest.json">Manifest</a> · <a href="results.json">Results</a> · <a href="scenario.json">Scenario</a> · <a href="logs/">Logs</a> · retained save: <code>')
+        .append(esc(manifest.worldPath ?: 'runtime/earth-world'))
+        .append('</code></p>')
+    html.append('<p>Copy the bundle before Gradle clean removes build outputs. No baseline has been automatically accepted.</p><details><summary>Embedded metadata</summary><pre>')
+        .append(json([manifest: manifest.findAll { it.key != 'artifacts' }, results: result]))
+        .append('</pre></details></body></html>\n')
+    atomicWrite(report, html.toString())
+    atomicWrite(new File(bundle, 'results.json'), JsonOutput.prettyPrint(JsonOutput.toJson(result)) + '\n')
+}

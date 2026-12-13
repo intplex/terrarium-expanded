@@ -8,7 +8,6 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.context.*;
-import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -165,14 +164,20 @@ final class LiveReviewSession {
             receipt.addProperty("observationServerTick",(int)server.computeOnServer(s->s.getTickCount()));
             phase="image-write";
             if(probe.equals("image-write-failure")) Files.createDirectory(request.imagePath());
-            Path png=context.takeScreenshot(TestScreenshotOptions.of(request.captureId()).disableCounterPrefix()
-                .withSize(request.width(),request.height()).withDestinationDir(request.directory()));
+            CaptureView.Frame frame=CaptureView.capture(context,request.captureId(),request.directory(),
+                request.width(),request.height(),request.yaw(),request.pitch());
+            Path png=frame.image();
+            receipt.add("renderedCamera",frame.renderedCamera());
+            receipt.add("usefulness",frame.usefulness());
+            receipt.add("attempts",frame.attempts());
             if(!png.toAbsolutePath().normalize().equals(request.imagePath())) throw new CaptureFailure("image-path-mismatch","Screenshot path escaped owning capture session");
             phase="image-decode"; validatePng(png,request.width(),request.height());
             receipt.addProperty("imagePath",relative(png));receipt.addProperty("path",relative(png));
             receipt.addProperty("sha256",FoundationFiles.sha256(png));receipt.addProperty("imageBytes",Files.size(png));
             receipt.addProperty("width",request.width());receipt.addProperty("height",request.height());
-            receipt.addProperty("readiness","FULL footprint, confirmed spectator pose, official download/render waits, five more ticks, completed screenshot write and decoded PNG");
+            receipt.addProperty("readiness","FULL footprint; spectator pose and rendered camera confirmed; official download/render waits; decoded PNG and usefulness assessed");
+            if("unusable".equals(frame.usefulness().get("status").getAsString()))
+                throw new CaptureFailure("unusable-view",frame.usefulness().get("explanation").getAsString());
             receipt.addProperty("imageWriteComplete",true);receipt.addProperty("status","passed");receipt.addProperty("reasonCode","capture-complete");
         } catch(Throwable error) {
             failure=error; receipt.addProperty("status","failed");receipt.addProperty("failureCategory","capture");
@@ -409,7 +414,12 @@ final class LiveReviewSession {
                     .append("\">Receipt</a> · <a href=\"").append(relative(dir.resolve("request.json"))).append("\">Request</a>");
                 if(Files.isRegularFile(dir.resolve("manifest.json")))html.append(" · <a href=\"").append(relative(dir.resolve("manifest.json"))).append("\">Observation manifest</a>");
                 html.append("</p><p>Status: ").append(escape(receipt.get("status").getAsString())).append(" · ").append(escape(receipt.get("reasonCode").getAsString())).append("</p>");
+                JsonObject usefulness=receipt.has("usefulness")&&receipt.get("usefulness").isJsonObject()?receipt.getAsJsonObject("usefulness"):null;
+                boolean unusable=usefulness!=null&&!"usable".equals(usefulness.get("status").getAsString());
+                if(usefulness!=null)html.append("<p>View usefulness: ").append(escape(usefulness.get("status").getAsString())).append(". ").append(escape(usefulness.get("explanation").getAsString())).append("</p>");
+                if(unusable)html.append("<details><summary>Capture needs visibility review; raw image retained</summary>");
                 if(receipt.has("imagePath"))html.append("<img alt=\"Actual follow-up Minecraft observation\" src=\"").append(escape(receipt.get("imagePath").getAsString())).append("\">");
+                if(unusable)html.append("</details>");
                 html.append("<details><summary>Receipt data</summary><pre>").append(escape(new GsonBuilder().setPrettyPrinting().create().toJson(receipt))).append("</pre></details></article>");
             }
         }

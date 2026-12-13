@@ -238,61 +238,61 @@
       "id": "EDGE-CHUNK",
       "status": "discovery-required",
       "behaviorStatus": "pending-stage-3",
-      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+      "notes": "See documentation/visualtest/scenarios.md; not completed by initial geographic captures."
     },
     {
       "id": "EDGE-TILE",
       "status": "discovery-required",
       "behaviorStatus": "pending-stage-3",
-      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+      "notes": "See documentation/visualtest/scenarios.md; not completed by initial geographic captures."
     },
     {
       "id": "EDGE-PRIME-MERIDIAN",
       "status": "discovery-required",
       "behaviorStatus": "pending-stage-3",
-      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+      "notes": "See documentation/visualtest/scenarios.md; not completed by initial geographic captures."
     },
     {
       "id": "EDGE-EARTH",
       "status": "discovery-required",
       "behaviorStatus": "pending-stage-3",
-      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+      "notes": "See documentation/visualtest/scenarios.md; not completed by initial geographic captures."
     },
     {
       "id": "EDGE-BORDER",
       "status": "discovery-required",
       "behaviorStatus": "pending-stage-3",
-      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+      "notes": "See documentation/visualtest/scenarios.md; not completed by initial geographic captures."
     },
     {
       "id": "EDGE-POLAR-WATER",
       "status": "discovery-required",
       "behaviorStatus": "pending-stage-3",
-      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+      "notes": "See documentation/visualtest/scenarios.md; not completed by initial geographic captures."
     },
     {
       "id": "LIFE-RELOAD",
       "status": "discovery-required",
       "behaviorStatus": "pending-stage-3",
-      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+      "notes": "See documentation/visualtest/scenarios.md; not completed by initial geographic captures."
     },
     {
       "id": "LIFE-PRESET-EDIT",
       "status": "discovery-required",
       "behaviorStatus": "pending-stage-3",
-      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+      "notes": "See documentation/visualtest/scenarios.md; not completed by initial geographic captures."
     },
     {
       "id": "LIFE-ORDER",
       "status": "discovery-required",
       "behaviorStatus": "pending-stage-3",
-      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+      "notes": "See documentation/visualtest/scenarios.md; not completed by initial geographic captures."
     },
     {
       "id": "LIFE-CACHE",
       "status": "discovery-required",
       "behaviorStatus": "pending-stage-3",
-      "notes": "Specified in documentation/testing-plan/02-world-scenarios.md; not completed by initial geographic captures."
+      "notes": "See documentation/visualtest/scenarios.md; not completed by initial geographic captures."
     }
   ]
 }
