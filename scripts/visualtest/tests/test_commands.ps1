@@ -207,6 +207,32 @@ $pngReceipt.sha256 = (Get-FileHash -LiteralPath $pngPath -Algorithm SHA256).Hash
 $pngReceipt.imagePath = '../outside.png'
 Assert-Check ([bool] (Test-ReviewCaptureEvidence $pngDirectory $pngDirectory $pngRequest $pngReceipt)) 'Image outside its owning session must be rejected.'
 
+$largeReceipt = @{
+    status = 'passed'
+    reasonCode = 'capture-complete'
+    imagePath = 'capture-sessions/test-request/test-image.png'
+    actual = @{ position = @{ x = 1; y = 80; z = 2 }; yaw = 180; pitch = 25; width = 640; height = 480 }
+    usefulness = @{ status = 'needs-review'; explanation = 'Terrain target is partly obstructed.' }
+    provenanceChanges = @{ chunks = @(1..1000 | ForEach-Object { @{ id = $_; detail = 'Retained full diagnostic data' } }) }
+}
+$normalOutput = (Write-ReviewCommandResult $largeReceipt 'receipt.json' 'normal') -join "`n"
+$normalSummary = $normalOutput | ConvertFrom-Json -AsHashtable
+Assert-Check ($normalOutput.Length -lt 2000 -and
+    -not $normalOutput.Contains('provenanceChanges') -and
+    $normalSummary.status -eq 'passed' -and
+    $normalSummary.record -eq 'receipt.json' -and
+    $normalSummary.actual.position.y -eq 80) 'Normal capture output must stay concise and retain result, pose and evidence location.'
+Assert-Check ($normalSummary.usefulness.status -eq 'needs-review' -and
+    $normalSummary.usefulness.explanation -match 'obstructed') 'Normal output must keep visibility warnings.'
+$debugOutput = (Write-ReviewCommandResult $largeReceipt 'receipt.json' 'debug') -join "`n"
+Assert-Check ($debugOutput.Contains('provenanceChanges') -and
+    ($debugOutput | ConvertFrom-Json -AsHashtable).provenanceChanges.chunks.Count -eq 1000) 'Debug output must preserve complete diagnostic details.'
+$largeReceipt.status = 'failed'
+$largeReceipt.reason = 'Renderer crashed before writing the image.'
+$failureSummary = (Write-ReviewCommandResult $largeReceipt 'receipt.json' 'normal') | ConvertFrom-Json -AsHashtable
+Assert-Check ($failureSummary.status -eq 'failed' -and
+    $failureSummary.reason -match 'Renderer crashed') 'Normal output must keep failures and their explanation.'
+
 $finishFailure = New-Fixture 'failed-finalizer'
 $worker = Start-Job -ArgumentList (Join-Path $PSScriptRoot '../lib/session.ps1'), $finishFailure.path -ScriptBlock {
     param($Helper, $RunPath)

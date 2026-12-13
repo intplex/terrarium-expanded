@@ -51,6 +51,39 @@ class ScenarioDefinitionTest {
         input.getAsJsonObject("region").getAsJsonObject("chunks").addProperty("width", 32); assertCode("scenario-schema", input);
     }
 
+    @Test void structureOverrideArchivesRequestedAndEffectiveInputsWithoutEditingSource() throws IOException {
+        for (boolean enabled : List.of(true, false)) {
+            JsonObject input = request("bundled-defaults");
+            input.getAsJsonObject("serverProperties").addProperty("generate-structures", !enabled);
+            String original = "\n" + input + "\n";
+            Path source = Files.writeString(temporary.resolve("structures-" + enabled + ".json"), original);
+            ScenarioDefinition scenario = ScenarioDefinition.load(source, project, Boolean.toString(enabled));
+            assertEquals(enabled, scenario.serverProperties().get("generate-structures").getAsBoolean());
+            Path run = Files.createDirectory(temporary.resolve("run-" + enabled));
+            Files.copy(source, run.resolve("scenario.json"));
+            scenario.stage(run);
+            assertEquals(original, Files.readString(source));
+            assertEquals(original, Files.readString(run.resolve("scenario.requested.json")));
+            JsonObject effective = JsonParser.parseString(Files.readString(run.resolve("scenario.json"))).getAsJsonObject();
+            assertEquals(enabled, effective.getAsJsonObject("serverProperties").get("generate-structures").getAsBoolean());
+            JsonObject identity = JsonParser.parseString(Files.readString(run.resolve("configuration/source-identity.json"))).getAsJsonObject();
+            assertEquals(enabled, identity.get("structures_override").getAsBoolean());
+            assertEquals(FoundationFiles.sha256(source), identity.get("requested_scenario_sha256").getAsString());
+            assertEquals(FoundationFiles.sha256(run.resolve("scenario.json")), identity.get("effective_scenario_sha256").getAsString());
+        }
+    }
+
+    @Test void structureOverrideIsStrictAndDoesNotConcealMalformedScenarioSettings() throws IOException {
+        Path source = Files.writeString(temporary.resolve("structures.json"), request("bundled-defaults").toString());
+        for (String value : List.of("on", "off", "TRUE", "", "scenario")) {
+            assertThrows(ScenarioDefinition.ConfigurationException.class, () -> ScenarioDefinition.load(source, project, value));
+        }
+        JsonObject invalid = request("bundled-defaults");
+        invalid.getAsJsonObject("serverProperties").addProperty("generate-structures", "false");
+        Files.writeString(source, invalid.toString());
+        assertThrows(ScenarioDefinition.ConfigurationException.class, () -> ScenarioDefinition.load(source, project, "false"));
+    }
+
     @Test
     void preservesFullDecimalSeedWithoutFloatingPoint() throws IOException {
         for (String seed : List.of("-9223372036854775808", "9223372036854775807", "9007199254740993")) {

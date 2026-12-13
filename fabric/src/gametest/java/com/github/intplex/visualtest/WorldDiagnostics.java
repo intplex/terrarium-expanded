@@ -39,7 +39,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 
 /** Generated-state observations. Only snapshot touches Minecraft; write consumes owned immutable values. */
 final class WorldDiagnostics {
-    static final String EXTRACTION_VERSION = "generated-columns-v1";
+    static final String EXTRACTION_VERSION = "generated-columns-v2";
     static final String PALETTE_VERSION = "vanilla-biome-id-sha256-hsv-v1";
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
     static final int AIR = 0, SOLID = 1, WATER = 2, LAVA = 3, OTHER_FLUID = 4, COVER = 5;
@@ -55,7 +55,7 @@ final class WorldDiagnostics {
         private final Map<Integer, byte[]> caveSlices;
         private final byte[] section;
         private final List<Structure> structures;
-        private Snapshot(RegionBounds bounds, int minY, int maxY, int serverTick, long gameTime,
+        Snapshot(RegionBounds bounds, int minY, int maxY, int serverTick, long gameTime,
                          long snapshotMillis, List<Column> columns, Map<Integer, byte[]> slices,
                          byte[] section, List<Structure> structures) {
             this.bounds = bounds; this.minY = minY; this.maxY = maxY; this.serverTick = serverTick;
@@ -326,7 +326,7 @@ final class WorldDiagnostics {
         p.addProperty("sectionPixel", "pixel(u,v)=(minX+u,maxYExclusive-1-v,sectionZ); top is world up");
         return p;
     }
-    private static JsonObject measurements(Snapshot s) {
+    static JsonObject measurements(Snapshot s) {
         JsonObject m = new JsonObject(); m.addProperty("totalColumns", s.columns.size());
         m.addProperty("unknownGroundColumns", s.columns.stream().filter(Column::unknownGround).count());
         m.addProperty("canopyColumns", s.columns.stream().filter(c -> c.treeCover && c.visibleY != null && c.groundY != null && c.visibleY > c.groundY).count());
@@ -345,19 +345,27 @@ final class WorldDiagnostics {
         m.add("minGroundY", heights.getCount() == 0 ? com.google.gson.JsonNull.INSTANCE : GSON.toJsonTree(heights.getMin()));
         m.add("maxGroundY", heights.getCount() == 0 ? com.google.gson.JsonNull.INSTANCE : GSON.toJsonTree(heights.getMax()));
         int width = s.bounds.maxXExclusive() - s.bounds.minX(), depth = s.bounds.maxZExclusive() - s.bounds.minZ();
-        int maxStep = 0, maxBoundaryStep = 0; JsonObject location = new JsonObject();
+        int maxStep = 0, maxBoundaryStep = 0, groundPairs = 0, boundaryPairs = 0;
+        JsonObject location = new JsonObject();
         for (int v = 0; v < depth; v++) for (int u = 0; u < width; u++) {
             Column a = s.columns.get(v * width + u);
             for (int next : new int[] {u + 1 < width ? v * width + u + 1 : -1, v + 1 < depth ? (v + 1) * width + u : -1}) {
                 if (next < 0) continue;
                 Column b = s.columns.get(next); if (a.groundY == null || b.groundY == null) continue;
+                groundPairs++;
                 int step = Math.abs(a.groundY - b.groundY);
                 if (step > maxStep) { maxStep = step; location.addProperty("x", a.x); location.addProperty("z", a.z); location.addProperty("neighborX", b.x); location.addProperty("neighborZ", b.z); }
-                if (Math.floorDiv(a.x, 16) != Math.floorDiv(b.x, 16) || Math.floorDiv(a.z, 16) != Math.floorDiv(b.z, 16)) maxBoundaryStep = Math.max(maxBoundaryStep, step);
+                if (Math.floorDiv(a.x, 16) != Math.floorDiv(b.x, 16) || Math.floorDiv(a.z, 16) != Math.floorDiv(b.z, 16)) {
+                    boundaryPairs++;
+                    maxBoundaryStep = Math.max(maxBoundaryStep, step);
+                }
             }
         }
-        m.addProperty("maxNeighborGroundStep", maxStep); m.add("maxStepLocation", location);
-        m.addProperty("maxChunkBoundaryGroundStep", maxBoundaryStep);
+        m.addProperty("measuredNeighborGroundPairs", groundPairs);
+        m.addProperty("measuredChunkBoundaryGroundPairs", boundaryPairs);
+        m.add("maxNeighborGroundStep", groundPairs == 0 ? com.google.gson.JsonNull.INSTANCE : GSON.toJsonTree(maxStep));
+        m.add("maxStepLocation", location);
+        m.add("maxChunkBoundaryGroundStep", boundaryPairs == 0 ? com.google.gson.JsonNull.INSTANCE : GSON.toJsonTree(maxBoundaryStep));
         m.addProperty("continuityInterpretation", "measurements only; no universal cliff threshold asserted; scenario expectations may supply geographic tolerances");
         return m;
     }

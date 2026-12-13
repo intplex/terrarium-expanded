@@ -21,6 +21,7 @@ import sys
 import time
 
 from outcomes import explain_finding, metric_values
+from bundle_identity import player_pack_identity, runtime_identity
 
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,79}\Z")
 WATER = {"minecraft:water", "minecraft:flowing_water"}
@@ -865,11 +866,42 @@ def compare_bundles(a, b):
     for key in ("requestedSeed", "resolvedPresetSha256", "mappingRecoveryAssets"):
         if key not in ma or key not in mb or ma[key] != mb[key]:
             reasons.append(f"Different or missing {key}")
-    for key in ("contentFingerprints",):
-        if not ma["runtime"].get(key) or ma["runtime"].get(key) != mb["runtime"].get(
-            key
-        ):
+    runtimes = [manifest.get("runtime", {}) for manifest in (ma, mb)]
+    identities = [
+        runtime_identity(runtime.get("contentFingerprints")) for runtime in runtimes
+    ]
+    if identities[0] is None or identities[1] is None or identities[0] != identities[1]:
+        reasons.append("Different or unverified runtime content fingerprints")
+    for key in ("java_version", "java_vendor"):
+        if not runtimes[0].get(key) or runtimes[0].get(key) != runtimes[1].get(key):
             reasons.append(f"Different or missing runtime {key}")
+    properties = [manifest.get("serverProperties") for manifest in (ma, mb)]
+    if (
+        any(
+            not isinstance(value, dict)
+            or type(value.get("generate-structures")) is not bool
+            for value in properties
+        )
+        or properties[0] != properties[1]
+    ):
+        reasons.append("Different or missing server properties (including structures)")
+    packs = [
+        player_pack_identity(manifest.get("configurationSource"))
+        for manifest in (ma, mb)
+    ]
+    if packs[0] is None or packs[1] is None or packs[0] != packs[1]:
+        reasons.append("Different or missing enabled player-pack order/content hashes")
+    for key in ("dimension_min_y", "dimension_height"):
+        values = [manifest.get("world", {}).get(key) for manifest in (ma, mb)]
+        if any(type(value) is not int for value in values) or values[0] != values[1]:
+            reasons.append(f"Different or missing {key}")
+    halos = [manifest.get("region", {}).get("halo") for manifest in (ma, mb)]
+    if not halos[0] or not halos[1] or halos[0] != halos[1]:
+        reasons.append("Different or missing generated halo bounds")
+    for key in ("extractionPolicyVersion", "paletteVersion", "policies"):
+        values = [manifest.get("diagnostics", {}).get(key) for manifest in (ma, mb)]
+        if values[0] is None or values[1] is None or values[0] != values[1]:
+            reasons.append(f"Different or missing diagnostic {key}")
     if a["bounds"] != b["bounds"]:
         reasons.append("Different scored bounds")
     fa = {f["path"]: f["sha256"] for f in ma.get("data", {}).get("after", [])}
@@ -1439,10 +1471,47 @@ def _finding_html(finding):
         return html.escape(str(value), quote=True)
 
     stem = finding["findingId"]
-    rows = "".join(
-        f"<tr><th>{esc(row['label'])}</th><td>{esc(row['status'].replace('_', ' '))}</td>"
-        f"<td>{esc(row['explanation'])}</td></tr>"
-        for row in finding["components"]
+    overview_ids = {"results", "launch-status", "measurements", "expectations"}
+    detail_statuses = {
+        "passed",
+        "success",
+        "complete",
+        "measured",
+        "checked",
+        "linked",
+        "not_requested",
+        "not-requested",
+        "not_enabled",
+        "not-enabled",
+        "not_linked",
+        "not-linked",
+    }
+    overview, details = [], []
+    for row in finding["components"]:
+        target = (
+            details
+            if row["id"] not in overview_ids and row["status"] in detail_statuses
+            else overview
+        )
+        target.append(row)
+
+    def component_table(components):
+        rows = "".join(
+            f"<tr><th>{esc(row['label'])}</th><td>{esc(row['status'].replace('_', ' '))}</td>"
+            f"<td>{esc(row['explanation'])}</td></tr>"
+            for row in components
+        )
+        return (
+            "<table><thead><tr><th>Component</th><th>Outcome</th><th>Explanation</th></tr></thead>"
+            f"<tbody>{rows}</tbody></table>"
+        )
+
+    component_details = (
+        '<details id="component-details"><summary>Completed stages and optional diagnostics</summary>'
+        + component_table(details)
+        + "</details>"
+        if details
+        else ""
     )
     figure = (
         f'<figure><img src="{esc(stem)}.geography.svg" alt="Aligned terrain diagnostics and transect">'
@@ -1478,7 +1547,8 @@ def _finding_html(finding):
         f"<p><strong>Terrain checks: {esc(finding['status'])}</strong>. "
         "This outcome is separate from the world pipeline and historical reproduction.</p>"
         f"<p>{esc(finding['observedSymptom'])}</p>"
-        f"<table><thead><tr><th>Component</th><th>Outcome</th><th>Explanation</th></tr></thead><tbody>{rows}</tbody></table>"
+        + component_table(overview)
+        + component_details
         + figure
         + f'<p><a href="{esc(stem)}.json">Lossless finding and metrics</a> · '
         f'<a href="{esc(stem)}.svg">Measured target overlay</a> · <a href="../report.html">Parent run</a></p>'

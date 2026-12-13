@@ -5,7 +5,9 @@ param(
     [Parameter(Mandatory)]
     [string] $RunDirectory,
     [ValidateRange(1, 3600)]
-    [int] $WaitSeconds = 300
+    [int] $WaitSeconds = 300,
+    [ValidateSet('normal', 'debug')]
+    [string] $OutputLevel = $(if ($env:VISUALTEST_OUTPUT_LEVEL -eq 'debug') { 'debug' } else { 'normal' })
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,7 +39,7 @@ $deadline = [DateTimeOffset]::UtcNow.AddSeconds($WaitSeconds)
 while ([DateTimeOffset]::UtcNow -lt $deadline) {
     $current = Read-ReviewSession $reviewRun.path
     if ($current -and $current.activeTestId -eq $session.activeTestId -and $current.state -eq 'failed') {
-        $current | ConvertTo-Json -Depth 100
+        Write-ReviewCommandResult $current (Join-Path $reviewRun.path 'review-session.json') $OutputLevel
         exit 1
     }
     if ($current -and $current.activeTestId -eq $session.activeTestId -and $current.state -eq 'stopped') {
@@ -45,7 +47,7 @@ while ([DateTimeOffset]::UtcNow -lt $deadline) {
         if (Test-Path -LiteralPath $launchStatusPath) {
             $launchStatus = Read-ReviewJson $launchStatusPath
             if ($launchStatus.status -eq 'failed') {
-                $launchStatus | ConvertTo-Json -Depth 100
+                Write-ReviewCommandResult $launchStatus $launchStatusPath $OutputLevel
                 exit 1
             }
         }
@@ -53,7 +55,7 @@ while ([DateTimeOffset]::UtcNow -lt $deadline) {
         if ((Test-Path -LiteralPath $launchStatusPath) -and
             $finalManifest['artifactsFinalizedBy'] -eq 'gradle_finalizer_after_jvm_exit') {
             $launchStatus = Read-ReviewJson $launchStatusPath
-            $current | ConvertTo-Json -Depth 100
+            Write-ReviewCommandResult $current (Join-Path $reviewRun.path 'review-session.json') $OutputLevel
             if ($launchStatus.status -eq 'success') {
                 exit 0
             } else {

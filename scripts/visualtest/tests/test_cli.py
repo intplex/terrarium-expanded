@@ -18,6 +18,81 @@ spec.loader.exec_module(cli)
 
 
 class CliTests(unittest.TestCase):
+    def test_structure_switch_is_explicit_and_defaults_to_the_scenario(self):
+        for value, expected in (("scenario", None), ("on", "true"), ("off", "false")):
+            with (
+                self.subTest(value=value),
+                patch.object(cli, "gradle", return_value=0) as gradle,
+            ):
+                self.assertEqual(
+                    0, cli.main(["run", "bundled-defaults", "--structures", value])
+                )
+                self.assertEqual(
+                    expected, gradle.call_args.args[2].get("visualTestStructures")
+                )
+
+    def test_survey_structure_choice_is_recorded_during_planning(self):
+        for value, expected in (("scenario", None), ("on", True), ("off", False)):
+            planner = unittest.mock.Mock(
+                return_value={
+                    "surveyId": "s",
+                    "mode": "contiguous",
+                    "coverage": {},
+                    "cost": {},
+                }
+            )
+            with (
+                self.subTest(value=value),
+                patch.dict(
+                    "sys.modules", {"survey_plan": SimpleNamespace(plan_survey=planner)}
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(
+                    0,
+                    cli.main(
+                        [
+                            "survey",
+                            "plan",
+                            "--block-bounds",
+                            "0",
+                            "0",
+                            "16",
+                            "16",
+                            "--output",
+                            "unused",
+                            "--structures",
+                            value,
+                        ]
+                    ),
+                )
+            self.assertIs(expected, planner.call_args.kwargs["structures"])
+
+    def test_output_level_works_at_each_command_depth_and_is_inherited(self):
+        for arguments in (
+            ["--output-level", "debug", "status"],
+            ["status", "--output-level", "debug"],
+        ):
+            with (
+                self.subTest(arguments=arguments),
+                patch.dict(os.environ, {"VISUALTEST_OUTPUT_LEVEL": "normal"}),
+                patch.object(
+                    cli,
+                    "gradle",
+                    side_effect=lambda args, tasks: 0
+                    if os.environ["VISUALTEST_OUTPUT_LEVEL"]
+                    == args.output_level
+                    == "debug"
+                    else 1,
+                ),
+            ):
+                self.assertEqual(0, cli.main(arguments))
+                self.assertEqual("normal", os.environ["VISUALTEST_OUTPUT_LEVEL"])
+        args = cli.parser().parse_args(
+            ["survey", "report", "unused", "--output-level", "debug"]
+        )
+        self.assertEqual("debug", args.output_level)
+
     def test_help_names_the_workflow_without_starting_a_process(self):
         output = io.StringIO()
         with (

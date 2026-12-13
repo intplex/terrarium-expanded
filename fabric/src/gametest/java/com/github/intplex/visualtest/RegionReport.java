@@ -69,21 +69,26 @@ final class RegionReport {
             html.append("<p id=\"coordinate\" class=\"coordinate\" aria-live=\"polite\">Move over a regional map to inspect its absolute block coordinate.</p>");
         } else html.append("<p class=\"notice\">World bounds are unavailable; no coordinate coverage is claimed.</p>");
         html.append("<div class=\"maps\">");
-        for (var layer : LAYERS.entrySet()) if (!mapOnly || layer.getKey().equals("images/surface.png")) figure(html, run, layer.getKey(), layer.getValue(), bounds, true);
-        if (!mapOnly) figure(html, run, "data/vertical-section.png", "Selected vertical cave / fluid section (X versus Y at fixed Z; see policy)", null, false);
-        for (String directory : List.of("data/cave-slices", "images/cave-slices")) {
-            Path folder = run.resolve(directory);
-            if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
-                try (var paths = Files.list(folder)) {
-                    for (Path file : paths.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS) && p.getFileName().toString().endsWith(".png")).sorted().toList()) {
-                        figure(html, run, relative(run, file), "Cave slice: " + file.getFileName(), bounds, true);
+        figure(html, run, "images/surface.png", LAYERS.get("images/surface.png"), bounds, true);
+        html.append("</div>");
+        if (!mapOnly) {
+            html.append("<details id=\"diagnostic-layers\"><summary>Diagnostic layers</summary><div class=\"maps\">");
+            for (var layer : LAYERS.entrySet()) if (!layer.getKey().equals("images/surface.png")) figure(html, run, layer.getKey(), layer.getValue(), bounds, true);
+            figure(html, run, "data/vertical-section.png", "Selected vertical cave / fluid section (X versus Y at fixed Z; see policy)", null, false);
+            for (String directory : List.of("data/cave-slices", "images/cave-slices")) {
+                Path folder = run.resolve(directory);
+                if (Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)) {
+                    try (var paths = Files.list(folder)) {
+                        for (Path file : paths.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS) && p.getFileName().toString().endsWith(".png")).sorted().toList()) {
+                            figure(html, run, relative(run, file), "Cave slice: " + file.getFileName(), bounds, true);
+                        }
                     }
                 }
             }
+            html.append("</div>");
         }
-        html.append("</div>");
         JsonObject calibration = object(manifest, "rendererCalibration");
-        if (calibration != null) {
+        if (!mapOnly && calibration != null) {
             html.append("<h3>Renderer calibration outside the scored terrain</h3><p>Synthetic vanilla material swatches verify renderer appearance. These blocks are outside the scored interior and are not generated-terrain evidence.</p>");
             JsonObject fixtureBounds = object(calibration, "bounds");
             if (fixtureBounds == null) fixtureBounds = object(calibration, "fixtureBounds");
@@ -108,6 +113,7 @@ final class RegionReport {
             }
             html.append("<p>Heights use fixed extraction color limits; magenta or transparent unknown masks must be read with the numeric data. Surface colors can include canopy, snow, ice and structures. Biome identity comes from generated namespaced IDs, not surface color. Water under a solid roof is not exposed surface water.</p>");
             html.append("<p><a href=\"data/columns.json.gz\">Lossless column measurements</a> · <a href=\"data/structures.json\">Structure starts and bounds</a> · <a href=\"data/biome-palette.json\">Biome palette</a></p>");
+            html.append("</details>");
         } else html.append("<p>Map-only evidence contains the rendered Squaremap surface. Detailed block, water, biome, structure and cave extraction was not requested. Surface colors can include canopy, snow, ice and structures; they do not certify geographic correctness.</p>");
         html.append("<h2>Minecraft screenshots</h2><p>Perspective images are optional and have their own visible footprint.</p><div class=\"maps\">");
         JsonArray captures = array(manifest, "captures");

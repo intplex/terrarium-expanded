@@ -179,6 +179,52 @@ class SurveyPlanTests(unittest.TestCase):
         self.assertEqual((28, 20), (plan["image"]["width"], plan["image"]["height"]))
         self.assertEqual(4, plan["image"]["blocksPerPixel"])
 
+    def test_serial_request_orders_do_not_emit_parallel_concurrency(self):
+        for order in ("sequential", "reversed", "bounded-parallel"):
+            with self.subTest(order=order):
+                source = template()
+                source["region"]["requestOrder"] = order
+                source["region"].pop("concurrency", None)
+                self.scenario.write_text(json.dumps(source))
+                plan = self.plan(order, tile_blocks=32)
+                for tile in plan["tiles"]:
+                    scenario = json.loads(
+                        (self.root / order / tile["scenarioPath"]).read_text()
+                    )
+                    self.assertEqual(order, scenario["region"]["requestOrder"])
+                    self.assertEqual(
+                        order == "bounded-parallel",
+                        "concurrency" in scenario["region"],
+                    )
+
+    def test_structure_override_is_recorded_in_immutable_plan_and_tiles(self):
+        source = template()
+        source["serverProperties"]["generate-structures"] = False
+        self.scenario.write_text(json.dumps(source))
+        original = self.scenario.read_bytes()
+        plans = []
+        for name, override, expected in (
+            ("scenario", None, False),
+            ("on", True, True),
+            ("off", False, False),
+        ):
+            with self.subTest(override=override):
+                plan = self.plan(name, structures=override)
+                plans.append(plan)
+                self.assertIs(expected, plan["structures"])
+                for tile in plan["tiles"]:
+                    path = self.root / name / tile["scenarioPath"]
+                    scenario = json.loads(path.read_text())
+                    self.assertIs(
+                        expected, scenario["serverProperties"]["generate-structures"]
+                    )
+                    self.assertEqual(
+                        tile["scenarioSha256"],
+                        hashlib.sha256(path.read_bytes()).hexdigest(),
+                    )
+        self.assertEqual(original, self.scenario.read_bytes())
+        self.assertNotEqual(plans[0]["planDigest"], plans[1]["planDigest"])
+
     def test_diagnostic_screenshots_are_explicit_and_keep_their_view_in_range(self):
         plan = self.plan(evidence_mode="diagnostics", captures=True)
         scenario = json.loads(
@@ -243,6 +289,8 @@ class SurveyPlanTests(unittest.TestCase):
             {"tile_blocks": 0},
             {"evidence_mode": "unknown"},
             {"captures": True},
+            {"structures": "off"},
+            {"structures": 0},
             {"blocks_per_pixel": True},
             {"blocks_per_pixel": 3},
             {"sample_grid": [0, 2]},

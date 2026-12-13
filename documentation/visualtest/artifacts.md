@@ -59,7 +59,11 @@ Each finding has a readable HTML report, JSON measurements, Markdown interpretat
 
 Use `--compare-run` for a strict matched-input order comparison. Same seed alone is insufficient: settings, runtime/resource fingerprints, scored bounds and conservative source identity must match. A changed zoom or aquifer mode intentionally changes settings and needs a different comparison interpretation.
 
+Structure settings, enabled datapack bytes/order, dimension limits, halo, Java runtime and extraction policies must also match. Installation paths are ignored when verified runtime bytes match. Older bundles missing required identity metadata remain `not-comparable`.
+
 Use a new finding ID with `--receipt <run>/capture-sessions/<request-id>/receipt.json` to connect an actual matching screenshot. The analyzer validates the receipt, parent identity, pose, presentation and image hash; an unrelated same-world screenshot does not satisfy the requested view.
+
+Rejected screenshot retry frames remain optional evidence under `captures/attempts/`; a successful replacement satisfies the requested capture. Continuity records include measured pair counts and use null maxima when no neighboring ground pair was observed. An empty sample cannot pass a continuity assertion.
 
 Ordinary exit zero means analysis was retained. A finding with no declared checks is `observed`. Explicit `--expectations` evaluate named available metrics and produce `passed`, `failed` or `incomplete` checks; unavailable evidence cannot pass. With `--require-conclusion`, exit 0 means all declared checks passed, exit 2 means no checks or unavailable evidence, and exit 3 means a check failed. Invalid input or a duplicate finding returns exit 1. Component explanations keep producer outcomes, measurements, source/capture support, causal attribution and historical reproduction separate. A passing current-run check does not certify an old issue reproduction or approve an image baseline.
 

@@ -26,6 +26,10 @@ python scripts/visualtest/cli.py survey plan --help
 
 For a regional map, plan the geographic bounds and output resolution, execute a bounded batch, then open its report. See the [survey guide](surveys.md) for complete examples, resume behavior and storage policies. New surveys use map evidence; `--evidence diagnostics` opts into full block diagnostics. `run` and diagnostic surveys take no initial in-game screenshots unless `--screenshots` is supplied.
 
+Use `--structures on` or `--structures off` with `run` or `survey plan` to choose structure generation. The default, `--structures scenario`, keeps the scenario's setting. Survey plans record this choice for every tile.
+
+Console output defaults to `--output-level normal`: outcomes, evidence locations, warnings and crash details. Use `--output-level debug` on any command for full command diagnostics and capture receipts. Full launcher logs are retained under `build/visual-test-config/command-logs/` at either level; failures print their log path. Reports keep the surface map visible and place additional diagnostic layers in expandable sections.
+
 | Requirement | Commands that need it |
 | --- | --- |
 | Python 3.11+ and its standard library | Every CLI command |

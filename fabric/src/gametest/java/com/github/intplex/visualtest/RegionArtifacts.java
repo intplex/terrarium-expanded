@@ -131,6 +131,10 @@ final class RegionArtifacts {
                 }
             }
         }
+        if (name.startsWith("captures/attempts/") && png) {
+            decorateRejectedCapture(run, name, artifact);
+            return;
+        }
         if (name.startsWith("captures/")) {
             String jsonName = png ? name.substring(0, name.length() - 4) + ".json" : name;
             JsonObject capture = readObject(run.resolve(jsonName));
@@ -162,11 +166,41 @@ final class RegionArtifacts {
         }
     }
 
+    /** Rejected retry frames are retained context; only the selected capture is required. */
+    private static void decorateRejectedCapture(Path run, String name, JsonObject artifact) throws IOException {
+        artifact.addProperty("role", "rejected-minecraft-framebuffer");
+        artifact.addProperty("owningStage", "capture");
+        artifact.addProperty("samplePolicyVersion", "official-fabric-framebuffer-v1");
+        artifact.addProperty("selected", false);
+        String filename = name.substring("captures/attempts/".length());
+        int suffix = filename.lastIndexOf("-attempt-");
+        JsonObject capture = suffix > 0 ? readObject(run.resolve("captures/" + filename.substring(0, suffix) + ".json")) : null;
+        if (capture != null && capture.has("attempts") && capture.get("attempts").isJsonArray()) {
+            for (JsonElement element : capture.getAsJsonArray("attempts")) {
+                if (!element.isJsonObject()) continue;
+                JsonObject attempt = element.getAsJsonObject();
+                if (!name.substring("captures/".length()).equals(value(attempt, "path", ""))) continue;
+                artifact.add("attempt", attempt.deepCopy());
+                artifact.addProperty("captureMetadata", "captures/" + filename.substring(0, suffix) + ".json");
+                if (!attempt.has("sha256") || !attempt.get("sha256").equals(artifact.get("sha256"))) {
+                    artifact.addProperty("complete", false);
+                    artifact.addProperty("completeness", "Rejected capture bytes differ from their owning attempt record");
+                } else if (artifact.get("complete").getAsBoolean()) {
+                    artifact.addProperty("completeness", "Rejected retry frame retained and verified against its owning capture attempt");
+                }
+                return;
+            }
+        }
+        artifact.addProperty("complete", false);
+        artifact.addProperty("completeness", "Rejected retry frame retained without matching owning capture attempt metadata");
+    }
+
     private static boolean required(String name) {
         return List.of("scenario.json", "report.html", "configuration/resolved-earth-preset.json", "configuration/source-identity.json",
                 "configuration/squaremap/config.yml", "configuration/squaremap/render.json", "data/columns.json.gz",
                 "data/biome-palette.json", "data/structures.json", "data/diagnostics.json", "data/vertical-section.png", "data/vertical-section.bin").contains(name)
-            || name.startsWith("captures/") || name.startsWith("data/cave-slices/") || (name.startsWith("images/") && !name.contains("comparison") && !name.contains("baseline") && !name.contains("current"));
+            || (name.startsWith("captures/") && !name.startsWith("captures/attempts/"))
+            || name.startsWith("data/cave-slices/") || (name.startsWith("images/") && !name.contains("comparison") && !name.contains("baseline") && !name.contains("current"));
     }
     private static JsonObject object(JsonObject source, String key) { return source != null && source.has(key) && source.get(key).isJsonObject() ? source.getAsJsonObject(key) : null; }
     private static String value(JsonObject source, String key, String fallback) { return source != null && source.has(key) && source.get(key).isJsonPrimitive() ? source.get(key).getAsString() : fallback; }

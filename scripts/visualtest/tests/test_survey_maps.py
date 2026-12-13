@@ -199,13 +199,16 @@ class MapSurveyTests(unittest.TestCase):
     def test_recovered_success_can_export_but_never_claim_old_scratch_for_deletion(
         self,
     ):
-        survey_run.execute_survey(self.directory, export=False)
-        progress = self.progress()
-        progress["tiles"]["tile-0"]["state"] = "interrupted"
-        write(self.directory / "progress.json", progress)
-        self.assertEqual(0, survey_run.execute_survey(self.directory))
+        with patch.object(
+            map_retention, "export_map_run", side_effect=OSError("fixture copy failed")
+        ):
+            self.assertEqual(1, survey_run.execute_survey(self.directory))
+        self.assertEqual(
+            0, survey_run.execute_survey(self.directory, retry_failed=True)
+        )
         self.assertEqual(1, len(self.runs))
         self.assertTrue(self.runs[0].is_dir())
+        self.assertIn("exportDirectory", self.progress()["tiles"]["tile-0"])
         self.assertEqual(
             "not_requested",
             self.progress()["tiles"]["tile-0"]["components"]["scratch-cleanup"][

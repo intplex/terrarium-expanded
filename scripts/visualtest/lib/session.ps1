@@ -7,6 +7,36 @@ function Get-VisualTestProjectRoot {
     return $script:VisualTestProjectRoot
 }
 
+function Write-ReviewCommandResult($Record, [string] $EvidencePath, [string] $OutputLevel = 'normal') {
+    if ($OutputLevel -eq 'debug') {
+        $Record | ConvertTo-Json -Depth 100
+        return
+    }
+    $summary = [ordered]@{}
+    foreach ($key in @('status', 'state', 'parentRunId', 'requestId', 'captureId', 'reasonCode', 'reason', 'failureCategory', 'evidence_finalization_failure', 'imagePath', 'saveCompleted')) {
+        if ($null -ne $Record[$key]) {
+            $summary[$key] = $Record[$key]
+        }
+    }
+    if ($Record['actual']) {
+        $pose = [ordered]@{}
+        foreach ($key in @('dimension', 'position', 'yaw', 'pitch', 'width', 'height')) {
+            if ($null -ne $Record['actual'][$key]) {
+                $pose[$key] = $Record['actual'][$key]
+            }
+        }
+        $summary.actual = $pose
+    }
+    if ($Record['usefulness']) {
+        $summary.usefulness = [ordered]@{
+            status = $Record['usefulness']['status']
+            explanation = $Record['usefulness']['explanation']
+        }
+    }
+    $summary.record = $EvidencePath
+    $summary | ConvertTo-Json -Depth 8
+}
+
 function Read-ReviewJson([string] $Path) {
     # Readers must permit atomic replacement while an owning Windows JVM publishes.
     $share = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete

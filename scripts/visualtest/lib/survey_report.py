@@ -16,6 +16,8 @@ import struct
 from urllib.parse import quote
 import uuid
 
+from bundle_identity import player_pack_identity, runtime_identity as _runtime_identity
+
 LAYERS = {
     "surface": ("Squaremap surface", "images/surface.png"),
     "ground": ("Accepted ground height", "images/ground-height.png"),
@@ -267,80 +269,28 @@ def _cached_column_metrics(bundle, bounds, expected_hash, cache):
     return metrics, explanation
 
 
-def _runtime_identity(entries):
-    """Compare recorded bytes, excluding verified generated-container metadata."""
-    if not isinstance(entries, list) or not entries:
-        return None
-    normalized = []
-    for entry in entries:
-        if (
-            not isinstance(entry, dict)
-            or entry.get("runtime_bytes_available") is not True
-        ):
-            return None
-        identifier, version = entry.get("canonical_id"), entry.get("version")
-        if (
-            not isinstance(identifier, str)
-            or not identifier
-            or not isinstance(version, str)
-        ):
-            return None
-        result = {
-            "canonical_id": identifier,
-            "version": version,
-            "origin_kind": entry.get("origin_kind"),
-            "runtime_bytes_available": True,
-        }
-        if identifier == "terrarium-common-development":
-            digest, algorithm = (
-                entry.get("code_resources_sha256"),
-                entry.get("code_resources_hash_algorithm"),
-            )
-            if (
-                not isinstance(digest, str)
-                or not re.fullmatch(r"[0-9a-f]{64}", digest)
-                or not isinstance(algorithm, str)
-                or not algorithm.startswith("terrarium-code-resources-sha256-v1:")
-                or not entry.get("normalization_reason")
-            ):
-                return None
-            result.update(
-                code_resources_sha256=digest, code_resources_hash_algorithm=algorithm
-            )
-        else:
-            for key in ("original_artifacts", "runtime_roots"):
-                artifacts = entry.get(key)
-                if (
-                    not isinstance(artifacts, list)
-                    or key == "runtime_roots"
-                    and not artifacts
-                ):
-                    return None
-                result[key] = []
-                for artifact in artifacts:
-                    if (
-                        not isinstance(artifact, dict)
-                        or not isinstance(artifact.get("sha256"), str)
-                        or not re.fullmatch(r"[0-9a-f]{64}", artifact["sha256"])
-                    ):
-                        return None
-                    # Preserve source order, kinds, algorithms, byte/file counts;
-                    # installation/temp paths are provenance rather than content.
-                    result[key].append(
-                        {k: value for k, value in artifact.items() if k != "path"}
-                    )
-        normalized.append(result)
-    return normalized
-
-
 def _identity(manifest):
     runtime = manifest.get("runtime", {}).get("contentFingerprints")
-    profile = manifest.get("world", {}).get("earth_profile")
+    world = manifest.get("world", {})
+    profile = world.get("earth_profile")
     assets, seed = manifest.get("mappingRecoveryAssets"), manifest.get("requestedSeed")
     if not runtime or not isinstance(profile, dict) or not assets or seed is None:
         return None
     runtime = _runtime_identity(runtime)
-    if runtime is None:
+    properties = manifest.get("serverProperties")
+    # Staging changes each tile's spawn preset. Retain source pack bytes and
+    # priority here; the effective profile below excludes only that location.
+    packs = player_pack_identity(manifest.get("configurationSource"), source_bytes=True)
+    dimensions = {
+        key: world.get(key) for key in ("dimension_min_y", "dimension_height")
+    }
+    if (
+        runtime is None
+        or not isinstance(properties, dict)
+        or type(properties.get("generate-structures")) is not bool
+        or packs is None
+        or any(type(value) is not int for value in dimensions.values())
+    ):
         return None
     profile = {
         k: v
@@ -354,6 +304,9 @@ def _identity(manifest):
         "runtimeDigest": _canonical_hash(runtime),
         "profileDigest": _canonical_hash(profile),
         "mappingResourcesDigest": _canonical_hash(assets),
+        "serverPropertiesDigest": _canonical_hash(properties),
+        "enabledPlayerPacksDigest": _canonical_hash(packs),
+        "dimensionLimits": dimensions,
     }
 
 

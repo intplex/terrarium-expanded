@@ -12,6 +12,7 @@ import sys
 
 SCRIPT_ROOT = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_ROOT.parents[1]
+sys.path.insert(0, str(SCRIPT_ROOT / "lib"))
 
 
 class CommandError(Exception):
@@ -24,6 +25,10 @@ def input_path(value: str) -> Path:
 
 
 def execute(command: list[str], env: dict[str, str] | None = None) -> int:
+    if "org.gradle.wrapper.GradleWrapperMain" in command:
+        from console import run_gradle
+
+        return run_gradle(command, cwd=PROJECT_ROOT, env=env)
     return subprocess.run(command, cwd=PROJECT_ROOT, env=env, check=False).returncode
 
 
@@ -77,6 +82,7 @@ def gradle(
     args: argparse.Namespace, tasks: list[str], properties: dict[str, str] | None = None
 ) -> int:
     executable, env = java_launcher(args)
+    env["VISUALTEST_OUTPUT_LEVEL"] = args.output_level
     # Invoke the wrapper main so Windows shell metacharacters remain literal.
     command = [
         executable,
@@ -90,6 +96,8 @@ def gradle(
         command.extend(["-g", str(args.gradle_user_home)])
     if args.offline:
         command.append("--offline")
+    if args.output_level == "debug":
+        command.extend(["--info", "--stacktrace"])
     command.extend(tasks)
     settings = dict(properties or {})
     if getattr(args, "visual_tests", None) is not None:
@@ -133,6 +141,8 @@ def run_world(args: argparse.Namespace) -> int:
         settings["visualTestFailureProbes"] = "true"
     if args.source_provenance:
         settings["visualTestSourceProvenance"] = "true"
+    if args.structures != "scenario":
+        settings["visualTestStructures"] = str(args.structures == "on").lower()
     return gradle(args, [":fabric:regionReview"], settings)
 
 
@@ -260,7 +270,9 @@ def survey(args: argparse.Namespace) -> int:
             json.dumps(
                 {
                     "report": str(args.directory / "report.html"),
-                    "summary": {key: summary[key] for key in fields if key in summary},
+                    "summary": summary
+                    if args.output_level == "debug"
+                    else {key: summary[key] for key in fields if key in summary},
                 }
             )
         )
@@ -303,6 +315,9 @@ def survey(args: argparse.Namespace) -> int:
             evidence_mode=args.evidence,
             captures=args.screenshots,
             blocks_per_pixel=args.blocks_per_pixel,
+            structures=None
+            if args.structures == "scenario"
+            else args.structures == "on",
         )
         print(
             json.dumps(
@@ -382,6 +397,30 @@ def run_option(command: argparse.ArgumentParser) -> None:
     )
 
 
+def structure_option(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--structures",
+        choices=("on", "off", "scenario"),
+        default="scenario",
+        help="Enable/disable structure generation, or keep the scenario setting (default)",
+    )
+
+
+def output_options(command: argparse.ArgumentParser, *, root=False) -> None:
+    command.add_argument(
+        "--output-level",
+        choices=("normal", "debug"),
+        default=os.environ.get("VISUALTEST_OUTPUT_LEVEL", "normal")
+        if root
+        else argparse.SUPPRESS,
+        help="Normal: outcomes, warnings and crashes; debug: full diagnostics (default: normal)",
+    )
+    for action in command._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for child in action.choices.values():
+                output_options(child)
+
+
 def wait_seconds(value: str) -> int:
     number = int(value)
     if not 1 <= number <= 3600:
@@ -441,6 +480,7 @@ def parser() -> argparse.ArgumentParser:
         help="Record bounded production sampling replay details (extra source reads)",
     )
     build_options(command)
+    structure_option(command)
     command.set_defaults(handler=run_world)
 
     command = commands.add_parser(
@@ -533,6 +573,7 @@ def parser() -> argparse.ArgumentParser:
         default="gibraltar-z10-vanilla",
         help="Vanilla server-earth scenario template",
     )
+    structure_option(child)
     area = child.add_mutually_exclusive_group(required=True)
     area.add_argument(
         "--preset",
@@ -677,11 +718,14 @@ def parser() -> argparse.ArgumentParser:
                 help="Intentionally fail the disposable run",
             )
         child.set_defaults(handler=probe)
+    output_options(root, root=True)
     return root
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
+    previous_output = os.environ.get("VISUALTEST_OUTPUT_LEVEL")
+    os.environ["VISUALTEST_OUTPUT_LEVEL"] = args.output_level
     try:
         return args.handler(args)
     except (CommandError, OSError, ValueError) as error:
@@ -693,6 +737,11 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 130
+    finally:
+        if previous_output is None:
+            os.environ.pop("VISUALTEST_OUTPUT_LEVEL", None)
+        else:
+            os.environ["VISUALTEST_OUTPUT_LEVEL"] = previous_output
 
 
 if __name__ == "__main__":

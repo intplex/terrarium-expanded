@@ -15,6 +15,8 @@ import sys
 import time
 import uuid
 
+from console import ConsoleFilter, output_level
+
 SCRIPT_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = SCRIPT_ROOT.parents[1]
 CLI = SCRIPT_ROOT / "cli.py"
@@ -188,6 +190,9 @@ def _load_plan(directory):
 def _command(arguments, log, on_line=None, on_start=None):
     """Keep full logs on disk and only a bounded tail in controller memory."""
     tail = deque(maxlen=128)
+    visible_tail = deque(maxlen=128)
+    debug = output_level() == "debug"
+    selector = ConsoleFilter()
     with log.open("x", encoding="utf-8", newline="\n") as stream:
         process = subprocess.Popen(
             arguments,
@@ -207,9 +212,19 @@ def _command(arguments, log, on_line=None, on_start=None):
                 tail.append(line[-8192:])
                 if on_line:
                     on_line(line)
+                visible = debug or selector.visible(line)
+                visible_tail.append(visible)
+                if visible:
+                    print(line, end="", flush=True)
             code = process.wait()
         finally:
             process.stdout.close()
+    if code:
+        if not debug and not selector.failure:
+            for line, visible in list(zip(tail, visible_tail))[-12:]:
+                if not visible:
+                    print(line, end="", file=sys.stderr)
+        print(f"Survey command failed ({code}). Full log: {log}", file=sys.stderr)
     return {"exitCode": code, "tail": "".join(tail), "processId": process.pid}
 
 
@@ -669,6 +684,37 @@ def _export(directory, record, log):
     )
 
 
+def _attempt_options(previous, geography, source_provenance, export):
+    """A retry completes the original requested work, including postprocessing."""
+    options = {
+        "geography": bool(geography),
+        "sourceProvenance": bool(source_provenance),
+        "export": bool(export),
+    }
+    if previous is None:
+        return options
+    retained = previous.get("options", {})
+    if not isinstance(retained, dict):
+        raise ValueError("Recorded tile options must be an object")
+    for name in options:
+        if name in retained:
+            if type(retained[name]) is not bool:
+                raise ValueError(f"Recorded tile option {name} must be true or false")
+            options[name] = retained[name]
+    # Older progress records did not retain options. Preserve requests that can
+    # still be recovered from their component outcomes rather than clearing a
+    # failed analysis/export because the retry used the CLI's defaults.
+    if not retained:
+        components = previous.get("components", {})
+        for name, component in (("geography", "analysis"), ("export", "export")):
+            status = components.get(component, {}).get("status")
+            if status in ("passed", "failed", "unavailable"):
+                options[name] = True
+            elif status == "not_requested":
+                options[name] = False
+    return options
+
+
 def execute_survey(
     directory,
     *,
@@ -766,6 +812,13 @@ def execute_survey(
                 continue
             if completed >= max_tiles:
                 break
+            tile_options = _attempt_options(
+                previous, geography, source_provenance, export
+            )
+            if maps and (tile_options["geography"] or tile_options["sourceProvenance"]):
+                raise ValueError(
+                    "Recorded diagnostics/source replay require a diagnostic survey plan"
+                )
             record = previous
             recover = previous and (
                 previous.get("state") in ("in_progress", "interrupted")
@@ -801,6 +854,7 @@ def execute_survey(
                     continue
                 recover = passed
                 if recover:
+                    previous["options"] = tile_options
                     previous["state"] = "in_progress"
                     save()
             if not recover:
@@ -826,11 +880,7 @@ def execute_survey(
                     "components": {},
                     "attemptNumber": len(attempts) + 1,
                     "evidenceMode": "maps" if maps else "diagnostics",
-                    "options": {
-                        "geography": bool(geography),
-                        "sourceProvenance": bool(source_provenance),
-                        "export": bool(export),
-                    },
+                    "options": tile_options,
                 }
                 progress["tiles"][identifier] = record
                 log = (
@@ -875,7 +925,7 @@ def execute_survey(
                     *build_options,
                     *run_options,
                 ]
-                if source_provenance:
+                if tile_options["sourceProvenance"]:
                     command.append("--source-provenance")
                 if maps:
                     command.append("--map-only")
@@ -911,7 +961,7 @@ def execute_survey(
                 else "The producer failed; its exact outcome and available evidence are retained.",
             )
             failed = not passed
-            if geography and passed:
+            if tile_options["geography"] and passed:
                 finding_id = f"survey-{record['attemptNumber']}"
                 finding = run / "reviews" / f"{finding_id}.json"
                 if not finding.exists():
@@ -953,17 +1003,25 @@ def execute_survey(
                         "passed",
                         "Optional geography was measured; no terrain correctness expectation was implied.",
                     )
+                else:
+                    failed = True
+                    _component(
+                        record,
+                        "analysis",
+                        "failed",
+                        "Geographic analysis did not retain its required finding; inspect the analysis log.",
+                    )
             else:
                 _component(
                     record,
                     "analysis",
-                    "not_requested" if not geography else "unavailable",
+                    "not_requested" if not tile_options["geography"] else "unavailable",
                     "No geographic analysis requested."
-                    if not geography
+                    if not tile_options["geography"]
                     else "Producer failed before geographic analysis could be certified.",
                 )
             save()
-            if export:
+            if tile_options["export"]:
                 try:
                     if maps and passed:
                         from map_retention import export_map_run, verify_map_export

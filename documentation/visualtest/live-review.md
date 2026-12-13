@@ -55,6 +55,8 @@ Only the overworld is supported. Values must be finite; yaw is -360..360 and pit
 
 The owner uses spectator presentation, confirms the pose, waits through official chunk-download/render helpers, takes the real framebuffer screenshot and verifies its completed file. Rendered-camera, centre-ray and usefulness metadata help identify wrong-camera, sky-only, obstructed or low-information views. Read the [meaningful screenshot policy](diagnostics.md#keep-screenshots-meaningful): even a `usable` view needs inspection to confirm it explains the selected target. Captures do not edit blocks, fluids, the seed or generator settings. Night vision is a recorded presentation option, not proof that an underground view is unobstructed.
 
+The capture command normally prints the outcome, image/receipt location, actual pose and usefulness warning. Add `--output-level debug` for the complete receipt, including chunk and cache provenance. Both levels preserve the complete receipt on disk.
+
 ## Coverage and declared expansion
 
 Every camera needs its containing chunk plus four chunks in each horizontal direction: a **9×9 chunk footprint**. `footprintRadiusChunks`, if supplied, must equal 4. For negatives use `floor(x/16)` and `floor(z/16)`, not truncation toward zero.

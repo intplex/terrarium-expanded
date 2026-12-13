@@ -32,6 +32,7 @@ final class ScenarioDefinition {
     private final Path source;
     private final Path project;
     private final JsonObject request;
+    private final Boolean structuresOverride;
     private final JsonObject preset;
     private final JsonObject primaryPreset;
     private final byte[] resolvedBytes;
@@ -39,11 +40,12 @@ final class ScenarioDefinition {
     private final List<Pack> packs;
     private final List<String> order;
 
-    private ScenarioDefinition(Path source, Path project, JsonObject request, JsonObject preset,
+    private ScenarioDefinition(Path source, Path project, JsonObject request, Boolean structuresOverride, JsonObject preset,
                                JsonObject primaryPreset, byte[] resolvedBytes, String effectivePresetSource, List<Pack> packs, List<String> order) {
         this.source = source;
         this.project = project;
         this.request = request;
+        this.structuresOverride = structuresOverride;
         this.preset = preset;
         this.primaryPreset = primaryPreset;
         this.resolvedBytes = resolvedBytes;
@@ -53,11 +55,22 @@ final class ScenarioDefinition {
     }
 
     static ScenarioDefinition load(Path source, Path projectRoot) throws IOException {
+        return load(source, projectRoot, System.getProperty("terrarium.visualTest.structures"));
+    }
+
+    static ScenarioDefinition load(Path source, Path projectRoot, String structuresSetting) throws IOException {
         Path scenario = source.toAbsolutePath().normalize();
         Path project = projectRoot.toAbsolutePath().normalize();
         JsonObject request = readObject(scenario, "scenario-schema");
         JsonObject schema = readObject(project.resolve("fabric/src/gametest/resources/scenario.schema.json"), "infrastructure");
         validate(request, schema, "$", "scenario-schema");
+        Boolean structuresOverride = null;
+        if (structuresSetting != null) {
+            if (!Set.of("true", "false").contains(structuresSetting))
+                throw error("scenario-schema", "Structure override must be true or false");
+            structuresOverride = Boolean.valueOf(structuresSetting);
+            request.getAsJsonObject("serverProperties").addProperty("generate-structures", structuresOverride);
+        }
         validateEvidenceRequest(request, Boolean.getBoolean("terrarium.visualTest.mapOnly"),
             Boolean.getBoolean("terrarium.visualTest.liveReview"), Boolean.getBoolean("terrarium.visualTest.sourceProvenance"));
         String seed = request.get("seed").getAsString();
@@ -198,7 +211,7 @@ final class ScenarioDefinition {
                 effectivePresetSource = pack.source() + (pack.zip() ? "!/" : "/") + PRESET_PATH;
             }
         }
-        return new ScenarioDefinition(scenario, project, request, preset, primaryPreset, resolvedBytes, effectivePresetSource, packs, order);
+        return new ScenarioDefinition(scenario, project, request, structuresOverride, preset, primaryPreset, resolvedBytes, effectivePresetSource, packs, order);
     }
 
     /** Map-only runs omit diagnostics deliberately; incompatible requests must not disappear silently. */
@@ -258,6 +271,10 @@ final class ScenarioDefinition {
         if (Files.exists(archivedScenario)) {
             if (!FoundationFiles.sha256(source).equals(FoundationFiles.sha256(archivedScenario))) throw new IOException("Archived scenario does not match the validated request");
         } else Files.copy(source, archivedScenario);
+        if (structuresOverride != null) {
+            Files.copy(archivedScenario, runDirectory.resolve("scenario.requested.json"));
+            FoundationFiles.writeRecord(archivedScenario, request);
+        }
         if (resolvedBytes != null) Files.write(configuration.resolve("resolved-earth-preset.json"), resolvedBytes);
         else FoundationFiles.writeRecord(configuration.resolve("resolved-earth-preset.json"), preset);
         Path packRoot = Files.createDirectories(configuration.resolve("datapack"));
@@ -275,6 +292,9 @@ final class ScenarioDefinition {
         JsonObject identity = new JsonObject();
         identity.addProperty("kind", bundled() ? "bundled-resource" : request.getAsJsonObject("settings").has("presetFile") ? "player-preset" : "server-earth-overrides");
         identity.addProperty("scenario_source", source.toString());
+        identity.addProperty("requested_scenario_sha256", FoundationFiles.sha256(structuresOverride == null ? archivedScenario : runDirectory.resolve("scenario.requested.json")));
+        identity.addProperty("effective_scenario_sha256", FoundationFiles.sha256(archivedScenario));
+        if (structuresOverride != null) identity.addProperty("structures_override", structuresOverride);
         identity.addProperty("effective_preset_source", effectivePresetSource);
         identity.addProperty("resolved_preset_sha256", FoundationFiles.sha256(configuration.resolve("resolved-earth-preset.json")));
         JsonArray packRecords = new JsonArray();

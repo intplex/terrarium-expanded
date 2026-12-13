@@ -19,12 +19,16 @@ The positional argument accepts a catalogue ID, a catalogue filename, or an exis
 | `--java-home 'C:\path\jdk'` | Select a Java 21+ installation for this invocation. |
 | `--gradle-user-home 'C:\path\gradle-cache'` | Use an existing Gradle dependency cache. |
 | `--offline` | Gradle dependency resolution only; geographic tile requests remain online/cache. |
+| `--structures on` / `off` / `scenario` | Enable/disable structures, or keep `serverProperties.generate-structures` from the scenario (default). |
+| `--output-level normal` / `debug` | Concise outcomes, warnings and crashes (default), or full command output and Gradle diagnostics. |
 | `--screenshots` | Take the scenario's initial in-game screenshots; omitted by default. |
 | `--map-only` | Render a map scenario produced by `survey plan`, skipping detailed extraction and camera views. Cannot combine with live review, screenshots or source replay. |
 | `--source-provenance` | Add at most 4,096 post-generation production sampling replay records with source identities and recovery decisions; disabled by default, may read additional tiles. |
 | `--visual-tests auto` / `true` / `false` | Explicitly override backend enablement; omitting it respects Gradle configuration. Unsupported versions cannot be force-enabled. |
 
 The CLI selects the regional Gradle workflow and forwards paths as individual arguments. Build integration and the lower-level foundation task are described in the [script map](../../scripts/visualtest/README.md); they are not additional routine entry points. Region seeds come from the scenario JSON.
+
+A structure override applies only to the new world. It does not edit the input file: the run retains its original bytes in `scenario.requested.json` and its effective settings in `scenario.json`. Different structure settings are different comparison inputs. For example, `run gibraltar-z10-vanilla --structures off` creates a scene without generated structures.
 
 Source provenance is a bounded replay with a separate clock, not a trace of original generation-time consumption. See [optional diagnostics](diagnostics.md) before enabling it. Geographic analysis and explicit check flags belong to `analyze`, so they can be added later to an existing retained bundle; source replay must be selected when launching the new world.
 

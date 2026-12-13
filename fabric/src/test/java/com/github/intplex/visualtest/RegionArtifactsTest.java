@@ -110,4 +110,33 @@ class RegionArtifactsTest {
         assertFalse(raster.get("complete").getAsBoolean());
         assertEquals("test-v3", raster.get("samplePolicyVersion").getAsString());
     }
+
+    @Test void successfulRetryKeepsRejectedFramesWithoutFailingRequiredInventory() throws Exception {
+        Files.createDirectories(temporary.resolve("captures/attempts"));
+        Path rejected = temporary.resolve("captures/attempts/overhead-attempt-1.png");
+        Path selected = temporary.resolve("captures/overhead.png");
+        ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB), "png", rejected.toFile());
+        ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB), "png", selected.toFile());
+        JsonObject capture = JsonParser.parseString("{status:'complete',width:2,height:2,attempts:[{attempt:1,path:'attempts/overhead-attempt-1.png',selected:false,usefulness:{status:'unusable'}}]}").getAsJsonObject();
+        capture.addProperty("sha256", FoundationFiles.sha256(selected));
+        capture.getAsJsonArray("attempts").get(0).getAsJsonObject().addProperty("sha256", FoundationFiles.sha256(rejected));
+        Files.writeString(temporary.resolve("captures/overhead.json"), capture.toString());
+
+        var inventory = RegionArtifacts.inventory(temporary);
+        JsonObject attempt = inventory.get(0).getAsJsonObject();
+        assertEquals("captures/attempts/overhead-attempt-1.png", attempt.get("path").getAsString());
+        assertFalse(attempt.get("required").getAsBoolean());
+        assertTrue(attempt.get("complete").getAsBoolean());
+        assertFalse(attempt.getAsJsonObject("attempt").get("selected").getAsBoolean());
+        assertEquals("unusable", attempt.getAsJsonObject("attempt").getAsJsonObject("usefulness").get("status").getAsString());
+        for (var value : inventory) {
+            JsonObject artifact = value.getAsJsonObject();
+            assertFalse(artifact.get("required").getAsBoolean() && !artifact.get("complete").getAsBoolean());
+        }
+        Files.writeString(temporary.resolve("captures/overhead.json"), "{status:'incomplete'}");
+        JsonObject finalImage = RegionArtifacts.inventory(temporary).get(2).getAsJsonObject();
+        assertEquals("captures/overhead.png", finalImage.get("path").getAsString());
+        assertTrue(finalImage.get("required").getAsBoolean());
+        assertFalse(finalImage.get("complete").getAsBoolean());
+    }
 }

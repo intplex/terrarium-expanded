@@ -7,7 +7,9 @@ param(
     [Parameter(Mandatory)]
     [string] $Request,
     [ValidateRange(1, 3600)]
-    [int] $WaitSeconds = 300
+    [int] $WaitSeconds = 300,
+    [ValidateSet('normal', 'debug')]
+    [string] $OutputLevel = $(if ($env:VISUALTEST_OUTPUT_LEVEL -eq 'debug') { 'debug' } else { 'normal' })
 )
 
 $ErrorActionPreference = 'Stop'
@@ -39,8 +41,9 @@ try {
     $rejection = New-ReviewFailure $payload 'duplicate-request' 'The request ID already owns a capture session.' 'failed'
     $rejections = Join-Path $reviewRun.path 'capture-rejections'
     [IO.Directory]::CreateDirectory($rejections) | Out-Null
-    Write-ReviewJson (Join-Path $rejections "$($payload.requestId)-$([guid]::NewGuid().ToString('N')).json") $rejection
-    $rejection | ConvertTo-Json -Depth 100
+    $rejectionPath = Join-Path $rejections "$($payload.requestId)-$([guid]::NewGuid().ToString('N')).json"
+    Write-ReviewJson $rejectionPath $rejection
+    Write-ReviewCommandResult $rejection $rejectionPath $OutputLevel
     exit 1
 }
 $receiptPath = Join-Path $sessionPath 'receipt.json'
@@ -72,7 +75,7 @@ if ($failure) {
         finishedAt = $receipt.completedAt
     }
     Write-ReviewJson $receiptPath $receipt
-    $receipt | ConvertTo-Json -Depth 100
+    Write-ReviewCommandResult $receipt $receiptPath $OutputLevel
     exit 1
 }
 
@@ -103,11 +106,11 @@ while ([DateTimeOffset]::UtcNow -lt $deadline) {
                 if ($evidenceFailure) {
                     $result = New-ReviewFailure $payload 'completed-evidence-invalid' $evidenceFailure 'incomplete'
                     Write-ReviewJson (Join-Path $sessionPath 'command-result.json') $result
-                    $result | ConvertTo-Json -Depth 100
+                    Write-ReviewCommandResult $result (Join-Path $sessionPath 'command-result.json') $OutputLevel
                     exit 1
                 }
             }
-            $receipt | ConvertTo-Json -Depth 100
+            Write-ReviewCommandResult $receipt $receiptPath $OutputLevel
             if ($receipt.status -eq 'passed') {
                 exit 0
             } else {
@@ -134,12 +137,12 @@ while ([DateTimeOffset]::UtcNow -lt $deadline) {
         }
         # Never replace an accepted receipt that belongs to the GameTest.
         Write-ReviewJson (Join-Path $sessionPath 'command-result.json') $result
-        $result | ConvertTo-Json -Depth 100
+        Write-ReviewCommandResult $result (Join-Path $sessionPath 'command-result.json') $OutputLevel
         exit 1
     }
     Start-Sleep -Milliseconds 200
 }
 $result = New-ReviewFailure $payload 'request-timeout' 'The operation deadline expired; a pending request can still complete in the active test.' 'incomplete'
 Write-ReviewJson (Join-Path $sessionPath 'command-result.json') $result
-$result | ConvertTo-Json -Depth 100
+Write-ReviewCommandResult $result (Join-Path $sessionPath 'command-result.json') $OutputLevel
 exit 1

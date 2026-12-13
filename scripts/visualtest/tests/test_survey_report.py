@@ -128,13 +128,17 @@ class SurveyReportTests(unittest.TestCase):
             "scenarioSha256": tile["scenarioSha256"],
             "runtime": {"contentFingerprints": runtime_fingerprints()},
             "mappingRecoveryAssets": {"mapping": "same-assets"},
+            "serverProperties": {"generate-structures": True},
+            "configurationSource": {"packs": []},
             "world": {
+                "dimension_min_y": -64,
+                "dimension_height": 384,
                 "earth_profile": {
                     "zoom": 8,
                     "seaLevel": 63,
                     "spawnLatitude": 70 + index,
                     "spawnLongitude": -90 + index,
-                }
+                },
             },
             "region": {"interior": b, "zoom": 8, "completion": {"complete": True}},
             "liveSaveCompleted": True,
@@ -297,6 +301,47 @@ class SurveyReportTests(unittest.TestCase):
         self.assertEqual(
             "mixed", report.build_survey_report(self.root)["comparability"]["status"]
         )
+
+    def test_structure_pack_and_dimension_changes_are_not_matched(self):
+        _, first = self.bundle(0)
+        _, second = self.bundle(1)
+        expected = report._identity(first)
+        self.assertIsNotNone(expected)
+        self.assertEqual(expected, report._identity(second))
+        changes = (
+            ("serverProperties", {"generate-structures": False}),
+            (
+                "configurationSource",
+                {"packs": [{"enabled_id": "file/height", "source_sha256": "d" * 64}]},
+            ),
+            ("world", {**second["world"], "dimension_height": 512}),
+        )
+        for key, value in changes:
+            with self.subTest(key=key):
+                changed = copy.deepcopy(second)
+                changed[key] = value
+                self.assertIsNotNone(report._identity(changed))
+                self.assertNotEqual(expected, report._identity(changed))
+        for key in ("serverProperties", "configurationSource", "world"):
+            with self.subTest(missing=key):
+                changed = copy.deepcopy(second)
+                del changed[key]
+                self.assertIsNone(report._identity(changed))
+
+    def test_survey_pack_source_bytes_match_while_generated_spawn_bytes_differ(self):
+        _, first = self.bundle(0)
+        _, second = self.bundle(1)
+        for index, manifest in enumerate((first, second)):
+            manifest["configurationSource"]["packs"] = [
+                {
+                    "enabled_id": "file/server-earth",
+                    "source_sha256": "d" * 64,
+                    "sha256": str(index) * 64,
+                }
+            ]
+        self.assertEqual(report._identity(first), report._identity(second))
+        second["configurationSource"]["packs"][0]["source_sha256"] = "e" * 64
+        self.assertNotEqual(report._identity(first), report._identity(second))
 
     def test_malformed_gzip_does_not_discard_other_tiles(self):
         root, _ = self.bundle(0)

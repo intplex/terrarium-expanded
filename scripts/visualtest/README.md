@@ -43,6 +43,10 @@ The [optional diagnostics guide](../../documentation/visualtest/diagnostics.md) 
 
 Python 3.11+ and its standard library run the CLI and analyzer. Java 21+ is needed for Gradle commands. PowerShell 7 is needed for protocol commands, probes and PowerShell checks. The version flag remains `visualTests=auto|true|false`; run `status` before generating a world on another branch.
 
+`--structures on|off|scenario` selects structure generation for `run` and `survey plan`; the default preserves the scenario setting. Backend callers may supply strict `-PvisualTestStructures=true|false` with `regionScenario`. Effective settings and original request bytes remain archived separately when overridden.
+
+All public commands accept `--output-level normal|debug` before or after their subcommand. Normal keeps outcomes, warnings and crashes; debug streams full diagnostics. Child commands inherit the selected level. `lib/console.py` retains full Gradle output in unique `build/visual-test-config/command-logs/` files while filtering the console; capture receipts remain lossless at both levels.
+
 Keep Python PEP 8 formatted, PowerShell/Groovy blocks indented consistently, and independent operations on separate lines. Ruff can format/check the Python files when installed; it is a development tool, not a runtime dependency. `check` runs the maintained behavioral checks. A failing or unresolved backend exit code must reach the caller unchanged.
 
 The unrelated outage harness remains at [test_world_outage.py](../test_world_outage.py).

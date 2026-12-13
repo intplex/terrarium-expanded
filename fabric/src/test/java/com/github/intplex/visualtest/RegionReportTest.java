@@ -26,7 +26,29 @@ class RegionReportTest {
         assertTrue(html.contains("Detailed block, water, biome, structure and cave extraction was not requested"));
         assertFalse(html.contains("Missing output: images/ground-height.png"));
         assertFalse(html.contains("href=\"data/columns.json.gz\""));
+        assertFalse(html.contains("id=\"diagnostic-layers\""));
         assertEquals("not-requested", component(RegionReport.componentOutcomes(run, manifest, result), "capture-usefulness").get("status").getAsString());
+    }
+
+    @Test void surfaceMapStaysVisibleWhileDiagnosticLayersAreCollapsed() throws Exception {
+        for (String path : java.util.List.of("images/surface.png", "images/ground-height.png", "data/vertical-section.png", "data/cave-slices/y-0.png")) {
+            Path image = run.resolve(path);
+            Files.createDirectories(image.getParent());
+            ImageIO.write(new BufferedImage(16, 16, BufferedImage.TYPE_INT_RGB), "png", image.toFile());
+        }
+        JsonObject manifest = json("{runId:'diagnostic',initialCapturesRequested:false,region:{interior:{minX:0,minZ:0,maxXExclusive:16,maxZExclusive:16}}}");
+        RegionReport.write(run, manifest, json("{status:'passed',assertions:[]}"));
+        String html = Files.readString(run.resolve("report.html"));
+        String disclosure = "<details id=\"diagnostic-layers\"><summary>Diagnostic layers</summary>";
+        int start = html.indexOf(disclosure), end = html.indexOf("</details>", start);
+        assertTrue(start > html.indexOf("src=\"images/surface.png\""));
+        assertTrue(end > start);
+        String diagnostics = html.substring(start, end);
+        for (String path : java.util.List.of("images/ground-height.png", "data/vertical-section.png", "data/cave-slices/y-0.png")) {
+            assertTrue(diagnostics.contains("src=\"" + path + "\""), "Diagnostic image remains accessible: " + path);
+        }
+        assertFalse(diagnostics.contains("src=\"images/surface.png\""));
+        assertTrue(html.indexOf("Status: passed") < start);
     }
 
     @Test void offlineSuccessHasRelativeMapsEmbeddedMetadataAndNegativeCoordinateMapping() throws Exception {

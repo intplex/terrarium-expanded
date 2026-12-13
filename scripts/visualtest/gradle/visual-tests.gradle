@@ -143,6 +143,10 @@ def eulaSource = rootProject.file(providers.gradleProperty('visualTestEulaFile')
 def requestedSeed = providers.gradleProperty('visualTestSeed').getOrElse('7123456')
 def scenarioProperty = providers.gradleProperty('regionScenario')
 def regionMode = scenarioProperty.isPresent()
+def structuresProperty = providers.gradleProperty('visualTestStructures')
+if (structuresProperty.isPresent() && (!(structuresProperty.get() in ['true', 'false']) || !regionMode)) {
+    throw new GradleException('visualTestStructures requires a regionScenario and must be true or false')
+}
 def liveReview = providers.gradleProperty('visualTestLiveReview').getOrElse('false').toBoolean()
 if (liveReview && !regionMode) {
     throw new GradleException('Live review requires a regionScenario')
@@ -228,6 +232,9 @@ loom.runs.named('clientGameTest') {
     vmArg "-Dterrarium.visualTest.seed=${requestedSeed}"
     if (regionMode) {
         vmArg "-Dterrarium.visualTest.scenario=${scenarioFile.absolutePath}"
+    }
+    if (structuresProperty.isPresent()) {
+        vmArg "-Dterrarium.visualTest.structures=${structuresProperty.get()}"
     }
     vmArg "-Dterrarium.visualTest.liveReview=${liveReview}"
     vmArg "-Dterrarium.visualTest.mapOnly=${providers.gradleProperty('visualTestMapOnly').getOrElse('false').toBoolean()}"
@@ -484,6 +491,7 @@ tasks.named('runClientGameTest') {
             live_review: liveReview,
             evidence_mode: providers.gradleProperty('visualTestMapOnly').getOrElse('false').toBoolean() ? 'maps' : 'diagnostics',
             screenshots_requested: providers.gradleProperty('visualTestScreenshots').getOrElse('true').toBoolean(),
+            structures_override: structuresProperty.isPresent() ? structuresProperty.get().toBoolean() : null,
             code: [commit: gitRead(['rev-parse', 'HEAD']), dirty: gitStatus == null ? null : !gitStatus.isEmpty()],
             eula_source: eulaSource.absolutePath,
             dependencies: [minecraft: rootProject.minecraft_version, fabric_loader: rootProject.fabric_loader_version,

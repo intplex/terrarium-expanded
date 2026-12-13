@@ -81,6 +81,174 @@ def water(low, high, source=True, waterlogged=False):
     }
 
 
+def comparison_bundle():
+    """A complete recorded input identity, independent of absolute locations."""
+    result = bundle()
+    result["sources"] = [{"effectiveSolidTopY": 10} for _ in result["columns"]]
+    result["manifest"].update(
+        requestedSeed="7123456",
+        resolvedPresetSha256="a" * 64,
+        mappingRecoveryAssets=[{"path": "recovery.geojson", "sha256": "b" * 64}],
+        data={"after": [{"path": "source.png", "sha256": "c" * 64}]},
+        serverProperties={"generate-structures": True},
+        configurationSource={
+            "packs": [
+                {"enabled_id": "file/server-earth", "sha256": "d" * 64},
+                {"enabled_id": "file/height", "sha256": "e" * 64},
+            ]
+        },
+        world={"dimension_min_y": -64, "dimension_height": 384},
+        diagnostics={
+            "extractionPolicyVersion": "generated-columns-v1",
+            "paletteVersion": "biome-v1",
+            "policies": {"ground": "accepted solid"},
+        },
+    )
+    result["manifest"]["region"]["halo"] = {
+        "minX": -64,
+        "minZ": -64,
+        "maxXExclusive": 80,
+        "maxZExclusive": 80,
+    }
+    result["manifest"]["runtime"].update(
+        java_version="21.0.8",
+        java_vendor="Example JDK",
+        contentFingerprints=[
+            {
+                "id": "mod",
+                "canonical_id": "mod",
+                "version": "1.0",
+                "origin_kind": "PATH",
+                "runtime_bytes_available": True,
+                "original_artifacts": [
+                    {"path": "file:///installation/mod.jar", "sha256": "f" * 64}
+                ],
+                "runtime_roots": [
+                    {"path": "jar:file:///installation/mod.jar!/", "sha256": "1" * 64}
+                ],
+            }
+        ],
+    )
+    return result
+
+
+class ComparisonTests(unittest.TestCase):
+    def pair(self):
+        primary = comparison_bundle()
+        control = copy.deepcopy(primary)
+        control["manifest"]["runId"] = "control"
+        return primary, control
+
+    def test_matching_inputs_expose_actual_column_differences(self):
+        primary, control = self.pair()
+        control["columns"][0]["groundY"] += 1
+        result = analysis.compare_bundles(primary, control)
+        self.assertEqual("passed", result["status"])
+        self.assertEqual([], result["reasons"])
+        self.assertEqual(1, result["differentColumns"]["groundY"])
+
+    def test_structure_setting_mismatch_cannot_pass_a_comparison_check(self):
+        primary, control = self.pair()
+        control["manifest"]["serverProperties"]["generate-structures"] = False
+        result = analysis.compare_bundles(primary, control)
+        self.assertEqual("not-comparable", result["status"])
+        self.assertTrue(any("structures" in reason for reason in result["reasons"]))
+        metrics = analysis.metric_values(
+            {"case": "cave", "numericEvidence": {}, "comparison": result}
+        )
+        self.assertIsNone(metrics["comparison.changedColumns.groundY"])
+
+    def test_player_pack_bytes_and_priority_must_match(self):
+        for change in ("bytes", "order"):
+            with self.subTest(change=change):
+                primary, control = self.pair()
+                packs = control["manifest"]["configurationSource"]["packs"]
+                if change == "bytes":
+                    packs[1]["sha256"] = "2" * 64
+                else:
+                    packs.reverse()
+                result = analysis.compare_bundles(primary, control)
+                self.assertEqual("not-comparable", result["status"])
+                self.assertTrue(
+                    any("player-pack" in reason for reason in result["reasons"])
+                )
+
+    def test_explicitly_empty_player_packs_are_known_but_missing_metadata_is_not(self):
+        primary, control = self.pair()
+        for item in (primary, control):
+            item["manifest"]["configurationSource"]["packs"] = []
+        self.assertEqual("passed", analysis.compare_bundles(primary, control)["status"])
+        del control["manifest"]["configurationSource"]
+        self.assertEqual(
+            "not-comparable", analysis.compare_bundles(primary, control)["status"]
+        )
+
+    def test_dimension_halo_java_and_extraction_policy_must_match(self):
+        changes = (
+            ("world", "dimension_height", 512),
+            ("region", "halo", {"minX": -80}),
+            ("runtime", "java_version", "25.0.1"),
+            ("runtime", "java_vendor", "Different JDK"),
+            ("diagnostics", "extractionPolicyVersion", "generated-columns-v2"),
+        )
+        for section, field, value in changes:
+            with self.subTest(section=section, field=field):
+                primary, control = self.pair()
+                control["manifest"][section][field] = value
+                self.assertEqual(
+                    "not-comparable",
+                    analysis.compare_bundles(primary, control)["status"],
+                )
+
+    def test_relocated_runtime_and_pack_paths_preserve_byte_identity(self):
+        primary, control = self.pair()
+        entry = control["manifest"]["runtime"]["contentFingerprints"][0]
+        entry["original_artifacts"][0]["path"] = "file:///other-machine/mod.jar"
+        entry["runtime_roots"][0]["path"] = "jar:file:///other-cache/mod.jar!/"
+        for pack in control["manifest"]["configurationSource"]["packs"]:
+            pack.update(source="C:/other-checkout/pack", path="runtime/datapacks/pack")
+        self.assertEqual("passed", analysis.compare_bundles(primary, control)["status"])
+
+    def test_generated_common_normalization_requires_verified_matching_code(self):
+        primary, control = self.pair()
+        for index, item in enumerate((primary, control)):
+            generated = {
+                "id": f"generated_{index}",
+                "canonical_id": "terrarium-common-development",
+                "version": "1.0",
+                "origin_kind": "PATH",
+                "runtime_bytes_available": True,
+                "normalization_reason": "Verified generated marker and loaded common-code origin",
+                "code_resources_sha256": "3" * 64,
+                "code_resources_hash_algorithm": "terrarium-code-resources-sha256-v1: verified code/resources",
+                "original_artifacts": [{"sha256": str(index) * 64}],
+                "runtime_roots": [{"sha256": str(index + 1) * 64}],
+            }
+            item["manifest"]["runtime"]["contentFingerprints"].append(generated)
+        control["manifest"]["runtime"]["contentFingerprints"].reverse()
+        self.assertEqual("passed", analysis.compare_bundles(primary, control)["status"])
+        generated = control["manifest"]["runtime"]["contentFingerprints"][0]
+        generated["code_resources_sha256"] = "4" * 64
+        self.assertEqual(
+            "not-comparable", analysis.compare_bundles(primary, control)["status"]
+        )
+        generated["code_resources_sha256"] = "3" * 64
+        del generated["normalization_reason"]
+        self.assertEqual(
+            "not-comparable", analysis.compare_bundles(primary, control)["status"]
+        )
+
+    def test_missing_retained_input_metadata_remains_unavailable(self):
+        for field in ("serverProperties", "world", "diagnostics"):
+            with self.subTest(field=field):
+                primary, control = self.pair()
+                del primary["manifest"][field]
+                del control["manifest"][field]
+                result = analysis.compare_bundles(primary, control)
+                self.assertEqual("not-comparable", result["status"])
+                self.assertTrue(result["reasons"])
+
+
 class InvestigationTests(unittest.TestCase):
     def test_live_findings_reference_immutable_metadata_after_shutdown(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -466,6 +634,52 @@ class InvestigationTests(unittest.TestCase):
             self.assertEqual(
                 original, (b["root"] / "reviews/review-1.json").read_bytes()
             )
+
+    def test_report_keeps_attention_visible_and_collapses_completed_optional_details(
+        self,
+    ):
+        statuses = (
+            ("results", "World pipeline", "passed"),
+            ("expectations", "Declared checks", "not_requested"),
+            ("successful-stage", "Completed stage", "passed"),
+            ("optional", "Optional diagnostic", "not_requested"),
+            ("failure", "Failed stage", "failed"),
+            ("missing", "Missing diagnostic", "unavailable"),
+            ("warning", "Visibility warning", "needs-review"),
+            ("comparison", "Unmatched control", "not-comparable"),
+        )
+        finding = {
+            "findingId": "readable-report",
+            "runId": "synthetic",
+            "case": "terrain",
+            "status": "observed",
+            "observedSymptom": "Measured terrain remains separate from acceptance.",
+            "components": [
+                {
+                    "id": identifier,
+                    "label": label,
+                    "status": status,
+                    "explanation": label,
+                }
+                for identifier, label, status in statuses
+            ],
+        }
+        report = analysis._finding_html(finding)
+        overview, details = report.split('<details id="component-details">', 1)
+        details = details.split("</details>", 1)[0]
+        for label in (
+            "World pipeline",
+            "Declared checks",
+            "Failed stage",
+            "Missing diagnostic",
+            "Visibility warning",
+            "Unmatched control",
+        ):
+            self.assertIn(f"<th>{label}</th>", overview)
+        for label in ("Completed stage", "Optional diagnostic"):
+            self.assertNotIn(f"<th>{label}</th>", overview)
+            self.assertIn(f"<th>{label}</th>", details)
+        self.assertIn("Detailed measurements, inputs and limitations", report)
 
     def test_public_backend_explains_current_checks_without_claiming_history(self):
         with tempfile.TemporaryDirectory() as directory:

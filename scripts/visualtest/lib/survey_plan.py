@@ -240,6 +240,7 @@ def plan_survey(
     evidence_mode="maps",
     captures=False,
     blocks_per_pixel=8,
+    structures=None,
 ):
     """Write a new immutable plan and tiled scenarios, refusing existing output."""
     zoom = _integer(zoom, "zoom", MIN_ZOOM, MAX_ZOOM)
@@ -247,6 +248,8 @@ def plan_survey(
         raise ValueError("evidence_mode must be maps or diagnostics")
     if type(captures) is not bool or captures and evidence_mode == "maps":
         raise ValueError("Screenshots require diagnostic evidence mode")
+    if structures is not None and type(structures) is not bool:
+        raise ValueError("structures must be true, false or None to keep the template")
     if type(blocks_per_pixel) is not int or blocks_per_pixel not in (
         1,
         2,
@@ -265,6 +268,11 @@ def plan_survey(
             "survey_id must contain 1..48 lowercase letters, digits or hyphens"
         )
     template, identity, halo, order, concurrency = _template(scenario)
+    if structures is not None:
+        template["serverProperties"]["generate-structures"] = structures
+    structure_setting = template["serverProperties"].get("generate-structures")
+    if type(structure_setting) is not bool:
+        raise ValueError("Template generate-structures must be true or false")
     requested, aligned = _aligned_bounds(bounds, block_bounds, zoom)
     width, depth = (
         aligned["maxXExclusive"] - aligned["minX"],
@@ -321,8 +329,9 @@ def plan_survey(
                 "blockBounds": tile_bounds,
                 "haloChunks": halo,
                 "requestOrder": order,
-                "concurrency": concurrency,
             }
+            if order == "bounded-parallel":
+                tile_scenario["region"]["concurrency"] = concurrency
             tile_scenario["captures"] = (
                 [
                     {
@@ -367,6 +376,7 @@ def plan_survey(
         "surveyId": survey_id,
         "evidenceMode": evidence_mode,
         "screenshots": captures,
+        "structures": structure_setting,
         "image": {
             "blocksPerPixel": blocks_per_pixel,
             "width": math.ceil(width / blocks_per_pixel),

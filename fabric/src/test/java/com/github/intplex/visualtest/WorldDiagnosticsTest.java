@@ -1,5 +1,9 @@
 package com.github.intplex.visualtest;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -79,6 +83,42 @@ class WorldDiagnosticsTest {
             assertTrue(WorldDiagnostics.vanillaCover(id), id);
         for (String id : new String[] {"grass_block", "stone", "gravel", "sand", "packed_mud", "terracotta"})
             assertFalse(WorldDiagnostics.vanillaCover(id), id);
+    }
+
+    @Test void absentNeighborPairsRemainUnavailableAndCannotPassContinuityAssertions() {
+        var bounds = new RegionBounds(0, 0, 1, 1, 0, 8, .5, .5, "test");
+        var snapshot = new WorldDiagnostics.Snapshot(bounds, 0, 10, 1, 1, 0,
+            List.of(column(0, 0, true)), Map.of(), new byte[0], List.of());
+        JsonObject measurements = WorldDiagnostics.measurements(snapshot);
+        assertEquals(0, measurements.get("measuredNeighborGroundPairs").getAsInt());
+        assertEquals(0, measurements.get("measuredChunkBoundaryGroundPairs").getAsInt());
+        assertTrue(measurements.get("maxNeighborGroundStep").isJsonNull());
+        assertTrue(measurements.get("maxChunkBoundaryGroundStep").isJsonNull());
+        JsonObject diagnostics = new JsonObject(); diagnostics.add("measurements", measurements);
+        JsonArray assertions = new JsonArray();
+        RegionMeasurements.evaluate(JsonParser.parseString("[{kind:'neighbor-ground-step',maxStep:0}]").getAsJsonArray(), diagnostics, assertions);
+        assertEquals("failed", assertions.get(0).getAsJsonObject().get("status").getAsString());
+        assertTrue(assertions.get(0).getAsJsonObject().get("observed").isJsonNull());
+    }
+
+    @Test void measuredFlatGroundIsZeroButUnknownGroundAndMissingChunkBoundariesAreUnavailable() {
+        var bounds = new RegionBounds(14, 0, 17, 1, 0, 8, 15.5, .5, "test");
+        var snapshot = new WorldDiagnostics.Snapshot(bounds, 0, 10, 1, 1, 0,
+            List.of(column(14, 0, true), column(15, 0, true), column(16, 0, false)), Map.of(), new byte[0], List.of());
+        JsonObject measurements = WorldDiagnostics.measurements(snapshot);
+        assertEquals(1, measurements.get("measuredNeighborGroundPairs").getAsInt());
+        assertEquals(0, measurements.get("maxNeighborGroundStep").getAsInt());
+        assertEquals(0, measurements.get("measuredChunkBoundaryGroundPairs").getAsInt());
+        assertTrue(measurements.get("maxChunkBoundaryGroundStep").isJsonNull());
+        snapshot = new WorldDiagnostics.Snapshot(bounds, 0, 10, 1, 1, 0,
+            List.of(column(14, 0, false), column(15, 0, false), column(16, 0, false)), Map.of(), new byte[0], List.of());
+        assertTrue(WorldDiagnostics.measurements(snapshot).get("maxNeighborGroundStep").isJsonNull());
+    }
+
+    private static WorldDiagnostics.Column column(int x, int z, boolean knownGround) {
+        var scan = new WorldDiagnostics.ColumnScan(0, 10);
+        for (int y = 9; y >= 0; y--) scan.accept(y, knownGround && y == 2 ? STONE : AIR);
+        return scan.finish(x, z, "minecraft:forest", scan.sampleY(), false, false);
     }
 
     private static WorldDiagnostics.Column scan(Map<Integer, WorldDiagnostics.Traits> voxels) {

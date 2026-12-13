@@ -9,9 +9,12 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 SPEC = importlib.util.spec_from_file_location(
     "visualtest_survey_run", Path(__file__).resolve().parents[1] / "lib/survey_run.py"
@@ -219,6 +222,88 @@ class SurveyRunTests(unittest.TestCase):
         tile = self.progress()["tiles"]["tile-0"]
         self.assertEqual("reviews/survey-1.json", tile["findingPath"])
         self.assertEqual("not_requested", tile["components"]["export"]["status"])
+
+    def test_failed_analysis_retry_preserves_original_work_without_repeated_flags(self):
+        def fail_analysis(arguments, log, on_line=None, on_start=None):
+            if arguments[2] == "analyze":
+                self.calls.append(arguments)
+                log.write_text("Analysis failed\n")
+                return {"exitCode": 1, "tail": "Analysis failed", "processId": 123}
+            return self.command(arguments, log, on_line, on_start)
+
+        with patch.object(runner, "_command", side_effect=fail_analysis):
+            self.assertEqual(
+                1,
+                runner.execute_survey(
+                    self.directory, geography=True, source_provenance=True, export=False
+                ),
+            )
+            self.calls.clear()
+            self.assertEqual(
+                1,
+                runner.execute_survey(
+                    self.directory, tile_ids=["tile-0"], retry_failed=True
+                ),
+            )
+            self.assertEqual(["analyze"], self.operations())
+            self.assertEqual("failed", self.progress()["tiles"]["tile-0"]["state"])
+        self.calls.clear()
+        self.assertEqual(
+            0,
+            runner.execute_survey(
+                self.directory, tile_ids=["tile-0"], retry_failed=True
+            ),
+        )
+        self.assertEqual(["analyze"], self.operations())
+        self.assertEqual(1, len(self.runs))
+        tile = self.progress()["tiles"]["tile-0"]
+        self.assertEqual("complete", tile["state"])
+        self.assertEqual("passed", tile["components"]["analysis"]["status"])
+        self.assertEqual("not_requested", tile["components"]["export"]["status"])
+        self.assertEqual(
+            {"geography": True, "sourceProvenance": True, "export": False},
+            tile["options"],
+        )
+
+    def test_successful_analysis_exit_without_finding_does_not_complete_tile(self):
+        def no_finding(arguments, log, on_line=None, on_start=None):
+            if arguments[2] == "analyze":
+                self.calls.append(arguments)
+                log.write_text("No finding retained\n")
+                return {"exitCode": 0, "tail": "", "processId": 123}
+            return self.command(arguments, log, on_line, on_start)
+
+        with patch.object(runner, "_command", side_effect=no_finding):
+            self.assertEqual(
+                1, runner.execute_survey(self.directory, geography=True, export=False)
+            )
+        tile = self.progress()["tiles"]["tile-0"]
+        self.assertEqual("failed", tile["state"])
+        self.assertEqual("failed", tile["components"]["analysis"]["status"])
+
+    def test_failed_generation_retry_retains_source_analysis_and_export_options(self):
+        self.producer_failed = True
+        self.assertEqual(
+            1,
+            runner.execute_survey(
+                self.directory, geography=True, source_provenance=True, export=False
+            ),
+        )
+        self.producer_failed = False
+        self.calls.clear()
+        self.assertEqual(
+            0,
+            runner.execute_survey(
+                self.directory, tile_ids=["tile-0"], retry_failed=True
+            ),
+        )
+        self.assertEqual(["status", "run", "analyze"], self.operations())
+        self.assertIn("--source-provenance", self.calls[1])
+        tile = self.progress()["tiles"]["tile-0"]
+        self.assertEqual("complete", tile["state"])
+        self.assertEqual("not_requested", tile["components"]["export"]["status"])
+        self.assertTrue(tile["options"]["geography"])
+        self.assertTrue(tile["options"]["sourceProvenance"])
 
     def test_failure_is_retained_and_retry_requires_an_explicit_new_attempt(self):
         self.producer_failed = True
@@ -455,7 +540,7 @@ class SurveyRunTests(unittest.TestCase):
         self.assertEqual(
             0,
             runner.execute_survey(
-                self.directory, tile_ids=["tile-0"], retry_failed=True
+                self.directory, tile_ids=["tile-0"], retry_failed=True, export=False
             ),
         )
         self.assertEqual(["export"], self.operations())
@@ -553,6 +638,83 @@ class SurveyRunTests(unittest.TestCase):
         tile = self.progress()["tiles"]["tile-0"]
         self.assertEqual("run-2", tile["runId"])
         self.assertFalse(tile["attempts"][0]["identityVerified"])
+
+
+class SurveyCommandOutputTests(unittest.TestCase):
+    def test_warning_does_not_hide_later_unclassified_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output, errors = io.StringIO(), io.StringIO()
+            with (
+                patch.object(runner, "PROJECT_ROOT", root),
+                patch.dict(os.environ, {"VISUALTEST_OUTPUT_LEVEL": "normal"}),
+                contextlib.redirect_stdout(output),
+                contextlib.redirect_stderr(errors),
+            ):
+                result = runner._command(
+                    [
+                        sys.executable,
+                        "-c",
+                        "print('WARNING: harmless earlier issue'); print('Malformed archive prevented analysis'); exit(7)",
+                    ],
+                    root / "command.log",
+                )
+            self.assertEqual(7, result["exitCode"])
+            self.assertIn("WARNING: harmless earlier issue", output.getvalue())
+            self.assertIn("Malformed archive prevented analysis", errors.getvalue())
+
+    def test_normal_output_keeps_warnings_crash_and_failure_log(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            log = root / "failure.log"
+            output, errors = io.StringIO(), io.StringIO()
+            with (
+                patch.object(runner, "PROJECT_ROOT", root),
+                patch.dict(os.environ, {"VISUALTEST_OUTPUT_LEVEL": "normal"}),
+                contextlib.redirect_stdout(output),
+                contextlib.redirect_stderr(errors),
+            ):
+                result = runner._command(
+                    [
+                        sys.executable,
+                        "-c",
+                        "print('Routine progress'); print('WARNING: source delayed'); "
+                        "print('ERROR: capture crashed'); print('    at fixture.capture'); exit(2)",
+                    ],
+                    log,
+                )
+            self.assertEqual(2, result["exitCode"])
+            self.assertNotIn("Routine progress", output.getvalue())
+            self.assertIn("WARNING: source delayed", output.getvalue())
+            self.assertIn("ERROR: capture crashed", output.getvalue())
+            self.assertIn("at fixture.capture", output.getvalue())
+            self.assertIn(str(log), errors.getvalue())
+            self.assertIn("Routine progress", log.read_text())
+
+    def test_debug_forwards_every_line_and_normal_retains_silent_failure_tail(self):
+        for level, code in (("debug", 0), ("normal", 3)):
+            with self.subTest(level=level), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                output, errors = io.StringIO(), io.StringIO()
+                with (
+                    patch.object(runner, "PROJECT_ROOT", root),
+                    patch.dict(os.environ, {"VISUALTEST_OUTPUT_LEVEL": level}),
+                    contextlib.redirect_stdout(output),
+                    contextlib.redirect_stderr(errors),
+                ):
+                    result = runner._command(
+                        [
+                            sys.executable,
+                            "-c",
+                            f"print('Routine progress'); exit({code})",
+                        ],
+                        root / "command.log",
+                    )
+                self.assertEqual(code, result["exitCode"])
+                self.assertIn(
+                    "Routine progress",
+                    output.getvalue() if level == "debug" else errors.getvalue(),
+                )
 
 
 if __name__ == "__main__":
