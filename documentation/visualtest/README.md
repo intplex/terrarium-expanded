@@ -1,0 +1,73 @@
+# Visual testing
+
+Use this framework to generate real Terrarium Earth worlds and inspect north-up Squaremap images. Regional surveys retain compact map evidence by default. Enable detailed block measurements for a specific investigation, and request Minecraft screenshots only when a camera view answers a question. Runs use the actual Earth preset with vanilla biomes, blocks, features and structures.
+
+The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibility](compatibility.md) before running it on another branch or Minecraft version. A compatibility flag does not port the framework or the mod to 1.21.1.
+
+## Start here
+
+| Task | Guide |
+| --- | --- |
+| Generate a world or select a region | [Scenarios and commands](scenarios.md) |
+| Generate overhead images for a region, with bounded storage | [Regional Squaremap surveys](surveys.md) |
+| Move the camera inside an active world | [Live review](live-review.md) |
+| Read maps, measurements and results | [Artifacts and evidence](artifacts.md) |
+| Enable focused diagnostics and explicit terrain checks | [Optional diagnostics](diagnostics.md) |
+| Delegate an investigation to an AI agent | [Agent workflow](agent-workflow.md) |
+| Check or disable the version-specific backend | [Compatibility](compatibility.md) |
+
+Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/visualtest/cli.py), from the repository root:
+
+```console
+python scripts/visualtest/cli.py --help
+python scripts/visualtest/cli.py run --help
+python scripts/visualtest/cli.py survey plan --help
+```
+
+For a regional map, plan the geographic bounds and output resolution, execute a bounded batch, then open its report. See the [survey guide](surveys.md) for complete examples, resume behavior and storage policies. New surveys use map evidence; `--evidence diagnostics` opts into full block diagnostics. `run` and diagnostic surveys take no initial in-game screenshots unless `--screenshots` is supplied.
+
+Use `--structures on` or `--structures off` with `run` or `survey plan` to choose structure generation. The default, `--structures scenario`, keeps the scenario's setting. Survey plans record this choice for every tile.
+
+Console output defaults to `--output-level normal`: outcomes, evidence locations, warnings and crash details. Use `--output-level debug` on any command for full command diagnostics and capture receipts. Full launcher logs are retained under `build/visual-test-config/command-logs/` at either level; failures print their log path. Reports keep the surface map visible and place additional diagnostic layers in expandable sections.
+
+| Requirement | Commands that need it |
+| --- | --- |
+| Python 3.11+ and its standard library | Every CLI command |
+| Java 21+ and normal Gradle dependencies | `run`, backend `status`, and the Gradle check group |
+| PowerShell 7 (`pwsh`) | `capture`, `finish`, `export`, run/session `status`, PowerShell checks and probes |
+| A graphical desktop capable of rendering Minecraft | `run` |
+
+Normal geographic tile access uses online services and valid cached bytes. The [script map](../../scripts/visualtest/README.md) identifies private backends and maintenance checks when changing the framework; routine use goes through the CLI.
+
+Provide an **already accepted** Minecraft EULA file. The launcher defaults to `build/visual-test-config/eula.txt`; use `--eula` to supply another existing file. The framework copies acceptance state and does not accept the EULA for you.
+
+```powershell
+python scripts/visualtest/cli.py status
+python scripts/visualtest/cli.py run bundled-defaults
+```
+
+Check the status output before launching: `visualTests=auto` enables only the supported backend. The launcher prints a new run ID and creates `build/visual-tests/<run-id>/`. Open its `report.html` after completion. A normal successful region run requires both `results.json` with `status: "passed"` and `launch-status.json` with `status: "success"`. A screenshot alone does not establish success.
+
+For interactive inspection:
+
+```powershell
+python scripts/visualtest/cli.py run bundled-defaults --live
+```
+
+Keep that terminal running and use a second terminal for [capture and finish commands](live-review.md). Each invocation creates a fresh owned world. A retained save is evidence; the launcher does not reopen it.
+
+Use `analyze --run <run-directory> --finding-id <new-id>` for a concise component-by-component finding. Its default `terrain` case retains measurements without declaring terrain correct. Enable `--geography`, a supplied shoreline or explicit checks only when they answer the investigation question. `run --source-provenance` enables additional bounded production-sampling replay evidence in a fresh world. See [optional diagnostics](diagnostics.md) for flags, interpretation and exit codes.
+
+## Keep evidence locally
+
+`build/visual-tests/` holds active and diagnostic runtime bundles. Successful map surveys publish verified compact evidence and release their newly owned temporary runtime directories; failed runs remain available for inspection. `build/visual-test-cache/` holds reusable source snapshots. Gradle `clean` removes build outputs, including diagnostic worlds, tile bytes, screenshots and acceptance files.
+
+Place evidence worth retaining in **`documentation/visualtest/evidence/`**, which is ignored by Git. Keep each investigation in its own directory, retain original run IDs and hashes, and finish active reviews before copying them. See [retention](artifacts.md#retain-an-investigation) for what to preserve. Usage docs belong outside that evidence directory.
+
+## Instruct a future agent
+
+Use a prompt such as:
+
+> Read `documentation/visualtest/README.md` and `documentation/visualtest/agent-workflow.md`. Use the public CLI and check backend compatibility. Investigate [symptom] at [known location/zoom/settings] using a regional Squaremap survey first. Retain compact images and coordinate metadata; keep gaps explicit. Select detailed block diagnostics or coordinate-linked in-game screenshots only when needed to answer a stated question or when requested. Preserve evidence under `documentation/visualtest/evidence/<investigation>/`. Explain each component's outcome and distinguish measured behavior, hypotheses and missing reproduction inputs.
+
+Specify the original seed, zoom, complete preset, game/loader version and reported bounds when known. An unknown historical setup remains unknown; current discovery evidence must not be presented as an exact reproduction.

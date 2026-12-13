@@ -6,6 +6,9 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import javax.imageio.ImageIO;
@@ -117,9 +120,15 @@ public final class TerrariumTileService extends AbstractRasterTileService<Terrar
             if (image == null) {
                 throw new IllegalStateException("Terrarium tile " + key + " was not a valid PNG image");
             }
-            return new TerrariumTile(key, image);
+            String sourceHash = null;
+            if (TerrainSampleProvenance.enabled()) {
+                sourceHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+            }
+            return new TerrariumTile(key, image, sourceHash);
         } catch (IOException exception) {
             throw new IllegalStateException("Unable to decode tile " + key, exception);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable", impossible);
         }
     }
 

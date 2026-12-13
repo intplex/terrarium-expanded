@@ -1,0 +1,52 @@
+# Visualtest script map
+
+Use one entry point from the repository root:
+
+```powershell
+python scripts/visualtest/cli.py --help
+python scripts/visualtest/cli.py run --help
+```
+
+The [usage guide](../../documentation/visualtest/README.md) explains world generation and evidence review. The [agent workflow](../../documentation/visualtest/agent-workflow.md) is the instruction set for terrain investigations.
+
+| Command | Purpose |
+| --- | --- |
+| `status` | Check version support; `status --run PATH` reads a run/session instead |
+| `run SCENARIO` | Generate a fresh world and overhead maps; `--screenshots` opts into initial camera views, `--live` keeps it open |
+| `capture --run PATH --request JSON` | Request a real screenshot in an active review |
+| `finish --run PATH` | Save and close an active review normally |
+| `analyze --run PATH --finding-id ...` | Explain retained terrain by component; optional `--case`, `--geography` and `--expectations` add focused analysis |
+| `export --run PATH` | Verify and retain a closed bundle in the ignored evidence folder |
+| `survey plan` / `survey run` / `survey report` | Generate compact regional Squaremap images by default; opt into full diagnostics when needed |
+| `check` | Run script maintenance checks without launching Minecraft; narrow with `--group` |
+| `probe live` / `probe sharing` | Explicit diagnostics for a disposable active test; not ordinary terrain review |
+
+## Implementation layout
+
+| Location | Responsibility |
+| --- | --- |
+| `cli.py` | Public arguments, path resolution, native process arguments, Gradle launching and exit-code propagation |
+| `commands/` | Private PowerShell adapters for capture, finish, export and run-status inspection |
+| `lib/session.ps1` | Shared file protocol, atomic JSON reads/writes and repository-root discovery |
+| `lib/investigate.py` | General/named-case measurement, coordinate-linked capture support and exclusive finding publication |
+| `lib/survey_plan.py`, `lib/survey_run.py`, `lib/survey_report.py` | Survey tiling, resumable execution and offline atlas reporting |
+| `lib/survey_png.py` | Bounded, validated PNG previews for large atlases; original maps remain intact |
+| `lib/map_retention.py` | Verified compact map publication and cleanup of newly owned closed map runtimes |
+| `lib/outcomes.py` | Separate component explanations, supported metrics and explicit expectation evaluation |
+| `lib/geography.py` | Opt-in structure-masked discontinuities, mapped plateaus, documented shoreline classification and derived figures |
+| `gradle/` | Version guard, GameTest setup, reports, atomic publication and shutdown finalization |
+| `tests/` | Synthetic unit/file checks and opt-in live probes; fixture outputs stay ignored |
+
+Call the CLI rather than guessing a private backend filename. Adding a user operation requires one named command and help text; keep shared protocol behavior in its existing library. The run/status/check commands share one Gradle launcher. Python subprocesses use argument lists and the repository working directory; user paths are resolved from the caller's directory first.
+
+The [optional diagnostics guide](../../documentation/visualtest/diagnostics.md) describes source replay, geographic reference inputs, clear component outcomes and declared numeric checks. Extra diagnostics are disabled until requested; default analysis retains observations without approving terrain or historical issue reproduction.
+
+Python 3.11+ and its standard library run the CLI and analyzer. Java 21+ is needed for Gradle commands. PowerShell 7 is needed for protocol commands, probes and PowerShell checks. The version flag remains `visualTests=auto|true|false`; run `status` before generating a world on another branch.
+
+`--structures on|off|scenario` selects structure generation for `run` and `survey plan`; the default preserves the scenario setting. Backend callers may supply strict `-PvisualTestStructures=true|false` with `regionScenario`. Effective settings and original request bytes remain archived separately when overridden.
+
+All public commands accept `--output-level normal|debug` before or after their subcommand. Normal keeps outcomes, warnings and crashes; debug streams full diagnostics. Child commands inherit the selected level. `lib/console.py` retains full Gradle output in unique `build/visual-test-config/command-logs/` files while filtering the console; capture receipts remain lossless at both levels.
+
+Keep Python PEP 8 formatted, PowerShell/Groovy blocks indented consistently, and independent operations on separate lines. Ruff can format/check the Python files when installed; it is a development tool, not a runtime dependency. `check` runs the maintained behavioral checks. A failing or unresolved backend exit code must reach the caller unchanged.
+
+The unrelated outage harness remains at [test_world_outage.py](../test_world_outage.py).

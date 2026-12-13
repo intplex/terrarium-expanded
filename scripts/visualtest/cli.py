@@ -1,0 +1,748 @@
+#!/usr/bin/env python3
+"""Public visualtest CLI; private backends retain their existing file protocols."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+SCRIPT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = SCRIPT_ROOT.parents[1]
+sys.path.insert(0, str(SCRIPT_ROOT / "lib"))
+
+
+class CommandError(Exception):
+    """A setup error shown without a Python traceback."""
+
+
+def input_path(value: str) -> Path:
+    """Resolve user paths before subprocesses switch to the repository root."""
+    return Path(value).expanduser().resolve()
+
+
+def execute(command: list[str], env: dict[str, str] | None = None) -> int:
+    if "org.gradle.wrapper.GradleWrapperMain" in command:
+        from console import run_gradle
+
+        return run_gradle(command, cwd=PROJECT_ROOT, env=env)
+    return subprocess.run(command, cwd=PROJECT_ROOT, env=env, check=False).returncode
+
+
+def powershell(script: str, arguments: list[str]) -> int:
+    executable = shutil.which("pwsh")
+    if not executable:
+        raise CommandError("PowerShell 7 (pwsh) is required for this command.")
+    return execute(
+        [executable, "-NoProfile", "-File", str(SCRIPT_ROOT / script), *arguments]
+    )
+
+
+def java_major(home: Path) -> int | None:
+    release = home / "release"
+    if not release.is_file():
+        return None
+    for line in release.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("JAVA_VERSION="):
+            major = line.partition("=")[2].strip('"').partition(".")[0]
+            return int(major) if major.isdecimal() else None
+    return None
+
+
+def java_launcher(args: argparse.Namespace) -> tuple[str, dict[str, str]]:
+    """Respect an explicit JDK; fall back from an old inherited JDK to PATH."""
+    env = os.environ.copy()
+    home = args.java_home or (Path(env["JAVA_HOME"]) if env.get("JAVA_HOME") else None)
+    if home:
+        executable = home / "bin" / ("java.exe" if os.name == "nt" else "java")
+        major = java_major(home)
+        if executable.is_file() and (major is None or major >= 21):
+            env["JAVA_HOME"] = str(home)
+            return str(executable), env
+        if args.java_home:
+            raise CommandError(
+                f"--java-home must select an existing Java 21+ JDK: {home}"
+            )
+    executable = shutil.which("java")
+    if not executable:
+        raise CommandError(
+            "Java 21+ was not found. Supply --java-home or set JAVA_HOME."
+        )
+    major = java_major(Path(executable).resolve().parent.parent)
+    if major is not None and major < 21:
+        raise CommandError("Java on PATH is older than 21. Supply --java-home.")
+    env.pop("JAVA_HOME", None)
+    return executable, env
+
+
+def gradle(
+    args: argparse.Namespace, tasks: list[str], properties: dict[str, str] | None = None
+) -> int:
+    executable, env = java_launcher(args)
+    env["VISUALTEST_OUTPUT_LEVEL"] = args.output_level
+    # Invoke the wrapper main so Windows shell metacharacters remain literal.
+    command = [
+        executable,
+        "-classpath",
+        str(PROJECT_ROOT / "gradle/wrapper/gradle-wrapper.jar"),
+        "org.gradle.wrapper.GradleWrapperMain",
+        "--console=plain",
+        "--no-problems-report",
+    ]
+    if args.gradle_user_home:
+        command.extend(["-g", str(args.gradle_user_home)])
+    if args.offline:
+        command.append("--offline")
+    if args.output_level == "debug":
+        command.extend(["--info", "--stacktrace"])
+    command.extend(tasks)
+    settings = dict(properties or {})
+    if getattr(args, "visual_tests", None) is not None:
+        settings["visualTests"] = args.visual_tests
+    command.extend(f"-P{key}={value}" for key, value in settings.items())
+    return execute(command, env)
+
+
+def run_world(args: argparse.Namespace) -> int:
+    scenario = input_path(args.scenario)
+    if not scenario.is_file():
+        name = (
+            args.scenario
+            if args.scenario.endswith(".json")
+            else args.scenario + ".json"
+        )
+        scenario = PROJECT_ROOT / "fabric/src/gametest/resources/scenarios" / name
+    if not scenario.is_file():
+        raise CommandError(f"Scenario not found: {args.scenario}")
+    if args.failure_probes and not args.live:
+        raise CommandError("--failure-probes requires --live and a disposable run.")
+    if args.map_only and any(
+        (args.live, args.screenshots, args.source_provenance, args.failure_probes)
+    ):
+        raise CommandError(
+            "--map-only cannot be combined with live review, screenshots, "
+            "source provenance or failure probes. Use a diagnostic run for those observations."
+        )
+    settings = {
+        "regionScenario": str(scenario),
+        "visualTestScreenshots": str(args.screenshots).lower(),
+        "visualTestEulaFile": str(
+            args.eula or PROJECT_ROOT / "build/visual-test-config/eula.txt"
+        ),
+    }
+    if args.map_only:
+        settings["visualTestMapOnly"] = "true"
+    if args.live:
+        settings["visualTestLiveReview"] = "true"
+    if args.failure_probes:
+        settings["visualTestFailureProbes"] = "true"
+    if args.source_provenance:
+        settings["visualTestSourceProvenance"] = "true"
+    if args.structures != "scenario":
+        settings["visualTestStructures"] = str(args.structures == "on").lower()
+    return gradle(args, [":fabric:regionReview"], settings)
+
+
+def capture(args: argparse.Namespace) -> int:
+    return powershell(
+        "commands/capture.ps1",
+        [
+            "-RunDirectory",
+            str(args.run),
+            "-Request",
+            str(args.request),
+            "-WaitSeconds",
+            str(args.wait_seconds),
+        ],
+    )
+
+
+def finish(args: argparse.Namespace) -> int:
+    return powershell(
+        "commands/finish.ps1",
+        ["-RunDirectory", str(args.run), "-WaitSeconds", str(args.wait_seconds)],
+    )
+
+
+def analyze(args: argparse.Namespace) -> int:
+    if not args.geography and any(
+        value is not None
+        for value in (
+            args.shoreline,
+            args.shoreline_buffer_meters,
+            args.min_step,
+            args.min_run,
+        )
+    ):
+        raise CommandError("Shoreline and geographic thresholds require --geography.")
+    command = [
+        sys.executable,
+        str(SCRIPT_ROOT / "lib/investigate.py"),
+        "--run",
+        str(args.run),
+        "--case",
+        args.case,
+        "--finding-id",
+        args.finding_id,
+    ]
+    for name in ("compare_run", "receipt", "shoreline", "expectations"):
+        value = getattr(args, name)
+        if value is not None:
+            command.extend(["--" + name.replace("_", "-"), str(value)])
+    if args.require_conclusion:
+        command.append("--require-conclusion")
+    if args.geography:
+        command.append("--geography")
+    for name in ("shoreline_buffer_meters", "min_step", "min_run"):
+        value = getattr(args, name)
+        if value is not None:
+            command.extend(["--" + name.replace("_", "-"), str(value)])
+    return execute(command)
+
+
+def export(args: argparse.Namespace) -> int:
+    return powershell("commands/export.ps1", ["-RunDirectory", str(args.run)])
+
+
+def status(args: argparse.Namespace) -> int:
+    if args.run is not None:
+        return powershell("commands/status.ps1", ["-RunDirectory", str(args.run)])
+    return gradle(args, [":fabric:visualTestStatus"])
+
+
+def check(args: argparse.Namespace) -> int:
+    """Run local maintenance checks without creating a Minecraft world."""
+    if args.group in ("all", "python"):
+        result = execute(
+            [
+                sys.executable,
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                str(SCRIPT_ROOT / "tests"),
+                "-p",
+                "test_*.py",
+            ]
+        )
+        if result:
+            return result
+    if args.group in ("all", "powershell"):
+        for script in ("test_commands.ps1", "test_export.ps1", "test_status.ps1"):
+            result = powershell("tests/" + script, [])
+            if result:
+                return result
+    if args.group in ("all", "gradle"):
+        return gradle(args, [":fabric:visualTestScriptTest"], {"visualTests": "false"})
+    return 0
+
+
+def probe(args: argparse.Namespace) -> int:
+    arguments = ["-RunDirectory", str(args.run)]
+    if args.probe == "live" and args.disconnect:
+        arguments.append("-Disconnect")
+    return powershell(f"tests/probe_{args.probe}.ps1", arguments)
+
+
+def survey(args: argparse.Namespace) -> int:
+    """Keep survey planning/reporting offline; execution uses the same CLI."""
+    # These are private script modules, shared with the analyzer rather than an
+    # installed Python package. User paths were resolved by argparse already.
+    library = str(SCRIPT_ROOT / "lib")
+    if library not in sys.path:
+        sys.path.insert(0, library)
+    import json
+
+    def announce(summary):
+        fields = (
+            "surveyId",
+            "plannedTiles",
+            "completedTiles",
+            "failedTiles",
+            "tileCounts",
+            "coverage",
+            "comparability",
+        )
+        print(
+            json.dumps(
+                {
+                    "report": str(args.directory / "report.html"),
+                    "summary": summary
+                    if args.output_level == "debug"
+                    else {key: summary[key] for key in fields if key in summary},
+                }
+            )
+        )
+
+    if args.survey_action == "plan":
+        from survey_plan import plan_survey
+
+        scenario = input_path(args.scenario)
+        if not scenario.is_file():
+            filename = (
+                args.scenario
+                if args.scenario.endswith(".json")
+                else args.scenario + ".json"
+            )
+            scenario = (
+                PROJECT_ROOT / "fabric/src/gametest/resources/scenarios" / filename
+            )
+        bounds = (
+            [-141, 65, -60, 84] if args.preset == "canadian-arctic" else args.bounds
+        )
+        block_bounds = (
+            dict(
+                zip(
+                    ("minX", "minZ", "maxXExclusive", "maxZExclusive"),
+                    args.block_bounds,
+                )
+            )
+            if args.block_bounds
+            else None
+        )
+        plan = plan_survey(
+            args.output,
+            scenario=scenario,
+            bounds=bounds,
+            block_bounds=block_bounds,
+            zoom=args.zoom,
+            tile_blocks=args.tile_blocks,
+            sample_grid=args.sample_grid,
+            survey_id=args.id,
+            evidence_mode=args.evidence,
+            captures=args.screenshots,
+            blocks_per_pixel=args.blocks_per_pixel,
+            structures=None
+            if args.structures == "scenario"
+            else args.structures == "on",
+        )
+        print(
+            json.dumps(
+                {
+                    "plan": str(args.output / "plan.json"),
+                    "surveyId": plan["surveyId"],
+                    "mode": plan["mode"],
+                    "evidenceMode": plan.get("evidenceMode", "diagnostics"),
+                    "coverage": plan["coverage"],
+                    "cost": plan["cost"],
+                }
+            )
+        )
+        return 0
+    if args.survey_action == "run":
+        from survey_run import execute_survey
+        from survey_report import build_survey_report
+
+        runner_options = {
+            "java_home": str(args.java_home) if args.java_home else None,
+            "gradle_user_home": str(args.gradle_user_home)
+            if args.gradle_user_home
+            else None,
+            "eula": str(args.eula) if args.eula else None,
+            "offline": args.offline,
+            "visual_tests": args.visual_tests,
+        }
+        result = execute_survey(
+            args.directory,
+            max_tiles=args.max_tiles,
+            tile_ids=args.tile,
+            runner_options=runner_options,
+            geography=args.geography,
+            source_provenance=args.source_provenance,
+            export=not args.no_export,
+            retry_failed=args.retry_failed,
+            retry_interrupted=args.retry_interrupted,
+            continue_on_failure=args.continue_on_failure,
+            keep_scratch=args.keep_worlds,
+        )
+        summary = build_survey_report(args.directory, max_captures=6)
+        announce(summary)
+        return result
+    from survey_report import build_survey_report
+
+    summary = build_survey_report(args.directory, max_captures=args.max_captures)
+    announce(summary)
+    if args.require_complete:
+        if summary.get("failedTiles", 0):
+            return 3
+        if summary.get("completedTiles") != summary.get("plannedTiles"):
+            return 2
+    return 0
+
+
+def build_options(command: argparse.ArgumentParser, policy: bool = True) -> None:
+    command.add_argument("--java-home", type=input_path, help="Java 21+ JDK directory")
+    command.add_argument(
+        "--gradle-user-home", type=input_path, help="Gradle dependency cache"
+    )
+    command.add_argument(
+        "--offline",
+        action="store_true",
+        help="Use cached Gradle dependencies; geographic data still uses online/cache",
+    )
+    if policy:
+        command.add_argument(
+            "--visual-tests",
+            choices=("auto", "true", "false"),
+            help="Override backend policy; omission respects Gradle properties",
+        )
+
+
+def run_option(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--run", type=input_path, required=True, help="Owning run directory"
+    )
+
+
+def structure_option(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--structures",
+        choices=("on", "off", "scenario"),
+        default="scenario",
+        help="Enable/disable structure generation, or keep the scenario setting (default)",
+    )
+
+
+def output_options(command: argparse.ArgumentParser, *, root=False) -> None:
+    command.add_argument(
+        "--output-level",
+        choices=("normal", "debug"),
+        default=os.environ.get("VISUALTEST_OUTPUT_LEVEL", "normal")
+        if root
+        else argparse.SUPPRESS,
+        help="Normal: outcomes, warnings and crashes; debug: full diagnostics (default: normal)",
+    )
+    for action in command._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for child in action.choices.values():
+                output_options(child)
+
+
+def wait_seconds(value: str) -> int:
+    number = int(value)
+    if not 1 <= number <= 3600:
+        raise argparse.ArgumentTypeError("wait seconds must be between 1 and 3600")
+    return number
+
+
+def parser() -> argparse.ArgumentParser:
+    root = argparse.ArgumentParser(
+        description="Generate, inspect, and retain actual Terrarium worlds.",
+        epilog="Guide: documentation/visualtest/README.md",
+    )
+    commands = root.add_subparsers(dest="command", required=True)
+
+    command = commands.add_parser(
+        "status", help="Read backend support or run/session status; no Minecraft"
+    )
+    command.add_argument(
+        "--run",
+        type=input_path,
+        help="Inspect this run/session instead of backend versions",
+    )
+    build_options(command)
+    command.set_defaults(handler=status)
+
+    command = commands.add_parser(
+        "run", help="Generate a fresh world and overhead maps; screenshots are opt-in"
+    )
+    command.add_argument(
+        "scenario",
+        nargs="?",
+        default="bundled-defaults",
+        help="Catalogue ID or JSON file",
+    )
+    command.add_argument("--eula", type=input_path, help="Existing accepted EULA file")
+    command.add_argument(
+        "--screenshots",
+        action="store_true",
+        help="Take the scenario's initial in-game screenshots (default: none)",
+    )
+    command.add_argument(
+        "--map-only",
+        action="store_true",
+        help="Only render Squaremap and save; use a map scenario from survey plan",
+    )
+    command.add_argument(
+        "--live", action="store_true", help="Keep the world open for capture/finish"
+    )
+    command.add_argument(
+        "--failure-probes",
+        action="store_true",
+        help="Enable deliberate failure probes in a disposable live run",
+    )
+    command.add_argument(
+        "--source-provenance",
+        action="store_true",
+        help="Record bounded production sampling replay details (extra source reads)",
+    )
+    build_options(command)
+    structure_option(command)
+    command.set_defaults(handler=run_world)
+
+    command = commands.add_parser(
+        "capture", help="Take a coordinate-linked screenshot in a live run"
+    )
+    run_option(command)
+    command.add_argument(
+        "--request", type=input_path, required=True, help="Capture request JSON"
+    )
+    command.add_argument("--wait-seconds", type=wait_seconds, default=300)
+    command.set_defaults(handler=capture)
+
+    command = commands.add_parser("finish", help="Save and close a live run normally")
+    run_option(command)
+    command.add_argument("--wait-seconds", type=wait_seconds, default=300)
+    command.set_defaults(handler=finish)
+
+    command = commands.add_parser(
+        "analyze", help="Measure a retained bundle; no Minecraft"
+    )
+    run_option(command)
+    command.add_argument(
+        "--case",
+        choices=("terrain", "coast", "cave", "monuments"),
+        default="terrain",
+        help="Investigation type (default: terrain); named issue-inspired cases remain available",
+    )
+    command.add_argument(
+        "--finding-id", required=True, help="New unique evidence identifier"
+    )
+    command.add_argument("--compare-run", type=input_path, help="Matching control run")
+    command.add_argument("--receipt", type=input_path, help="Matching capture receipt")
+    command.add_argument(
+        "--geography",
+        action="store_true",
+        help="Add masked terrain metrics, mapped plateaus and a diagnostic transect",
+    )
+    command.add_argument(
+        "--shoreline",
+        type=input_path,
+        help="Optional documented WGS84 land GeoJSON; requires --geography",
+    )
+    command.add_argument(
+        "--shoreline-buffer-meters",
+        type=float,
+        help="Exclude uncertain shoreline vicinity (default: 1000); requires --geography",
+    )
+    command.add_argument(
+        "--min-step",
+        type=int,
+        help="Minimum step for geographic inspection leads (default: 4)",
+    )
+    command.add_argument(
+        "--min-run",
+        type=int,
+        help="Minimum straight run in blocks for inspection leads (default: 32)",
+    )
+    command.add_argument(
+        "--expectations",
+        type=input_path,
+        help="Evaluate explicit metric bounds from a JSON file; no implicit baselines",
+    )
+    command.add_argument(
+        "--require-conclusion",
+        action="store_true",
+        help="Require evaluated checks: exit 2 unresolved, 3 failed, 0 passed",
+    )
+    command.set_defaults(handler=analyze)
+
+    command = commands.add_parser(
+        "export", help="Verify/copy a closed bundle into ignored evidence"
+    )
+    run_option(command)
+    command.set_defaults(handler=export)
+
+    command = commands.add_parser(
+        "survey",
+        help="Generate regional Squaremap images with bounded storage and resume",
+    )
+    surveys = command.add_subparsers(dest="survey_action", required=True)
+    child = surveys.add_parser(
+        "plan", help="Create tile scenarios and workload estimates; no Minecraft"
+    )
+    child.add_argument(
+        "--output", type=input_path, required=True, help="New survey directory"
+    )
+    child.add_argument("--id", default="terrain-survey", help="Safe survey identifier")
+    child.add_argument(
+        "--scenario",
+        default="gibraltar-z10-vanilla",
+        help="Vanilla server-earth scenario template",
+    )
+    structure_option(child)
+    area = child.add_mutually_exclusive_group(required=True)
+    area.add_argument(
+        "--preset",
+        choices=("canadian-arctic",),
+        help="Broad overview rectangle, including neighboring seas",
+    )
+    area.add_argument(
+        "--bounds", type=float, nargs=4, metavar=("WEST", "SOUTH", "EAST", "NORTH")
+    )
+    area.add_argument(
+        "--block-bounds",
+        type=int,
+        nargs=4,
+        metavar=("MIN_X", "MIN_Z", "MAX_X", "MAX_Z"),
+    )
+    child.add_argument("--zoom", type=int, choices=range(8, 13), default=8)
+    child.add_argument(
+        "--evidence",
+        choices=("maps", "diagnostics"),
+        default="maps",
+        help="Maps keep compact Squaremap evidence; diagnostics retain full bundles (default: maps)",
+    )
+    child.add_argument(
+        "--screenshots",
+        action="store_true",
+        help="Add initial in-game screenshots to a diagnostics survey; requires --evidence diagnostics",
+    )
+    child.add_argument(
+        "--blocks-per-pixel",
+        type=int,
+        choices=(1, 2, 4, 8, 16, 32, 64),
+        default=8,
+        help="Regional overview resolution; original map tiles stay full detail (default: 8)",
+    )
+    child.add_argument(
+        "--tile-blocks",
+        type=int,
+        default=512,
+        help="Scored tile edge, 16..512 in multiples of 16",
+    )
+    child.add_argument(
+        "--sample-grid",
+        type=int,
+        nargs=2,
+        metavar=("COLUMNS", "ROWS"),
+        help="Sample spaced tiles instead of full contiguous coverage",
+    )
+    child.set_defaults(handler=survey)
+    child = surveys.add_parser(
+        "run", help="Run a bounded sequential batch and retain progress"
+    )
+    child.add_argument(
+        "directory", type=input_path, help="Directory containing plan.json"
+    )
+    child.add_argument(
+        "--max-tiles",
+        type=int,
+        default=1,
+        help="Maximum pending or resumed tiles to process this invocation (default: 1)",
+    )
+    child.add_argument(
+        "--tile", action="append", help="Restrict to these planned tile IDs; repeatable"
+    )
+    child.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help="Retry closed failed tiles; failed generation uses a new world",
+    )
+    child.add_argument(
+        "--retry-interrupted",
+        action="store_true",
+        help="Retry an unfinished pre-reboot attempt in a fresh world after verifying its owners are gone",
+    )
+    child.add_argument(
+        "--continue-on-failure",
+        action="store_true",
+        help="Collect other planned tiles after a closed tile failure; preserve failure status",
+    )
+    child.add_argument(
+        "--geography",
+        action="store_true",
+        help="Run optional retained geographic diagnostics per tile",
+    )
+    child.add_argument(
+        "--source-provenance",
+        action="store_true",
+        help="Opt into bounded source replay in each new tile",
+    )
+    child.add_argument(
+        "--no-export",
+        action="store_true",
+        help="Keep raw bundles in build only, without compact publication or cleanup",
+    )
+    child.add_argument(
+        "--keep-worlds",
+        action="store_true",
+        help="Retain new map scratch worlds after compact export for debugging (default: release)",
+    )
+    child.add_argument("--eula", type=input_path, help="Existing accepted EULA file")
+    build_options(child)
+    child.set_defaults(handler=survey)
+    child = surveys.add_parser(
+        "report", help="Rebuild an offline large-region atlas from retained progress"
+    )
+    child.add_argument("directory", type=input_path)
+    child.add_argument(
+        "--max-captures",
+        type=int,
+        default=6,
+        help="Maximum useful representative screenshots (default: 6)",
+    )
+    child.add_argument(
+        "--require-complete",
+        action="store_true",
+        help="Exit 2 for pending tiles, 3 for failed tiles",
+    )
+    child.set_defaults(handler=survey)
+
+    command = commands.add_parser(
+        "check", help="Run script maintenance checks; no Minecraft"
+    )
+    command.add_argument(
+        "--group",
+        choices=("all", "python", "powershell", "gradle"),
+        default="all",
+        help="Check group (default: all); uses local fixtures, never Minecraft",
+    )
+    build_options(command, policy=False)
+    command.set_defaults(handler=check)
+
+    command = commands.add_parser(
+        "probe", help="Opt-in diagnostics for a disposable active run"
+    )
+    probes = command.add_subparsers(dest="probe", required=True)
+    for name in ("live", "sharing"):
+        child = probes.add_parser(name)
+        run_option(child)
+        if name == "live":
+            child.add_argument(
+                "--disconnect",
+                action="store_true",
+                help="Intentionally fail the disposable run",
+            )
+        child.set_defaults(handler=probe)
+    output_options(root, root=True)
+    return root
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    previous_output = os.environ.get("VISUALTEST_OUTPUT_LEVEL")
+    os.environ["VISUALTEST_OUTPUT_LEVEL"] = args.output_level
+    try:
+        return args.handler(args)
+    except (CommandError, OSError, ValueError) as error:
+        print(f"visualtest: {error}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print(
+            "visualtest: interrupted; check the owning run before starting another.",
+            file=sys.stderr,
+        )
+        return 130
+    finally:
+        if previous_output is None:
+            os.environ.pop("VISUALTEST_OUTPUT_LEVEL", None)
+        else:
+            os.environ["VISUALTEST_OUTPUT_LEVEL"] = previous_output
+
+
+if __name__ == "__main__":
+    sys.exit(main())

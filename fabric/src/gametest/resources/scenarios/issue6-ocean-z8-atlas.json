@@ -1,0 +1,72 @@
+{
+  "$schema": "../scenario.schema.json",
+  "schemaVersion": 1,
+  "id": "issue6-ocean-z8-atlas",
+  "seed": "7123456",
+  "settings": {
+    "worldPreset": "terrarium_expanded:earth",
+    "base": "server-earth",
+    "presetOverrides": {
+      "zoom": 8,
+      "biome_integration": "vanilla",
+      "spawn_latitude": 15,
+      "spawn_longitude": -18,
+      "generation": {
+        "caves": false,
+        "aquifers": false
+      },
+      "inland_water": {
+        "enabled": true,
+        "min_water_months": 10
+      }
+    }
+  },
+  "serverProperties": {
+    "generate-structures": true
+  },
+  "additionalDatapacks": [],
+  "region": {
+    "center": {
+      "latitude": 15,
+      "longitude": -18
+    },
+    "chunks": {
+      "width": 32,
+      "depth": 32
+    },
+    "haloChunks": 2,
+    "requestOrder": "bounded-parallel",
+    "concurrency": 4
+  },
+  "data": {
+    "mode": "online-cache"
+  },
+  "captures": [
+    {
+      "id": "overhead",
+      "anchor": "region-center",
+      "surfaceOffset": 48,
+      "yaw": 180,
+      "pitch": 90,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "id": "oblique",
+      "anchor": "region-center",
+      "surfaceOffset": 12,
+      "yaw": 180,
+      "pitch": 55,
+      "width": 1280,
+      "height": 720
+    }
+  ],
+  "expectations": [
+    {
+      "kind": "active-earth-profile"
+    },
+    {
+      "kind": "all-requested-chunks-full"
+    }
+  ]
+}
