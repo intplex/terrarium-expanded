@@ -244,8 +244,15 @@ public final class EarthSamplingFacade {
                 OceanBathymetryRecovery.InterpolationClamp.OCEAN_ONLY
             );
             if (replacementMeters.isPresent()) {
-                meters = replacementMeters.getAsDouble();
-                if (trace != null) trace.configured = new TerrainSampleProvenance.RecoveryDecision("applied", sourceZoom, meters);
+                double replacement = replacementMeters.getAsDouble();
+                // A coarse shoreline or missing bathymetry must not turn an
+                // already submerged primary column into exposed sea-level ground.
+                if (meters < 0.0 && replacement >= 0.0) {
+                    if (trace != null) trace.configured = new TerrainSampleProvenance.RecoveryDecision("negative-input-preserved", sourceZoom, meters);
+                } else {
+                    meters = replacement;
+                    if (trace != null) trace.configured = new TerrainSampleProvenance.RecoveryDecision("applied", sourceZoom, meters);
+                }
             } else {
                 BadTerrainTileRegistry.TargetTile targetTile = new BadTerrainTileRegistry.TargetTile(zoom, terrainTileKey);
                 if (runtimeState.loggedBadTerrainReplacementFailures().markIfNew(targetTile)) {

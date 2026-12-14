@@ -291,7 +291,7 @@ public final class OceanBathymetryRecovery {
         if (sourceZoom > worldZoom) {
             return Optional.empty();
         }
-        int validatedSourceZoom = EarthGenConfig.validateZoom(sourceZoom);
+        int validatedSourceZoom = TerrainSourceZoom.validate(sourceZoom);
 
         Optional<EarthGenConfig.TileSamplePoint> highZoomSample = EarthGenConfig.projectBlockToTerrainTile(blockX, blockZ, worldZoom);
         if (highZoomSample.isEmpty()) {
@@ -306,7 +306,7 @@ public final class OceanBathymetryRecovery {
         double sourceX = highZoomGlobalX / scale;
         double sourceY = highZoomGlobalY / scale;
 
-        int maxSourceGlobal = EarthGenConfig.blockSpanForZoom(validatedSourceZoom) - 1;
+        int maxSourceGlobal = TerrainSourceZoom.pixelSpan(validatedSourceZoom) - 1;
         int x0 = clampToSourceGlobal((int) Math.floor(sourceX), maxSourceGlobal);
         int y0 = clampToSourceGlobal((int) Math.floor(sourceY), maxSourceGlobal);
         int x1 = Math.min(maxSourceGlobal, x0 + 1);

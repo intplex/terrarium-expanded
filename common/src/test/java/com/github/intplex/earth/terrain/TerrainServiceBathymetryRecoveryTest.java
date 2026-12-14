@@ -13,6 +13,8 @@ import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -164,6 +166,69 @@ class TerrainServiceBathymetryRecoveryTest {
         int terrainY = TerrainService.terrainYAtXZ(blockX, blockZ);
 
         assertEquals(EarthGenConfig.mapMetersToTerrainY(-200.0), terrainY);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {8, 9, 10, 11, 12})
+    void arcticUsesZoomSevenAtEverySupportedWorldScale(int zoom) throws Exception {
+        installServices(
+            zoom, key -> createTerrariumPngForMeters(0.0),
+            key -> createTerrariumPngForMeters(-200.0), 7, 0x112233,
+            key -> createSurfaceWaterPng(0xFFFFFFFF)
+        );
+        var point = EarthGenConfig.geoToBlock(73.0, -98.0, zoom).orElseThrow();
+        assertEquals(EarthGenConfig.mapMetersToTerrainY(-200.0), TerrainService.terrainYAtXZ(point.x(), point.z()));
+    }
+
+    @Test
+    void arcticPreservesPositiveLandWithoutReadingCoarseSource() throws Exception {
+        installServices(
+            8, key -> createTerrariumPngForMeters(1000.0),
+            key -> { throw new AssertionError("Positive Arctic land must keep its primary source"); },
+            7, 0x112233, key -> createSurfaceWaterPng(0xFFFFFFFF)
+        );
+        var point = EarthGenConfig.geoToBlock(73.0, -98.0, 8).orElseThrow();
+        assertEquals(EarthGenConfig.mapMetersToTerrainY(1000.0), TerrainService.terrainYAtXZ(point.x(), point.z()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = {0.0, 100.0})
+    void coarseShorelineCannotRaiseExistingBathymetryToSeaLevel(double sourceMeters) throws Exception {
+        installServices(
+            8, key -> createTerrariumPngForMeters(-200.0),
+            key -> createTerrariumPngForMeters(sourceMeters), 7, 0x112233,
+            key -> createSurfaceWaterPng(0xFFFFFFFF)
+        );
+        var point = EarthGenConfig.geoToBlock(73.0, -98.0, 8).orElseThrow();
+        assertEquals(EarthGenConfig.mapMetersToTerrainY(-200.0), TerrainService.terrainYAtXZ(point.x(), point.z()));
+    }
+
+    @Test
+    void unavailableArcticSourceFailsAndCanRetryWithoutInventingSeaLevel() throws Exception {
+        AtomicBoolean unavailable = new AtomicBoolean(true);
+        installServices(
+            8, key -> createTerrariumPngForMeters(0.0),
+            key -> {
+                if (unavailable.get()) throw new IOException("synthetic zoom-seven source failure");
+                return createTerrariumPngForMeters(-200.0);
+            },
+            7, 0x112233, key -> createSurfaceWaterPng(0xFFFFFFFF)
+        );
+        var point = EarthGenConfig.geoToBlock(73.0, -98.0, 8).orElseThrow();
+        assertThrows(IllegalStateException.class, () -> TerrainService.terrainYAtXZ(point.x(), point.z()));
+        unavailable.set(false);
+        assertEquals(EarthGenConfig.mapMetersToTerrainY(-200.0), TerrainService.terrainYAtXZ(point.x(), point.z()));
+    }
+
+    @Test
+    void arcticRecoveryDoesNotReplaceZeroOutsideTheConfiguredRegion() throws Exception {
+        installServices(
+            8, key -> createTerrariumPngForMeters(0.0),
+            key -> { throw new AssertionError("No Arctic recovery is configured outside the configured region"); },
+            7, 0x112233, key -> createSurfaceWaterPng(0xFFFFFFFF)
+        );
+        var point = EarthGenConfig.geoToBlock(73.0, -160.0, 8).orElseThrow();
+        assertEquals(EarthGenConfig.mapMetersToTerrainY(0.0), TerrainService.terrainYAtXZ(point.x(), point.z()));
     }
 
     @Test

@@ -79,6 +79,8 @@ Thread-local sampling caches are also idle-cleared using `memory.local_idle_seco
   - GeoJSON bathymetry source-zoom overrides for the active world zoom
   - ocean-zero bathymetry recovery source zooms `10` and `8` (world zoom `>= 11`)
 
+Terrain source zooms support `7`–`12`, independently of the supported Earth world zooms `8`–`12`. The existing **Canada East Coast** recovery polygon includes the Canadian Arctic and uses source zoom `7` at every supported world zoom. Source audits found large rectangular exact-zero ocean patches in zoom 8 across the central archipelago and strategic Arctic windows, while zoom 7 retained coherent bathymetry. Reusing the existing polygon avoids creating a source switch at the edges of the central investigation rectangle; the Gulf and Canada West Coast rules remain unchanged. As with other registry rules, every intersecting target tile is selected, so coverage extends to tile edges. Positive primary elevations remain unchanged; nonpositive elevations use ocean-clamped bilinear interpolation. An already negative primary elevation is preserved when the coarse source resolves to zero, including a positive source clamped to zero, to avoid creating new exposed shoreline. Coarse source data is not an independent shoreline reference, and strategic samples do not certify every coast in the polygon. Existing worlds need fresh chunks to observe the change.
+
 ### Cache lifecycle
 
 Terrain/runtime caches are cleared on:

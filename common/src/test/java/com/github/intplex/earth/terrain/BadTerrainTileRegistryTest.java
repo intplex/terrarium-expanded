@@ -174,9 +174,11 @@ class BadTerrainTileRegistryTest {
         BadTerrainTileRegistry.validateStartupRegistry();
 
         assertEquals(0, BadTerrainTileRegistry.memoizedTargetTileCountForTesting());
-        assertEquals(Set.of(8), BadTerrainTileRegistry.sourceZoomsForTargetZoom(9));
-        assertEquals(Set.of(8), BadTerrainTileRegistry.sourceZoomsForTargetZoom(10));
-        assertEquals(Set.of(8), BadTerrainTileRegistry.sourceZoomsForTargetZoom(11));
+        assertEquals(Set.of(7), BadTerrainTileRegistry.sourceZoomsForTargetZoom(8));
+        assertEquals(Set.of(7, 8), BadTerrainTileRegistry.sourceZoomsForTargetZoom(9));
+        assertEquals(Set.of(7, 8), BadTerrainTileRegistry.sourceZoomsForTargetZoom(10));
+        assertEquals(Set.of(7, 8), BadTerrainTileRegistry.sourceZoomsForTargetZoom(11));
+        assertEquals(Set.of(7), BadTerrainTileRegistry.sourceZoomsForTargetZoom(12));
 
         OptionalInt sourceZoom = BadTerrainTileRegistry.sourceZoomFor(9, new TileKey(306, 200));
         assertTrue(sourceZoom.isPresent());
@@ -194,6 +196,47 @@ class BadTerrainTileRegistryTest {
         assertEquals(1, BadTerrainTileRegistry.memoizedTargetTileCountForTesting());
         assertTrue(BadTerrainTileRegistry.sourceZoomFor(9, new TileKey(0, 0)).isEmpty());
         assertEquals(1, BadTerrainTileRegistry.memoizedTargetTileCountForTesting());
+    }
+
+    @Test
+    void arcticOverrideSupportsAllWorldScalesAndSurvivesCacheReload(@TempDir Path tempDir) throws IOException {
+        BadTerrainTileRegistry.initialize(prepareGameDir(tempDir));
+        for (int zoom = 8; zoom <= 12; zoom++) {
+            var point = EarthGenConfig.geoToBlock(73.0, -98.0, zoom).orElseThrow();
+            TileKey tile = EarthGenConfig.projectBlockToTerrainTile(point.x(), point.z(), zoom).orElseThrow().tileKey();
+            assertEquals(7, BadTerrainTileRegistry.sourceZoomFor(zoom, tile).orElseThrow());
+        }
+        BadTerrainTileRegistry.flushCacheForTesting();
+        BadTerrainTileRegistry.resetForTesting();
+        BadTerrainTileRegistry.initialize(prepareGameDir(tempDir));
+        BadTerrainTileRegistry.validateStartupRegistry();
+        assertEquals(5, BadTerrainTileRegistry.memoizedTargetTileCountForTesting());
+        var point = EarthGenConfig.geoToBlock(73.0, -98.0, 8).orElseThrow();
+        TileKey tile = EarthGenConfig.projectBlockToTerrainTile(point.x(), point.z(), 8).orElseThrow().tileKey();
+        assertEquals(7, BadTerrainTileRegistry.sourceZoomFor(8, tile).orElseThrow());
+    }
+
+    @Test
+    void externalZoomSevenRuleOverridesBundledZoomEightInRuntimeIndex(@TempDir Path tempDir) throws IOException {
+        Path gameDir = prepareGameDir(tempDir);
+        Files.writeString(
+            gameDir.resolve("config").resolve(BadTerrainTileRegistry.EXTERNAL_CONFIG_FILE_NAME),
+            featureCollection(polygonFeature(7, 9, 9, tilePolygonCoordinates(9, 306, 200))),
+            StandardCharsets.UTF_8
+        );
+        BadTerrainTileRegistry.initialize(gameDir);
+        assertEquals(7, BadTerrainTileRegistry.sourceZoomFor(9, new TileKey(306, 200)).orElseThrow());
+    }
+
+    @Test
+    void sourceZoomSevenDoesNotPermitUnsupportedWorldZoomsOrUnverifiedSources() {
+        assertThrows(IllegalStateException.class, () -> BadTerrainTileRegistry.parseMappingsGeoJson(
+            new StringReader(featureCollection(polygonFeature(6, 8, 8, tilePolygonCoordinates(8, 59, 50))))
+        ));
+        assertThrows(IllegalStateException.class, () -> BadTerrainTileRegistry.parseMappingsGeoJson(
+            new StringReader(featureCollection(polygonFeature(7, 7, 8, tilePolygonCoordinates(8, 59, 50))))
+        ));
+        assertThrows(IllegalArgumentException.class, () -> EarthGenConfig.validateZoom(7));
     }
 
     @Test

@@ -112,6 +112,24 @@ class OceanBathymetryRecoveryTest {
     }
 
     @Test
+    void worldZoomEightInterpolatesZoomSevenAcrossSourceTileEdges() {
+        int zoom = 8;
+        Set<TileKey> tiles = new HashSet<>();
+        OptionalDouble recovered = OceanBathymetryRecovery.sampleBilinearMeters(
+            blockFromGlobalPixel(511, zoom), blockFromGlobalPixel(511, zoom), zoom, 7,
+            (tileKey, localX, localY) -> {
+                tiles.add(tileKey);
+                int x = tileKey.x() * EarthGenConfig.TILE_SIZE + localX;
+                int y = tileKey.y() * EarthGenConfig.TILE_SIZE + localY;
+                return -(x + 2.0 * y);
+            },
+            OceanBathymetryRecovery.InterpolationClamp.OCEAN_ONLY
+        );
+        assertEquals(-766.5, recovered.orElseThrow(), 1e-9);
+        assertEquals(Set.of(new TileKey(0, 0), new TileKey(1, 0), new TileKey(0, 1), new TileKey(1, 1)), tiles);
+    }
+
+    @Test
     void bilinearCrossesTileBoundaries() {
         int zoom = 12;
         int blockX = blockFromGlobalPixel(1022, zoom);

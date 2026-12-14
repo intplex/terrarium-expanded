@@ -314,7 +314,7 @@ public final class BadTerrainTileRegistry {
                 int tileX = input.readInt();
                 int tileY = input.readInt();
                 int sourceZoom = input.readInt();
-                if (!EarthGenConfig.isSupportedZoom(targetZoom) || !EarthGenConfig.isSupportedZoom(sourceZoom)) {
+                if (!EarthGenConfig.isSupportedZoom(targetZoom) || !TerrainSourceZoom.isSupported(sourceZoom)) {
                     continue;
                 }
                 if (sourceZoom >= targetZoom) {
@@ -413,7 +413,7 @@ public final class BadTerrainTileRegistry {
 
                 JsonObject geometry = requireObject(feature.get("geometry"), featureContext + " geometry");
                 JsonObject properties = requireObject(feature.get("properties"), featureContext + " properties");
-                int sourceZoom = requireZoom(properties, "source_zoom", featureContext);
+                int sourceZoom = requireSourceZoom(properties, "source_zoom", featureContext);
                 int minTargetZoom = optionalZoom(properties, "min_target_zoom", DEFAULT_MIN_TARGET_ZOOM, featureContext);
                 int maxTargetZoom = optionalZoom(properties, "max_target_zoom", EarthGenConfig.MAX_ZOOM, featureContext);
 
@@ -633,13 +633,17 @@ public final class BadTerrainTileRegistry {
         return value;
     }
 
-    private static int requireZoom(JsonObject object, String key, String context) {
+    private static int requireSourceZoom(JsonObject object, String key, String context) {
         JsonElement element = object.get(key);
         if (element == null || element.isJsonNull()) {
             throw new IllegalStateException(context + " missing required property " + key);
         }
         int zoom = requireInteger(element, context + " property " + key);
-        return validateSupportedZoom(zoom, context + " property " + key);
+        try {
+            return TerrainSourceZoom.validate(zoom);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException(context + " property " + key + ": " + exception.getMessage(), exception);
+        }
     }
 
     private static int optionalZoom(JsonObject object, String key, int defaultValue, String context) {
@@ -933,7 +937,7 @@ public final class BadTerrainTileRegistry {
                         }
                         if (bestSourceZoom == NO_SOURCE_ZOOM || polygon.sourceZoom() < bestSourceZoom) {
                             bestSourceZoom = polygon.sourceZoom();
-                            if (bestSourceZoom == EarthGenConfig.MIN_ZOOM) {
+                            if (bestSourceZoom == TerrainSourceZoom.MIN_ZOOM) {
                                 return bestSourceZoom;
                             }
                         }

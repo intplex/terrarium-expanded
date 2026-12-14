@@ -159,7 +159,7 @@ final class EarthRuntimeServices {
     }
 
     TerrariumTileService terrainSourceTileService(int zoom) {
-        int validatedZoom = EarthGenConfig.validateZoom(zoom);
+        int validatedZoom = TerrainSourceZoom.validate(zoom);
         if (tileService != null && tileService.zoom() == validatedZoom) {
             return tileService;
         }

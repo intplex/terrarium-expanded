@@ -80,6 +80,8 @@ class TerrainServicesRuntimeContextTest {
         EarthRuntimeContext context = TerrainServices.requireContext();
 
         assertNull(context.services().terrainSourceTileService(10));
+        assertNotNull(context.services().terrainSourceTileService(7));
+        assertEquals(7, context.services().terrainSourceTileService(7).zoom());
     }
 
     @Test
@@ -299,11 +301,14 @@ class TerrainServicesRuntimeContextTest {
 
         TerrariumTileService sourceZoomTen = context.services().recoveryTileService();
         TerrariumTileService sourceZoomEight = context.services().terrainSourceTileService(8);
+        TerrariumTileService sourceZoomSeven = context.services().terrainSourceTileService(7);
         assertNotNull(sourceZoomTen);
         assertNotNull(sourceZoomEight);
+        assertNotNull(sourceZoomSeven);
         assertEquals(
             recoveryBudget,
             sourceZoomTen.configuredMemoryCacheMaxWeightBytes() + sourceZoomEight.configuredMemoryCacheMaxWeightBytes()
+                + sourceZoomSeven.configuredMemoryCacheMaxWeightBytes()
         );
         assertEquals(31, sourceZoomTen.configuredMemoryCacheTtlSeconds());
         assertEquals(2, sourceZoomTen.configuredPrefetchRadius());
