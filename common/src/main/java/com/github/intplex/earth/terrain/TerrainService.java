@@ -52,6 +52,16 @@ public final class TerrainService {
         return resolvedY == OUT_OF_BOUNDS_SOLID_TOP_Y ? EarthGenConfig.MIN_TERRAIN_Y : resolvedY;
     }
 
+    /** Source ocean classification, before artificial inland beds lower terrain. */
+    public static boolean isOceanAtXZ(int blockX, int blockZ) {
+        return snapshotFor(blockX, blockZ).oceanAt(blockX, blockZ);
+    }
+
+    /** Observed low-relief source-water interior, excluding resolved complete small lakes. */
+    public static boolean isInlandWaterInteriorAtXZ(int blockX, int blockZ) {
+        return snapshotFor(blockX, blockZ).inlandWaterInteriorAt(blockX, blockZ);
+    }
+
     public static int inlandWaterSurfaceYAtXZ(int blockX, int blockZ) {
         return snapshotFor(blockX, blockZ).resolveWaterSurfaceY(blockX, blockZ);
     }
@@ -96,6 +106,7 @@ public final class TerrainService {
 
     static RuntimeState newRuntimeState(TerrariumRuntimeConfig runtimeConfig, InlandWaterSettings inlandWater) {
         TerrariumRuntimeConfig.SamplingConfig samplingConfig = runtimeConfig.sampling();
+        long lakeBudgetBytes = Math.max(1L, Math.min(1_048_576L, runtimeConfig.snapshotBudgetBytes() / 16L));
         return new RuntimeState(
             inlandWater,
             SurfaceWaterCoverageSettings.DEFAULT,
@@ -106,9 +117,10 @@ public final class TerrainService {
             new BoundedDedupeSet<>(8192),
             ThreadLocal.withInitial(HotSnapshotCache::new),
             new ChunkSnapshotCache(
-                runtimeConfig.snapshotBudgetBytes(),
+                runtimeConfig.snapshotBudgetBytes() - lakeBudgetBytes,
                 runtimeConfig.snapshotTtlSeconds()
             ),
+            new InlandLakeResolver(lakeBudgetBytes, runtimeConfig.snapshotTtlSeconds()),
             samplingConfig.chunkLocalCacheEntries(),
             samplingConfig.biomeLocalCacheEntries(),
             samplingConfig.threadLocalIdleSeconds()
@@ -177,6 +189,7 @@ public final class TerrainService {
         private final BoundedDedupeSet<BadTerrainTileRegistry.TargetTile> loggedBadTerrainReplacementFailures;
         private final ThreadLocal<HotSnapshotCache> hotSnapshots;
         private final ChunkSnapshotCache snapshotCache;
+        private final InlandLakeResolver inlandLakeResolver;
         private final int chunkLocalCacheEntries;
         private final int biomeLocalCacheEntries;
         private final int threadLocalIdleSeconds;
@@ -191,6 +204,7 @@ public final class TerrainService {
             BoundedDedupeSet<BadTerrainTileRegistry.TargetTile> loggedBadTerrainReplacementFailures,
             ThreadLocal<HotSnapshotCache> hotSnapshots,
             ChunkSnapshotCache snapshotCache,
+            InlandLakeResolver inlandLakeResolver,
             int chunkLocalCacheEntries,
             int biomeLocalCacheEntries,
             int threadLocalIdleSeconds
@@ -204,6 +218,7 @@ public final class TerrainService {
             this.loggedBadTerrainReplacementFailures = loggedBadTerrainReplacementFailures;
             this.hotSnapshots = hotSnapshots;
             this.snapshotCache = snapshotCache;
+            this.inlandLakeResolver = inlandLakeResolver;
             this.chunkLocalCacheEntries = Math.max(1, chunkLocalCacheEntries);
             this.biomeLocalCacheEntries = Math.max(1, biomeLocalCacheEntries);
             this.threadLocalIdleSeconds = Math.max(0, threadLocalIdleSeconds);
@@ -245,6 +260,10 @@ public final class TerrainService {
             return snapshotCache;
         }
 
+        InlandLakeResolver inlandLakeResolver() {
+            return inlandLakeResolver;
+        }
+
         long snapshotCacheMaxWeightBytes() {
             return snapshotCache.maxWeightBytes();
         }
@@ -272,6 +291,7 @@ public final class TerrainService {
         void clear() {
             hotSnapshots.remove();
             snapshotCache.clear();
+            inlandLakeResolver.clear();
             knownMissingSurfaceWaterTiles.clear();
             loggedFailedSurfaceWaterTiles.clear();
             loggedTerrainTileFailures.clear();

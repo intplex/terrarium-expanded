@@ -2,6 +2,7 @@ package com.github.intplex.earth.terrain;
 
 import java.util.Objects;
 import java.util.function.IntBinaryOperator;
+import java.util.function.BiPredicate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -25,7 +26,8 @@ public final class EarthTerrainEnvelopePostProcessor {
             chunkAccess,
             seaLevel,
             oceanFluid,
-            TerrainService::effectiveSolidTopYAtXZ
+            TerrainService::effectiveSolidTopYAtXZ,
+            TerrainService::isOceanAtXZ
         );
     }
 
@@ -35,9 +37,20 @@ public final class EarthTerrainEnvelopePostProcessor {
         BlockState oceanFluid,
         IntBinaryOperator solidTopAt
     ) {
+        enforceChunk(chunkAccess, seaLevel, oceanFluid, solidTopAt, (x, z) -> true);
+    }
+
+    static void enforceChunk(
+        ChunkAccess chunkAccess,
+        int seaLevel,
+        BlockState oceanFluid,
+        IntBinaryOperator solidTopAt,
+        BiPredicate<Integer, Integer> oceanAt
+    ) {
         Objects.requireNonNull(chunkAccess, "chunkAccess");
         Objects.requireNonNull(oceanFluid, "oceanFluid");
         Objects.requireNonNull(solidTopAt, "solidTopAt");
+        Objects.requireNonNull(oceanAt, "oceanAt");
 
         int minY = chunkAccess.getMinY();
         int maxY = chunkAccess.getMaxY() + 1;
@@ -56,6 +69,7 @@ public final class EarthTerrainEnvelopePostProcessor {
             for (int localZ = 0; localZ < 16; localZ++) {
                 int blockZ = chunkMinZ + localZ;
                 int solidTopY = solidTopAt.applyAsInt(blockX, blockZ);
+                boolean ocean = oceanAt.test(blockX, blockZ);
                 int startY = Math.max(minY, solidTopY + 1);
                 if (startY >= maxY) {
                     continue;
@@ -68,7 +82,7 @@ public final class EarthTerrainEnvelopePostProcessor {
                 );
                 int endY = Math.min(maxY - 1, Math.max(generatedTopY, seaLevel - 1));
                 for (int y = startY; y <= endY; y++) {
-                    BlockState expectedState = stateAboveSurface(y, seaLevel, oceanFluid);
+                    BlockState expectedState = ocean ? stateAboveSurface(y, seaLevel, oceanFluid) : AIR;
                     mutablePos.set(blockX, y, blockZ);
                     if (!chunkAccess.getBlockState(mutablePos).equals(expectedState)) {
                         chunkAccess.setBlockState(mutablePos, expectedState, 0);

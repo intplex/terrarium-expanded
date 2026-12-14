@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TerrainServicesRuntimeContextTest {
     @TempDir
@@ -36,6 +37,24 @@ class TerrainServicesRuntimeContextTest {
 
         EarthRuntimeContext switched = TerrainServices.requireContext();
         assertNotSame(initial, switched);
+    }
+
+    @Test
+    void lakeDecisionsAreBoundedClearedAndIsolatedBetweenProfiles() {
+        TerrainServices.bootstrap(tempDir);
+        EarthRuntimeContext initial = TerrainServices.requireContext();
+        InlandLakeResolver resolver = initial.terrainRuntimeState().inlandLakeResolver();
+        resolver.resolve(1, 1, (x, z) -> new EarthSamplingResult.TerrainProbe(
+            true, 90, false, x >= 0 && x < 10 && z >= 0 && z < 10, true
+        ));
+        assertTrue(resolver.currentWeightBytes() > 0);
+        assertTrue(resolver.currentWeightBytes() <= resolver.maxWeightBytes());
+        initial.clearCaches();
+        assertEquals(0, resolver.currentWeightBytes());
+        TerrainServices.syncEarthSettings(
+            EarthGenConfig.DEFAULT_ZOOM + 1, EarthGenConfig.DEFAULT_MAX_MOUNTAIN_Y, EarthGenConfig.DEFAULT_OCEAN_FLOOR_Y
+        );
+        assertNotSame(resolver, TerrainServices.requireContext().terrainRuntimeState().inlandLakeResolver());
     }
 
     @Test
@@ -286,7 +305,8 @@ class TerrainServicesRuntimeContextTest {
         long surfaceBudget = unit * 3L;
         long ecoregionBudget = unit;
 
-        assertEquals(config.snapshotBudgetBytes(), context.terrainRuntimeState().snapshotCacheMaxWeightBytes());
+        assertEquals(config.snapshotBudgetBytes(), context.terrainRuntimeState().snapshotCacheMaxWeightBytes()
+            + context.terrainRuntimeState().inlandLakeResolver().maxWeightBytes());
         assertEquals(90, context.terrainRuntimeState().snapshotCacheTtlSeconds());
         assertEquals(18, context.terrainRuntimeState().chunkLocalCacheEntries());
         assertEquals(5, context.terrainRuntimeState().biomeLocalCacheEntries());

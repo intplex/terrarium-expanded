@@ -4,10 +4,52 @@ import com.github.intplex.earth.EarthGenConfig;
 import java.util.Arrays;
 
 final class InlandWaterAnalysis {
+    static final int INTERIOR_CERTIFICATE_RADIUS = 4;
+    private static final int INTERIOR_MAX_HEAD_SPREAD = 2;
     private static final int MAX_INTERIOR_DEPTH_BONUS = 6;
     private static final int DEPTH_STEP_DISTANCE_BLOCKS = 2;
 
     private InlandWaterAnalysis() {
+    }
+
+    /**
+     * A source-water interior certificate, independent of actual carved beds or
+     * complete-component lake classification. The full diamond must be known
+     * inland water; a chunk/window edge is never accepted as observed water.
+     */
+    static boolean isInlandWaterInteriorFlat(
+        boolean[] inBounds,
+        boolean[] waterDataAvailable,
+        int[] rawMappedY,
+        boolean[] oceanMask,
+        boolean[] rawWaterMask,
+        int stride,
+        int centerX,
+        int centerZ
+    ) {
+        int sizeX = rawMappedY.length / stride;
+        int minHead = Integer.MAX_VALUE;
+        int maxHead = Integer.MIN_VALUE;
+        for (int dx = -INTERIOR_CERTIFICATE_RADIUS; dx <= INTERIOR_CERTIFICATE_RADIUS; dx++) {
+            int remaining = INTERIOR_CERTIFICATE_RADIUS - Math.abs(dx);
+            for (int dz = -remaining; dz <= remaining; dz++) {
+                int x = centerX + dx;
+                int z = centerZ + dz;
+                if (x < 0 || x >= sizeX || z < 0 || z >= stride) {
+                    return false;
+                }
+                int index = x * stride + z;
+                if (!inBounds[index] || !waterDataAvailable[index] || oceanMask[index] || !rawWaterMask[index]) {
+                    return false;
+                }
+                minHead = Math.min(minHead, rawMappedY[index]);
+                maxHead = Math.max(maxHead, rawMappedY[index]);
+                if (maxHead - minHead > INTERIOR_MAX_HEAD_SPREAD) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     static Result analyze(

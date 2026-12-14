@@ -92,8 +92,9 @@ abstract class NoiseBasedChunkGeneratorMixin {
         BlockState surfaceFluid = generator.generatorSettings().value().defaultFluid();
         boolean includeInlandWater = InlandWaterChunkPostProcessor.shouldProcess(generator);
 
-        // Carvers run after the initial noise-envelope pass. Reassert the
-        // surface water first, then flood only cave air connected to it.
+        // Carvers can open an inland bed after the initial noise fill. Preserve
+        // that opening, schedule surviving lake rims for ordinary flow, and
+        // reserve source-producing cave flooding for actual ocean columns.
         EarthTerrainEnvelopePostProcessor.enforceChunk(
             chunkAccess,
             earthBiomeSource.seaLevel(),
@@ -101,12 +102,12 @@ abstract class NoiseBasedChunkGeneratorMixin {
         );
         if (includeInlandWater) {
             InlandWaterChunkPostProcessor.fillChunk(chunkAccess);
+            InlandWaterChunkPostProcessor.scheduleFluidUpdates(chunkAccess);
         }
-        EarthSurfaceWaterCavePostProcessor.floodSurfaceConnectedCaves(
+        EarthSurfaceWaterCavePostProcessor.floodOceanConnectedCaves(
             chunkAccess,
             earthBiomeSource.seaLevel(),
-            surfaceFluid,
-            includeInlandWater
+            surfaceFluid
         );
     }
 

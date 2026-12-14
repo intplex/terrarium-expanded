@@ -24,26 +24,25 @@ public final class EarthSurfaceWaterCavePostProcessor {
     }
 
     /**
-     * Floods air carved into a surface ocean, lake, or river. Propagation is
-     * connectivity-based and capped by each column's mapped water or terrain
-     * surface. Dry terrain roofs restrict eligible cells without lowering the
-     * source head; lower mapped water surfaces still limit that head. Existing
-     * exposed fluid fronts are scheduled for normal fluid propagation.
+     * Floods air carved into a surface ocean. Inland water gives priority to
+     * actual cave openings and is handled separately without source flooding.
+     * Ocean propagation follows actual connectivity and is capped by each
+     * column's mapped ocean or terrain surface. Dry terrain roofs restrict
+     * eligible cells without lowering the source head. Existing exposed fluid
+     * fronts are scheduled for normal fluid propagation.
      */
-    public static int floodSurfaceConnectedCaves(
+    public static int floodOceanConnectedCaves(
         ChunkAccess chunkAccess,
         int seaLevel,
-        BlockState surfaceFluid,
-        boolean includeInlandWater
+        BlockState surfaceFluid
     ) {
         return floodSurfaceConnectedCaves(
             chunkAccess,
             surfaceFluid,
-            (blockX, blockZ) -> surfaceWaterYAt(
-                blockX,
-                blockZ,
+            (blockX, blockZ) -> oceanSurfaceYAt(
+                TerrainService.effectiveSolidTopYAtXZ(blockX, blockZ),
                 seaLevel,
-                includeInlandWater
+                TerrainService.isOceanAtXZ(blockX, blockZ)
             ),
             TerrainService::effectiveSolidTopYAtXZ
         );
@@ -214,27 +213,12 @@ public final class EarthSurfaceWaterCavePostProcessor {
         return filledBlocks;
     }
 
-    private static int surfaceWaterYAt(
-        int blockX,
-        int blockZ,
+    static int oceanSurfaceYAt(
+        int solidTopY,
         int seaLevel,
-        boolean includeInlandWater
+        boolean ocean
     ) {
-        int surfaceY = NO_SURFACE_WATER;
-        int solidTopY = TerrainService.effectiveSolidTopYAtXZ(blockX, blockZ);
-        if (solidTopY < seaLevel - 1) {
-            surfaceY = seaLevel - 1;
-        }
-        if (
-            includeInlandWater
-                && TerrainService.inlandWaterKindAtXZ(blockX, blockZ) != WaterBodyKind.NONE
-        ) {
-            surfaceY = Math.max(
-                surfaceY,
-                TerrainService.inlandWaterSurfaceYAtXZ(blockX, blockZ)
-            );
-        }
-        return surfaceY;
+        return ocean && solidTopY < seaLevel - 1 ? seaLevel - 1 : NO_SURFACE_WATER;
     }
 
     private static void tryReach(
@@ -318,8 +302,8 @@ public final class EarthSurfaceWaterCavePostProcessor {
         }
 
         private boolean needsFluidUpdate(int neighborX, int blockY, int neighborZ) {
-            // Inland-water placement always supplies WATER, even when a custom
-            // generator's default fluid belongs to another family.
+            // The generic mapped-profile API only guarantees the usual water
+            // family. Other default fluids retain conservative boundary ticks.
             if (!mappedBandMatchesFluid) {
                 return true;
             }
@@ -346,7 +330,7 @@ public final class EarthSurfaceWaterCavePostProcessor {
             if (waterSurface < minY || waterSurface >= maxY || solidTop < minY || solidTop >= maxY) {
                 return true;
             }
-            // The envelope/inland pass guarantees fluid only in this band.
+            // The envelope pass guarantees ocean fluid only in this band.
             // At or below the mapped floor a carved opening is still possible;
             // above the head a waterfall is possible. Both need normal ticks.
             return blockY <= solidTop || blockY > waterSurface;

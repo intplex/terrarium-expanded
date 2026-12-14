@@ -12,6 +12,7 @@ final class TerrainChunkSnapshot implements WeightedCacheValue {
     private final short[] waterSurfaceY;
     private final long[] oceanMaskBits;
     private final long[] inlandMaskBits;
+    private final long[] inlandWaterInteriorBits;
     private final byte[] waterKindOrdinals;
     private final float[] continentalness;
     private final float[] erosion;
@@ -26,6 +27,7 @@ final class TerrainChunkSnapshot implements WeightedCacheValue {
         short[] waterSurfaceY,
         long[] oceanMaskBits,
         long[] inlandMaskBits,
+        long[] inlandWaterInteriorBits,
         byte[] waterKindOrdinals,
         float[] continentalness,
         float[] erosion,
@@ -39,6 +41,7 @@ final class TerrainChunkSnapshot implements WeightedCacheValue {
         this.waterSurfaceY = waterSurfaceY;
         this.oceanMaskBits = oceanMaskBits;
         this.inlandMaskBits = inlandMaskBits;
+        this.inlandWaterInteriorBits = inlandWaterInteriorBits;
         this.waterKindOrdinals = waterKindOrdinals;
         this.continentalness = continentalness;
         this.erosion = erosion;
@@ -117,6 +120,11 @@ final class TerrainChunkSnapshot implements WeightedCacheValue {
         return getBit(inlandMaskBits, index);
     }
 
+    boolean inlandWaterInteriorAt(int blockX, int blockZ) {
+        int index = localIndexOrNegative(blockX, blockZ);
+        return index >= 0 && getBit(inlandWaterInteriorBits, index);
+    }
+
     private int localIndexUnchecked(int blockX, int blockZ) {
         return localIndex(blockX - chunkMinX, blockZ - chunkMinZ);
     }
@@ -159,6 +167,7 @@ final class TerrainChunkSnapshot implements WeightedCacheValue {
             + waterSurfaceY.length * Short.BYTES
             + oceanMaskBits.length * Long.BYTES
             + inlandMaskBits.length * Long.BYTES
+            + inlandWaterInteriorBits.length * Long.BYTES
             + waterKindOrdinals.length
             + continentalness.length * Float.BYTES
             + erosion.length * Float.BYTES

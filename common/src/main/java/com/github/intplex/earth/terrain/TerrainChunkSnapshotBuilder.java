@@ -23,6 +23,7 @@ final class TerrainChunkSnapshotBuilder {
         short[] waterSurfaceY = new short[chunkCellCount];
         long[] oceanMaskBits = new long[chunkBitWords];
         long[] inlandMaskBits = new long[chunkBitWords];
+        long[] inlandWaterInteriorBits = new long[chunkBitWords];
         byte[] waterKindOrdinals = new byte[chunkCellCount];
         float[] continentalness = new float[chunkCellCount];
         float[] erosion = new float[chunkCellCount];
@@ -33,6 +34,7 @@ final class TerrainChunkSnapshotBuilder {
         int[] sampleTerrainY = scratch.sampleTerrainY;
         boolean[] sampleOceanMask = scratch.sampleOceanMask;
         boolean[] sampleRawWaterMask = scratch.sampleRawWaterMask;
+        boolean[] sampleWaterDataAvailable = scratch.sampleWaterDataAvailable;
         EarthSamplingFacade.MutableTerrainProbe sampleProbe = scratch.sampleProbe;
 
         EarthSamplingFacade.LocalTileCaches tileCaches = EarthSamplingFacade.chunkLocalCaches();
@@ -49,8 +51,24 @@ final class TerrainChunkSnapshotBuilder {
                 sampleTerrainY[sampleIndex] = sampleProbe.terrainY();
                 sampleOceanMask[sampleIndex] = sampleProbe.ocean();
                 sampleRawWaterMask[sampleIndex] = sampleProbe.rawSurfaceWater();
+                sampleWaterDataAvailable[sampleIndex] = sampleProbe.surfaceWaterDataAvailable();
                 if (sampleProbe.inBounds() && runtimeState.inlandWaterSettings().enabled() && !sampleProbe.surfaceWaterDataAvailable()) {
                     waterDataComplete = false;
+                }
+            }
+        }
+
+        // Use the raw mapped heads before terrain spike suppression or lake
+        // coherence changes. The existing margin supplies every observation;
+        // certifying water interiors performs no extra source queries.
+        if (waterDataComplete && runtimeState.inlandWaterSettings().enabled()) {
+            for (int localX = 0; localX < TerrainService.CHUNK_WIDTH; localX++) {
+                for (int localZ = 0; localZ < TerrainService.CHUNK_WIDTH; localZ++) {
+                    boolean interior = InlandWaterAnalysis.isInlandWaterInteriorFlat(
+                        sampleInBounds, sampleWaterDataAvailable, sampleTerrainY, sampleOceanMask, sampleRawWaterMask,
+                        SAMPLE_GRID_SIZE, localX + SAMPLE_GRID_MARGIN, localZ + SAMPLE_GRID_MARGIN
+                    );
+                    TerrainChunkSnapshot.setBit(inlandWaterInteriorBits, localIndex(localX, localZ), interior);
                 }
             }
         }
@@ -72,6 +90,9 @@ final class TerrainChunkSnapshotBuilder {
                 WATER_ANALYSIS_END_EXCLUSIVE
             );
 
+        InlandLakeResolver.SourceSampler lakeSampler = (x, z) ->
+            EarthSamplingFacade.sampleTerrain(context, x, z, tileCaches);
+
         for (int localX = 0; localX < TerrainService.CHUNK_WIDTH; localX++) {
             int centerSampleX = localX + SAMPLE_GRID_MARGIN;
             for (int localZ = 0; localZ < TerrainService.CHUNK_WIDTH; localZ++) {
@@ -81,6 +102,27 @@ final class TerrainChunkSnapshotBuilder {
 
                 boolean centerInBounds = sampleInBounds[centerSampleIndex];
                 int centerY = sampleTerrainY[centerSampleIndex];
+
+                if (waterResult.inlandMask()[centerSampleIndex]) {
+                    InlandLakeResolver.Decision lake = runtimeState.inlandLakeResolver().resolve(
+                        chunkMinX + localX, chunkMinZ + localZ, lakeSampler
+                    );
+                    if (lake.kind() == WaterBodyKind.LAKE) {
+                        waterResult.waterKind()[centerSampleIndex] = WaterBodyKind.LAKE;
+                        waterResult.waterSurfaceY()[centerSampleIndex] = lake.surfaceY();
+                        waterResult.effectiveSolidTopY()[centerSampleIndex] = Math.min(
+                            waterResult.effectiveSolidTopY()[centerSampleIndex], lake.surfaceY() - 1
+                        );
+                    }
+                }
+
+                // A positively resolved complete small lake keeps cave-first
+                // behavior, including its otherwise flat source-water core.
+                // The local certificate protects broad/unresolved interiors;
+                // the fallback RIVER label is not geographic river identity.
+                if (waterResult.waterKind()[centerSampleIndex] == WaterBodyKind.LAKE) {
+                    TerrainChunkSnapshot.setBit(inlandWaterInteriorBits, localIndex, false);
+                }
 
                 TerrainChunkSnapshot.setBit(inBoundsBits, localIndex, centerInBounds);
                 rawTerrainY[localIndex] = (short) (centerInBounds ? centerY : EarthGenConfig.MIN_Y);
@@ -120,6 +162,7 @@ final class TerrainChunkSnapshotBuilder {
             waterSurfaceY,
             oceanMaskBits,
             inlandMaskBits,
+            inlandWaterInteriorBits,
             waterKindOrdinals,
             continentalness,
             erosion,
@@ -155,6 +198,7 @@ final class TerrainChunkSnapshotBuilder {
         private final int[] sampleTerrainY = new int[SAMPLE_GRID_SIZE * SAMPLE_GRID_SIZE];
         private final boolean[] sampleOceanMask = new boolean[SAMPLE_GRID_SIZE * SAMPLE_GRID_SIZE];
         private final boolean[] sampleRawWaterMask = new boolean[SAMPLE_GRID_SIZE * SAMPLE_GRID_SIZE];
+        private final boolean[] sampleWaterDataAvailable = new boolean[SAMPLE_GRID_SIZE * SAMPLE_GRID_SIZE];
         private final boolean[] noInlandMask = new boolean[SAMPLE_GRID_SIZE * SAMPLE_GRID_SIZE];
         private final WaterBodyKind[] noInlandWaterKind = new WaterBodyKind[SAMPLE_GRID_SIZE * SAMPLE_GRID_SIZE];
         private final int[] noInlandWaterSurfaceY = new int[SAMPLE_GRID_SIZE * SAMPLE_GRID_SIZE];

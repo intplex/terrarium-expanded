@@ -106,14 +106,21 @@ Terrain/runtime caches are cleared on:
 7. Convert meters to terrain Y with `EarthGenConfig.mapMetersToTerrainY` (uses active `max_mountain_y` / `ocean_floor_y` / `sea_level` plus independent above/below height modes).
 8. Build per-chunk snapshots in `TerrainChunkSnapshotBuilder`:
    - sample grid: `40 x 40` (16x16 chunk plus relief margin)
+   - inland-water interior certificate from raw mapped heads and source coverage, before terrain or lake-level smoothing
    - spike suppression via `TerrainMetricsKernel.suppressIsolatedSpikes`
    - channel metrics via `TerrainMetricsKernel.computeMetricsAt`
-9. Inland-water analysis (`InlandWaterAnalysis`) computes water mask/kind/surface Y/effective solid top.
-10. Post-noise envelope enforcement (`EarthTerrainEnvelopePostProcessor`) removes any vanilla aquifer barriers or other noise-stage blocks above the exact mapped Earth solid top, restoring ocean fluid below sea level and air at/above sea level.
-11. Post-noise inland-water fill (`InlandWaterChunkPostProcessor`) writes water blocks for inland columns.
-12. After AIR carvers finish, the terrain envelope and inland surface water are reasserted, then `EarthSurfaceWaterCavePostProcessor` fills open air and passable same-family fluid connected to an ocean, mapped lake, or mapped river within the generating chunk. Each column's mapped water or terrain surface limits eligible voxels. A low dry terrain roof does not lower the incoming water head; a lower mapped water surface still does. Collision-bearing waterlogged blocks are barriers. Air above the local ceiling, sealed caves, solids, lava, and other fluid families are preserved by this source-water pass.
+9. Inland-water analysis (`InlandWaterAnalysis`) computes water coverage and bed depth. `InlandLakeResolver` additionally resolves small, complete source-water components with broad interiors and low relief. Eligible components share one median mapped water level and a source-coordinate identity across chunk boundaries. Narrow, steep, oversized, ocean-connected or unresolved components retain per-column river behavior. The resolver reads source samples directly rather than acquiring neighboring chunk snapshots.
+10. Post-noise envelope enforcement (`EarthTerrainEnvelopePostProcessor`) removes any vanilla aquifer barriers or other noise-stage blocks above the exact mapped Earth solid top. Ocean-mask columns receive ocean fluid below sea level; land receives air. Lowering an inland lake bed below sea level does not turn that column into an ocean.
+11. Post-noise inland-water fill (`InlandWaterChunkPostProcessor`) retains the mapped source-water band above an actual closed upper collision face or in an eligible source-water interior. An eligible interior with an open bed also fills its actual vertical air/passable-water shaft down to the first barrier or build minimum. A sealed cave beneath an intact bed remains sealed. Complete small lakes and shore or mixed-source bed openings retain cave priority over the mapped inland band.
+12. After AIR carvers finish, the envelope and inland bed policy run again. A complete-small-lake or shore/mixed bed breach drains ordinary water from its mapped band; an eligible interior preserves its water band and connected vertical shaft. Retained source fronts receive normal flowing/falling water updates beside openings and other fluid families. Inland sources do not seed a lateral source flood into surrounding dryland caves. `EarthSurfaceWaterCavePostProcessor` separately fills open air and passable same-family fluid connected to an ocean within the generating chunk. Each column's mapped ocean or terrain surface limits eligible voxels; low dry roofs preserve the incoming ocean head. Collision-bearing waterlogged blocks are barriers. Air above the local ceiling, sealed caves, solids, lava, and other fluid families are preserved by the ocean source-water pass.
 
 Note: if any in-bounds sample in a snapshot lacks usable surface-water data, inland-water fill is disabled for that snapshot.
+
+The source-water interior test requires all 41 cells in a Manhattan-radius-4 neighborhood to be known in-bounds inland water at the configured `min_water_months`, with no ocean-mask cells and at most two blocks of raw mapped-height spread. It uses the existing snapshot margin before terrain/lake smoothing and performs no extra source I/O. After component resolution, positively identified complete small `LAKE` components are excluded from interior submersion so their cave openings remain open rather than leaving isolated water pillars in an exposed cavity. The stored `inlandWaterInterior` flag includes this exclusion. Broad or unresolved source-water interiors can retain continuous surface water over carved beds even when the lake-level resolver falls back to local heights; the fallback `RIVER` label does not establish geographic river identity. This policy records source geometry and component decisions rather than actual cave blocks or geographic lake IDs. Source-based diagnostics retain the mapped band bounds; the lower extent of a carved vertical shaft depends on actual block barriers and must be measured from generated blocks. Normal fluid ticks can carry flowing/falling water beyond the source mask.
+
+Lake decisions use complete four-neighbor water components, capped at 4,096 wet cells and 128 blocks per axis. Conservative geometry, elevation-spread and bank-height checks prevent narrow rivers or water with an unobserved shoreline from being flattened. A chosen lake level cannot exceed the lowest observed dry bank. Existing lower beds are retained, while beds above the new water level are cut enough to hold water. These are source-derived lake candidates, not authoritative geographic lake IDs. This policy does not infer a level for an arbitrarily large lake or a connected river network.
+
+The lake-decision cache reserves at most 1 MiB, or one sixteenth of the configured snapshot budget, within the existing snapshot memory domain. It follows runtime clearing and snapshot TTL expiry. Component decisions do not depend on chunk request order or the subset visible inside a chunk's `40 x 40` sample window. Source data failures still propagate; unavailable component boundaries remain unresolved.
 
 ## Biome Selection Pipeline
 
@@ -167,19 +174,21 @@ Settings:
 - `caves`:
   - vanilla noise caves and biome-provided vanilla/modded carvers are clipped by the Earth terrain surface
 - after AIR carving, regardless of aquifer mode:
-  - an air cave or canyon that actually opens into an ocean or mapped inland-water body is filled with source water up to that body's surface
-  - every surface-water column retains its own mapped height; a higher sample cannot create a raised sheet over lower lake columns or dry shoreline
-  - connectivity, rather than the column's biome, controls this repair, so a sealed dry cave is not flooded merely because it lies beneath water
+  - an air cave or canyon that actually opens into an ocean is filled with source water up to sea level
+  - inland water retains its mapped band above a closed bed or in an eligible source-water interior; eligible interiors fill actual vertical bed openings down to the first barrier, while complete-small-lake and shore/mixed breaches drain their artificial band
+  - ordinary AIR, CAVE_AIR, and fluid openings are recognized from actual block collision geometry, without relying on the column's biome
+  - eligible small lakes share a component-wide source height, while unresolved bodies and rivers retain local heights; inland vertical filling stays within certified water columns, and lateral source-producing cave flooding uses ocean connectivity
+  - retained inland sources beside horizontal/downward air receive normal fluid updates, including when the chunk contains no ocean seed; owned inland boundaries are scheduled conservatively without reading neighboring carved chunks, and corners receive one mark per pass
   - source and flowing states of the same fluid family can connect the repair; collision-bearing waterlogged solids cannot serve as open passages
-  - the incoming water head survives low dry roofs, while lower mapped water surfaces still limit that head
+  - the incoming ocean water head survives low dry roofs
   - existing reached fluid beside horizontal or downward air beyond a local fill ceiling is scheduled for normal fluid updates, so a mapped source step can produce flowing/falling water rather than a stationary water wall; ordinary upward-facing flat water surfaces need no extra update
   - the source flood remains bounded to the generating chunk, and required boundary updates are deduplicated; only mapped outside profiles are sampled, with at most 64 outside columns and no neighboring chunk-state reads at the CARVERS stage
-  - an existing boundary water-family cell needs no extra update when the neighboring mapped profile guarantees water strictly above its floor and at or below its water head; possible caves at or below the floor, exposed air above the head, and sentinel/out-of-range numeric profiles remain conservative update cases; other default fluid families are always conservative because inland placement specifically supplies water
+  - an existing boundary water-family cell in the ocean repair needs no extra update when the neighboring ocean profile guarantees water strictly above its floor and at or below its water head; possible caves at or below the floor, exposed air above the head, and sentinel/out-of-range numeric profiles remain conservative update cases; other default fluid families retain conservative updates
   - source-operator and tile-fetch failures still propagate as generation failures; conservative numeric-profile handling does not swallow missing required source data
   - subsequent vanilla fluid updates can produce flowing or falling water beyond lower source-fill ceilings without raising their mapped source surfaces
 - when `aquifers=false`:
-  - cave/carver voids below land remain dry
-  - cave/carver voids below submerged Earth columns receive the configured ocean fluid up to sea level, preventing air caves and suspended water when a cave breaches the ocean floor
+  - cave/carver voids below land receive no underground fluid from the global picker, including positive-elevation inland columns whose artificial lake bed lies below sea level; the separate inland pass submerges certified vertical bed openings, and normal surface-water flow can enter exposed openings
+  - cave/carver voids below submerged ocean-mask columns receive the configured ocean fluid up to sea level, preventing air caves and suspended water when a cave breaches the ocean floor
 - `aquifers`:
   - switches Minecraft's underground fluid-distribution system for Earth chunks; it changes cave fluids, not cave geometry or surface lake features
 - `lava_aquifers`:

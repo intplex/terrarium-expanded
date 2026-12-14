@@ -105,6 +105,29 @@ class EarthTerrainEnvelopePostProcessorTest {
         assertFalse(oceanFluidPostProcessing.isEmpty());
     }
 
+    @Test
+    void loweredInlandBedBelowSeaKeepsAirInsteadOfRestoringOceanWater() {
+        ProtoChunk chunk = new ProtoChunk(
+            new ChunkPos(0, 0), UpgradeData.EMPTY, LevelHeightAccessor.create(-64, 384),
+            PalettedContainerFactory.create(new RegistryAccess.ImmutableRegistryAccess(List.of(testBiomeRegistry()))), null
+        );
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        chunk.setBlockState(pos.set(0, 58, 0), Blocks.STONE.defaultBlockState(), 0);
+        chunk.setBlockState(pos.set(0, 60, 0), Blocks.WATER.defaultBlockState(), 0);
+        chunk.setBlockState(pos.set(0, 64, 0), Blocks.STONE.defaultBlockState(), 0);
+        Heightmap.primeHeightmaps(chunk, EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG, Heightmap.Types.OCEAN_FLOOR_WG));
+
+        EarthTerrainEnvelopePostProcessor.enforceChunk(
+            chunk, 63, Blocks.WATER.defaultBlockState(), (x, z) -> 58, (x, z) -> false
+        );
+
+        assertTrue(chunk.getBlockState(pos.set(0, 58, 0)).is(Blocks.STONE));
+        for (int y = 59; y <= 64; y++) {
+            assertTrue(chunk.getBlockState(pos.set(0, y, 0)).isAir());
+        }
+        assertEquals(58, chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, 0, 0));
+    }
+
     private static Registry<Biome> testBiomeRegistry() {
         Biome plains = new Biome.BiomeBuilder()
             .temperature(0.8F)
