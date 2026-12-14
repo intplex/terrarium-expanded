@@ -18,6 +18,13 @@ atlassian-ide-plugin.xml
 
 # Log file
 *.log
+*.log.gz
+
+# Minecraft runtime logs outside the owned build/run directories.
+/logs/
+/common/logs/
+/fabric/logs/
+/neoforge/logs/
 
 # BlueJ files
 *.ctxt
@@ -100,6 +107,8 @@ $RECYCLE.BIN/
 # Windows shortcuts
 *.lnk
 
+# Generated build outputs include local visual-test bundles, worlds, tile caches,
+# downloaded tools, reports, screenshots, and validation/acceptance files.
 .gradle
 build/
 
@@ -121,4 +130,5 @@ runs/
 *.tmp.md
 *.lpk
 
-*.log.gz
+# Local Python investigation/test bytecode.
+__pycache__/

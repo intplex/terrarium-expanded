@@ -1,0 +1,272 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Terrarium local region-review scenario v1",
+  "description": "Player preset options are checked separately against the shipped server-earth schema. Cross-field constraints are enforced by ScenarioDefinition.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "seed", "settings", "serverProperties", "additionalDatapacks", "region", "data", "captures", "expectations"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "schemaVersion": {"const": 1},
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"},
+    "seed": {"type": "string", "pattern": "^-?[0-9]+$", "description": "Signed 64-bit decimal string, never a JSON number."},
+    "settings": {
+      "type": "object", "additionalProperties": false, "required": ["worldPreset"],
+      "oneOf": [
+        {"required": ["presetFile"], "not": {"anyOf": [{"required": ["base"]}, {"required": ["presetOverrides"]}]}},
+        {"required": ["base"], "not": {"required": ["presetFile"]}}
+      ],
+      "allOf": [{"if": {"properties": {"base": {"const": "bundled"}}, "required": ["base"]}, "then": {"not": {"required": ["presetOverrides"]}}}],
+      "properties": {
+        "worldPreset": {"const": "terrarium_expanded:earth"},
+        "base": {"type": "string", "enum": ["bundled", "server-earth"]},
+        "presetFile": {"type": "string", "minLength": 1},
+        "presetOverrides": {"type": "object", "description": "Recursive patch within biome_source, validated against the actual player schema after merge."}
+      }
+    },
+    "serverProperties": {
+      "type": "object", "additionalProperties": false, "required": ["generate-structures"],
+      "properties": {"generate-structures": {"type": "boolean"}}
+    },
+    "additionalDatapacks": {
+      "type": "array", "maxItems": 8,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "path"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"},
+          "path": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "datapackOrder": {"type": "array", "maxItems": 9, "items": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"}},
+    "region": {
+      "type": "object", "additionalProperties": false, "required": ["haloChunks", "requestOrder"],
+      "oneOf": [
+        {"required": ["center", "chunks"], "not": {"required": ["blockBounds"]}},
+        {"required": ["blockBounds"], "not": {"anyOf": [{"required": ["center"]}, {"required": ["chunks"]}]}}
+      ],
+      "properties": {
+        "center": {
+          "type": "object", "additionalProperties": false, "required": ["latitude", "longitude"],
+          "properties": {
+            "latitude": {"type": "number", "minimum": -85.0511287798066, "maximum": 85.0511287798066},
+            "longitude": {"type": "number", "minimum": -180, "maximum": 180}
+          }
+        },
+        "chunks": {
+          "type": "object", "additionalProperties": false, "required": ["width", "depth"],
+          "properties": {
+            "width": {"type": "integer", "minimum": 1, "maximum": 32},
+            "depth": {"type": "integer", "minimum": 1, "maximum": 32}
+          }
+        },
+        "blockBounds": {
+          "type": "object", "additionalProperties": false, "required": ["minX", "minZ", "maxXExclusive", "maxZExclusive"],
+          "properties": {
+            "minX": {"type": "integer", "minimum": -30000000, "maximum": 30000000},
+            "minZ": {"type": "integer", "minimum": -30000000, "maximum": 30000000},
+            "maxXExclusive": {"type": "integer", "minimum": -30000000, "maximum": 30000000},
+            "maxZExclusive": {"type": "integer", "minimum": -30000000, "maximum": 30000000}
+          }
+        },
+        "haloChunks": {"type": "integer", "minimum": 0, "maximum": 8},
+        "requestOrder": {"type": "string", "enum": ["sequential", "reversed", "bounded-parallel"]},
+        "concurrency": {"type": "integer", "minimum": 1, "maximum": 8}
+      }
+    },
+    "data": {"type": "object", "additionalProperties": false, "required": ["mode"], "properties": {"mode": {"const": "online-cache"}}},
+    "rendererCalibration": {"type": "boolean", "description": "Optional synthetic vanilla material swatches outside the scored interior; requires halo>=1 and at most 496 interior blocks per axis."},
+    "deadlines": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "mapTicks": {"type": "integer", "minimum": 20, "maximum": 36000},
+        "generationTicks": {"type": "integer", "minimum": 20, "maximum": 36000},
+        "renderTicks": {"type": "integer", "minimum": 20, "maximum": 6000}
+      }
+    },
+    "captures": {
+      "type": "array", "minItems": 0, "maxItems": 8,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "anchor", "yaw", "pitch", "width", "height"],
+        "oneOf": [
+          {"required": ["y"], "not": {"required": ["surfaceOffset"]}},
+          {"required": ["surfaceOffset"], "not": {"required": ["y"]}}
+        ],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,79}$"},
+          "anchor": {"const": "region-center"},
+          "y": {"type": "number", "minimum": -2048, "maximum": 4096},
+          "surfaceOffset": {"type": "number", "minimum": 1, "maximum": 512},
+          "yaw": {"type": "number", "minimum": -360, "maximum": 360},
+          "pitch": {"type": "number", "minimum": -90, "maximum": 90},
+          "width": {"type": "integer", "minimum": 320, "maximum": 3840},
+          "height": {"type": "integer", "minimum": 240, "maximum": 2160}
+        }
+      }
+    },
+    "expectations": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 16,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "active-earth-profile"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "all-requested-chunks-full"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "min",
+              "max"
+            ],
+            "properties": {
+              "kind": {
+                "const": "surface-water-fraction"
+              },
+              "min": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "max": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "minY",
+              "maxY",
+              "maxUnknownFraction"
+            ],
+            "properties": {
+              "kind": {
+                "const": "ground-height-range"
+              },
+              "minY": {
+                "type": "integer",
+                "minimum": -2147483648,
+                "maximum": 2147483647
+              },
+              "maxY": {
+                "type": "integer",
+                "minimum": -2147483648,
+                "maximum": 2147483647
+              },
+              "maxUnknownFraction": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "maxStep"
+            ],
+            "properties": {
+              "kind": {
+                "const": "neighbor-ground-step"
+              },
+              "maxStep": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "ids"
+            ],
+            "properties": {
+              "kind": {
+                "const": "sampled-biomes"
+              },
+              "ids": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": {
+                  "type": "string",
+                  "pattern": "^minecraft:[a-z0-9_/.]+$"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "structureId",
+              "min",
+              "max"
+            ],
+            "properties": {
+              "kind": {
+                "const": "structure-count"
+              },
+              "structureId": {
+                "type": "string",
+                "pattern": "^minecraft:[a-z0-9_/.]+$"
+              },
+              "min": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              },
+              "max": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2147483647
+              }
+            }
+          }
+        ]
+      }
+    },
+    "expectedStartupFailure": {
+      "type": "object", "additionalProperties": false, "required": ["stage", "code", "messageContains"],
+      "properties": {
+        "stage": {"const": "schema"},
+        "code": {"type": "string", "enum": ["player-schema", "scenario-schema", "pack-metadata"]},
+        "messageContains": {"type": "string", "minLength": 1, "maxLength": 512, "description": "Literal diagnostic discriminator for the intended configuration error; never a regular expression."}
+      }
+    }
+  }
+}
