@@ -56,6 +56,9 @@ remapJar {
     input.set shadowJar.archiveFile
 }
 
+// The version guard keeps unsupported client GameTest APIs and dependencies dormant.
+apply from: rootProject.file('scripts/visualtest/gradle/visual-tests.gradle')
+
 // Exercise the real, Mixin-transformed chunk scheduler in a separate JVM.
 sourceSets {
     outageTest {

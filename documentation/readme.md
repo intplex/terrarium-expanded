@@ -6,6 +6,7 @@ This folder contains technical documentation plus screenshot galleries used to s
 
 - [SERVER_SETUP.md](SERVER_SETUP.md): server-owner installation, editable datapack, full settings reference, and troubleshooting
 - [WORLDGEN.md](WORLDGEN.md): implementation-oriented reference for the current world-generation pipeline
+- [visualtest/README.md](visualtest/README.md): world generation, squaremap views, screenshots, agent workflow, and version support for the visual testing framework
 - `vanilla (z=10)`: screenshot set using vanilla biome integration
 - `biomes-o-plenty (z=10)`: screenshot set using the Biomes O' Plenty integration
 - `biomes-o-plenty (z=12)`: higher-zoom Grand Canyon example

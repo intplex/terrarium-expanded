@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "scope": "Explicit local selections only. Issue-inspired discovery scenes; none is an approved historical reproduction or terrain regression.",
+  "smoke": ["bundled-defaults"],
+  "issues": ["issue6-ocean-z8", "issue7-canada-coast-z8", "issue7-canada-coast-z10", "issue7-cave-water-z10"],
+  "atlas": ["issue6-ocean-z8-atlas"],
+  "matchedOrder": ["issue7-canada-coast-z10-sequential", "issue7-canada-coast-z10-reversed", "issue7-canada-coast-z10", "issue7-cave-water-z10", "issue7-cave-water-z10-reversed"],
+  "fluidModes": ["issue7-cave-water-z10", "issue7-cave-water-z10-aquifers-off"],
+  "limitations": [
+    "Measure wall time, generation/extraction time and retained bytes before selecting atlas.",
+    "Atlas remains bounded to 512 x 512 scored columns plus halo; the reported 9000 x 5000 footprint is not a default workload.",
+    "Canadian coast coordinates are a representative geographic discovery anchor, not a conversion of an unknown-zoom HUD coordinate.",
+    "Zoom changes alter geographical coverage per block; compare matching geographic features, not identical block coordinates.",
+    "Fresh order runs require identical resolved settings and source references; acquisition inventories conservatively include extra cached tiles.",
+    "Aquifers-off is the real player aquifer toggle, not a promise that surface-connected caves remain dry."
+  ]
+}

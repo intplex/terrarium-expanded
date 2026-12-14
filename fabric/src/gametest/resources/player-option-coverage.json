@@ -1,0 +1,430 @@
+{
+  "schemaVersion": 1,
+  "source": "datapacks/server-earth/schema/earth-world-preset.schema.json",
+  "sourceSha256": "9fd1e642a4823d2fe87657fad631bf9bb5b8c8aa064c86149d372583b6f2db67",
+  "scope": "Every shipped biome_source option; setup evidence and behavior evidence are independent. Per-run active/saved checks do not complete the value matrix.",
+  "entries": [
+    {
+      "field": "zoom",
+      "schema": {
+        "type": "integer",
+        "minimum": 8,
+        "maximum": 12,
+        "default": 8
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "max_mountain_y",
+      "schema": {
+        "type": "integer",
+        "minimum": 2,
+        "maximum": 2031,
+        "default": 256
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec",
+        "runtime-dimension"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "ocean_floor_y",
+      "schema": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 2029,
+        "default": 0
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec",
+        "runtime-dimension"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "sea_level",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2030,
+        "default": 63
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec",
+        "runtime-dimension"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "below_sea_height_mode",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "even_scale",
+          "sea_level_detail",
+          "high_elevation_detail",
+          "compressed_middle_heights"
+        ],
+        "default": "even_scale"
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "above_sea_height_mode",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "even_scale",
+          "sea_level_detail",
+          "high_elevation_detail",
+          "compressed_middle_heights"
+        ],
+        "default": "even_scale"
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "terrain_fixes",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "none"
+        ],
+        "default": "none"
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "world_border",
+      "schema": {
+        "type": "boolean",
+        "default": false
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "spawn_latitude",
+      "schema": {
+        "type": "number",
+        "minimum": -85.0511287798066,
+        "maximum": 85.0511287798066,
+        "default": 0.442221
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "spawn_longitude",
+      "schema": {
+        "type": "number",
+        "minimum": -180,
+        "maximum": 180,
+        "default": 33.15015
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "biome_integration",
+      "schema": {
+        "type": "string",
+        "enum": [
+          "auto",
+          "vanilla",
+          "biomes_o_plenty",
+          "regions_unexplored",
+          "natures_spirit",
+          "expanded"
+        ],
+        "default": "auto"
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3",
+      "inScopeValues": [
+        "bundled auto",
+        "explicit vanilla"
+      ],
+      "excludedValues": [
+        "biomes_o_plenty",
+        "regions_unexplored",
+        "natures_spirit",
+        "expanded"
+      ]
+    },
+    {
+      "field": "terrain_base_url",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "format": "uri",
+        "default": "https://elevation-tiles-prod.s3.amazonaws.com/terrarium"
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "biomes_base_url",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "format": "uri",
+        "default": "https://d127t6piqu53ls.cloudfront.net/tiles-reduced"
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "surface_water_base_url",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "format": "uri",
+        "default": "https://storage.googleapis.com/global-surface-water/tiles2021/seasonality"
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "generation.caves",
+      "schema": {
+        "type": "boolean",
+        "default": false
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "generation.canyons",
+      "schema": {
+        "type": "boolean",
+        "default": false
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "generation.extra_underground",
+      "schema": {
+        "type": "boolean",
+        "default": false
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "generation.aquifers",
+      "schema": {
+        "type": "boolean",
+        "default": false
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "generation.lava_aquifers",
+      "schema": {
+        "type": "boolean",
+        "default": false
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "generation.villages",
+      "schema": {
+        "type": "boolean",
+        "default": false
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "inland_water.enabled",
+      "schema": {
+        "type": "boolean",
+        "default": true
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "inland_water.min_water_months",
+      "schema": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 12,
+        "default": 10
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    }
+  ],
+  "additionalCases": [
+    {
+      "id": "zoom-8-through-12",
+      "status": "specified-not-completed"
+    },
+    {
+      "id": "sixteen-height-mode-pairs",
+      "status": "specified-not-completed"
+    },
+    {
+      "id": "height-order-and-dimension-limits",
+      "status": "specified-not-completed"
+    },
+    {
+      "id": "vanilla-height-datapack",
+      "status": "specified-not-completed"
+    },
+    {
+      "id": "endpoints-and-cache-isolation",
+      "status": "specified-not-completed"
+    },
+    {
+      "id": "border-low-high-zoom",
+      "status": "specified-not-completed"
+    },
+    {
+      "id": "all-hemispheres-and-projection-edges",
+      "status": "specified-not-completed"
+    },
+    {
+      "id": "carvers-and-fluid-combinations",
+      "status": "specified-not-completed"
+    },
+    {
+      "id": "village-global-structure-matrix",
+      "status": "specified-not-completed"
+    },
+    {
+      "id": "inland-months-1-6-10-12",
+      "status": "specified-not-completed"
+    },
+    {
+      "id": "omitted-legacy-fields",
+      "status": "specified-not-completed"
+    },
+    {
+      "id": "complete-wrapper-and-identifiers",
+      "status": "specified-not-completed"
+    },
+    {
+      "id": "datapack-priority",
+      "status": "specified-not-completed"
+    },
+    {
+      "id": "same-test-reload-and-preset-edit",
+      "status": "specified-not-completed"
+    }
+  ]
+}

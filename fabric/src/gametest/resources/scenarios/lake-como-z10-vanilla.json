@@ -1,0 +1,68 @@
+{
+  "$schema": "../scenario.schema.json",
+  "schemaVersion": 1,
+  "id": "lake-como-z10-vanilla",
+  "seed": "7123456",
+  "settings": {
+    "worldPreset": "terrarium_expanded:earth",
+    "base": "server-earth",
+    "presetOverrides": {
+      "zoom": 10,
+      "biome_integration": "vanilla",
+      "spawn_latitude": 45.794153,
+      "spawn_longitude": 9.053021,
+      "inland_water": {
+        "enabled": true,
+        "min_water_months": 10
+      }
+    }
+  },
+  "serverProperties": {
+    "generate-structures": true
+  },
+  "additionalDatapacks": [],
+  "region": {
+    "center": {
+      "latitude": 45.794153,
+      "longitude": 9.053021
+    },
+    "chunks": {
+      "width": 16,
+      "depth": 16
+    },
+    "haloChunks": 2,
+    "requestOrder": "bounded-parallel",
+    "concurrency": 4
+  },
+  "data": {
+    "mode": "online-cache"
+  },
+  "captures": [
+    {
+      "id": "overhead",
+      "anchor": "region-center",
+      "surfaceOffset": 24,
+      "yaw": 180,
+      "pitch": 90,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "id": "oblique",
+      "anchor": "region-center",
+      "surfaceOffset": 8,
+      "yaw": 180,
+      "pitch": 60,
+      "width": 1280,
+      "height": 720
+    }
+  ],
+  "expectations": [
+    {
+      "kind": "active-earth-profile"
+    },
+    {
+      "kind": "all-requested-chunks-full"
+    }
+  ]
+}

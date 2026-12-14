@@ -1,0 +1,68 @@
+{
+  "$schema": "../scenario.schema.json",
+  "schemaVersion": 1,
+  "id": "edited-vanilla",
+  "seed": "7123456",
+  "settings": {
+    "worldPreset": "terrarium_expanded:earth",
+    "base": "server-earth",
+    "presetOverrides": {
+      "zoom": 9,
+      "biome_integration": "vanilla",
+      "spawn_latitude": 0.442221,
+      "spawn_longitude": 33.15015,
+      "inland_water": {
+        "enabled": true,
+        "min_water_months": 10
+      }
+    }
+  },
+  "serverProperties": {
+    "generate-structures": true
+  },
+  "additionalDatapacks": [],
+  "region": {
+    "center": {
+      "latitude": 0.442221,
+      "longitude": 33.15015
+    },
+    "chunks": {
+      "width": 16,
+      "depth": 16
+    },
+    "haloChunks": 2,
+    "requestOrder": "bounded-parallel",
+    "concurrency": 4
+  },
+  "data": {
+    "mode": "online-cache"
+  },
+  "captures": [
+    {
+      "id": "overhead",
+      "anchor": "region-center",
+      "surfaceOffset": 24,
+      "yaw": 180,
+      "pitch": 90,
+      "width": 1600,
+      "height": 900
+    },
+    {
+      "id": "oblique",
+      "anchor": "region-center",
+      "surfaceOffset": 8,
+      "yaw": 180,
+      "pitch": 60,
+      "width": 1280,
+      "height": 720
+    }
+  ],
+  "expectations": [
+    {
+      "kind": "active-earth-profile"
+    },
+    {
+      "kind": "all-requested-chunks-full"
+    }
+  ]
+}
