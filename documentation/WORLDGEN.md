@@ -111,7 +111,7 @@ Terrain/runtime caches are cleared on:
 9. Inland-water analysis (`InlandWaterAnalysis`) computes water mask/kind/surface Y/effective solid top.
 10. Post-noise envelope enforcement (`EarthTerrainEnvelopePostProcessor`) removes any vanilla aquifer barriers or other noise-stage blocks above the exact mapped Earth solid top, restoring ocean fluid below sea level and air at/above sea level.
 11. Post-noise inland-water fill (`InlandWaterChunkPostProcessor`) writes water blocks for inland columns.
-12. After AIR carvers finish, the terrain envelope and inland surface water are reasserted, then `EarthSurfaceWaterCavePostProcessor` floods only air components that are hydraulically connected to an ocean, mapped lake, or mapped river. Propagation has a per-column ceiling taken from that column's mapped water surface, or its mapped terrain surface outside the water mask. This preserves the source heightmap instead of spreading the highest nearby lake sample sideways. Air above the ceiling, sealed caves, solids, lava, and other fluids are preserved.
+12. After AIR carvers finish, the terrain envelope and inland surface water are reasserted, then `EarthSurfaceWaterCavePostProcessor` fills open air and passable same-family fluid connected to an ocean, mapped lake, or mapped river within the generating chunk. Each column's mapped water or terrain surface limits eligible voxels. A low dry terrain roof does not lower the incoming water head; a lower mapped water surface still does. Collision-bearing waterlogged blocks are barriers. Air above the local ceiling, sealed caves, solids, lava, and other fluid families are preserved by this source-water pass.
 
 Note: if any in-bounds sample in a snapshot lacks usable surface-water data, inland-water fill is disabled for that snapshot.
 
@@ -170,7 +170,13 @@ Settings:
   - an air cave or canyon that actually opens into an ocean or mapped inland-water body is filled with source water up to that body's surface
   - every surface-water column retains its own mapped height; a higher sample cannot create a raised sheet over lower lake columns or dry shoreline
   - connectivity, rather than the column's biome, controls this repair, so a sealed dry cave is not flooded merely because it lies beneath water
-  - fluid propagation is bounded to the generating chunk; repaired boundary cells are scheduled for Minecraft's normal cross-chunk fluid propagation
+  - source and flowing states of the same fluid family can connect the repair; collision-bearing waterlogged solids cannot serve as open passages
+  - the incoming water head survives low dry roofs, while lower mapped water surfaces still limit that head
+  - existing reached fluid beside horizontal or downward air beyond a local fill ceiling is scheduled for normal fluid updates, so a mapped source step can produce flowing/falling water rather than a stationary water wall; ordinary upward-facing flat water surfaces need no extra update
+  - the source flood remains bounded to the generating chunk, and required boundary updates are deduplicated; only mapped outside profiles are sampled, with at most 64 outside columns and no neighboring chunk-state reads at the CARVERS stage
+  - an existing boundary water-family cell needs no extra update when the neighboring mapped profile guarantees water strictly above its floor and at or below its water head; possible caves at or below the floor, exposed air above the head, and sentinel/out-of-range numeric profiles remain conservative update cases; other default fluid families are always conservative because inland placement specifically supplies water
+  - source-operator and tile-fetch failures still propagate as generation failures; conservative numeric-profile handling does not swallow missing required source data
+  - subsequent vanilla fluid updates can produce flowing or falling water beyond lower source-fill ceilings without raising their mapped source surfaces
 - when `aquifers=false`:
   - cave/carver voids below land remain dry
   - cave/carver voids below submerged Earth columns receive the configured ocean fluid up to sea level, preventing air caves and suspended water when a cave breaches the ocean floor
