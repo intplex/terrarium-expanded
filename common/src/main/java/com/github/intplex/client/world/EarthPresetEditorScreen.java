@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import java.util.function.Consumer;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.client.gui.GuiGraphics;
@@ -81,6 +82,12 @@ public final class EarthPresetEditorScreen extends Screen {
         Component.translatable("terrarium_expanded.customize.earth.water_suppression");
     private static final Component WATER_INFILL_LABEL =
         Component.translatable("terrarium_expanded.customize.earth.water_infill");
+    private static final Component CLEANUP_HEADER =
+        Component.translatable("terrarium_expanded.customize.earth.advanced.terrain_cleanup");
+    private static final Component FLUIDS_HEADER =
+        Component.translatable("terrarium_expanded.customize.earth.advanced.cave_fluids");
+    private static final Component SOURCES_HEADER =
+        Component.translatable("terrarium_expanded.customize.earth.advanced.source_urls");
     private static final Component INVALID_URL_INPUT =
         Component.translatable("terrarium_expanded.customize.earth.invalid_url_input");
     private static final Component INVALID_GEO_INPUT =
@@ -96,6 +103,7 @@ public final class EarthPresetEditorScreen extends Screen {
     private static final int ROW_GAP = 4;
     private static final int SECTION_GAP = 12;
     private static final int LABEL_GAP = 10;
+    private static final int DESCRIPTION_GAP = 12;
 
     private final CreateWorldScreen parent;
     private final boolean biomesOPlentyLoaded;
@@ -126,6 +134,11 @@ public final class EarthPresetEditorScreen extends Screen {
     private EarthAquiferMode selectedAquiferMode;
     private boolean selectedVillages;
     private boolean selectedWorldBorder;
+    private boolean advancedExpanded;
+    private String maxMountainYInput;
+    private String oceanFloorYInput;
+    private String spawnLatitudeInput;
+    private String spawnLongitudeInput;
 
     private CycleButton<Integer> zoomButton;
     private CycleButton<BiomeIntegrationMode> biomeIntegrationButton;
@@ -139,6 +152,7 @@ public final class EarthPresetEditorScreen extends Screen {
     private EditBox terrainBaseUrlBox;
     private EditBox biomesBaseUrlBox;
     private EditBox surfaceWaterBaseUrlBox;
+    private Button advancedButton;
     private CycleButton<String> terrainFixesButton;
     private CycleButton<Boolean> cavesButton;
     private CycleButton<Boolean> villagesButton;
@@ -157,6 +171,9 @@ public final class EarthPresetEditorScreen extends Screen {
     private int leftX;
     private int rightX;
     private int scrollbarX;
+    private int settingButtonWidth;
+    private int descriptionX;
+    private int descriptionWidth;
 
     private int titleY;
     private int contentTop;
@@ -175,8 +192,10 @@ public final class EarthPresetEditorScreen extends Screen {
     private int seaLevelLabelY;
     private int seaLevelRowY;
     private int seaLevelInfoY;
-    private int heightModeLabelY;
-    private int heightModeRowY;
+    private int belowSeaHeightModeLabelY;
+    private int belowSeaHeightModeRowY;
+    private int aboveSeaHeightModeLabelY;
+    private int aboveSeaHeightModeRowY;
     private int spawnLabelY;
     private int spawnRowY;
     private int terrainUrlLabelY;
@@ -185,13 +204,19 @@ public final class EarthPresetEditorScreen extends Screen {
     private int biomesUrlRowY;
     private int waterUrlLabelY;
     private int waterUrlRowY;
-    private int terrainFixesLabelY;
     private int terrainFixesRowY;
     private int togglesHeaderY;
     private int toggleRow1Y;
-    private int toggleRow2Y;
-    private int toggleRow3Y;
-    private int toggleRow4Y;
+    private int worldBorderRowY;
+    private int canyonsRowY;
+    private int extraUndergroundRowY;
+    private int advancedRowY;
+    private int cleanupHeaderY;
+    private int waterSuppressionRowY;
+    private int waterInfillRowY;
+    private int fluidsHeaderY;
+    private int caveFluidsRowY;
+    private int sourcesHeaderY;
     private int contentHeight;
 
     private int scrollOffset;
@@ -230,6 +255,10 @@ public final class EarthPresetEditorScreen extends Screen {
         this.selectedAquiferMode = EarthAquiferMode.from(toggles);
         this.selectedVillages = toggles.villages();
         this.selectedWorldBorder = initialSettings.worldBorder();
+        this.maxMountainYInput = Integer.toString(selectedMaxMountainY);
+        this.oceanFloorYInput = Integer.toString(selectedOceanFloorY);
+        this.spawnLatitudeInput = Double.toString(selectedSpawnLatitude);
+        this.spawnLongitudeInput = Double.toString(selectedSpawnLongitude);
     }
 
     public static Screen create(CreateWorldScreen parent, WorldCreationContext context) {
@@ -265,13 +294,19 @@ public final class EarthPresetEditorScreen extends Screen {
         addRenderableWidget(biomeIntegrationButton);
 
         maxMountainYBox = new EditBox(font, leftX, shapeRowY, halfWidth, ROW_HEIGHT, MAX_MOUNTAIN_LABEL);
-        maxMountainYBox.setValue(Integer.toString(selectedMaxMountainY));
-        maxMountainYBox.setResponder(ignored -> updateValidationState());
+        maxMountainYBox.setValue(maxMountainYInput);
+        maxMountainYBox.setResponder(value -> {
+            maxMountainYInput = value;
+            updateValidationState();
+        });
         addRenderableWidget(maxMountainYBox);
 
         oceanFloorYBox = new EditBox(font, rightX, shapeRowY, halfWidth, ROW_HEIGHT, OCEAN_DEPTH_LABEL);
-        oceanFloorYBox.setValue(Integer.toString(selectedOceanFloorY));
-        oceanFloorYBox.setResponder(ignored -> updateValidationState());
+        oceanFloorYBox.setValue(oceanFloorYInput);
+        oceanFloorYBox.setResponder(value -> {
+            oceanFloorYInput = value;
+            updateValidationState();
+        });
         addRenderableWidget(oceanFloorYBox);
 
         seaLevelSlider = new SeaLevelSlider(
@@ -292,9 +327,10 @@ public final class EarthPresetEditorScreen extends Screen {
         belowSeaHeightModeButton = CycleButton.<TerrainHeightMode>builder(this::heightModeLabel, selectedBelowSeaHeightMode)
             .withValues(List.of(TerrainHeightMode.values()))
             .displayOnlyValue()
-            .create(leftX, heightModeRowY, halfWidth, ROW_HEIGHT, BELOW_SEA_HEIGHT_MODE_LABEL, (button, value) -> {
+            .create(leftX, belowSeaHeightModeRowY, settingButtonWidth, ROW_HEIGHT, BELOW_SEA_HEIGHT_MODE_LABEL, (button, value) -> {
                 selectedBelowSeaHeightMode = value;
                 updateValidationState();
+                reflowLayout();
             });
         belowSeaHeightModeButton.setValue(selectedBelowSeaHeightMode);
         addRenderableWidget(belowSeaHeightModeButton);
@@ -302,109 +338,96 @@ public final class EarthPresetEditorScreen extends Screen {
         aboveSeaHeightModeButton = CycleButton.<TerrainHeightMode>builder(this::heightModeLabel, selectedAboveSeaHeightMode)
             .withValues(List.of(TerrainHeightMode.values()))
             .displayOnlyValue()
-            .create(rightX, heightModeRowY, halfWidth, ROW_HEIGHT, ABOVE_SEA_HEIGHT_MODE_LABEL, (button, value) -> {
+            .create(leftX, aboveSeaHeightModeRowY, settingButtonWidth, ROW_HEIGHT, ABOVE_SEA_HEIGHT_MODE_LABEL, (button, value) -> {
                 selectedAboveSeaHeightMode = value;
                 updateValidationState();
+                reflowLayout();
             });
         aboveSeaHeightModeButton.setValue(selectedAboveSeaHeightMode);
         addRenderableWidget(aboveSeaHeightModeButton);
 
         spawnLatitudeBox = new EditBox(font, leftX, spawnRowY, halfWidth, ROW_HEIGHT, SPAWN_LATITUDE_LABEL);
-        spawnLatitudeBox.setValue(Double.toString(selectedSpawnLatitude));
-        spawnLatitudeBox.setResponder(ignored -> updateValidationState());
+        spawnLatitudeBox.setValue(spawnLatitudeInput);
+        spawnLatitudeBox.setResponder(value -> {
+            spawnLatitudeInput = value;
+            updateValidationState();
+        });
         addRenderableWidget(spawnLatitudeBox);
 
         spawnLongitudeBox = new EditBox(font, rightX, spawnRowY, halfWidth, ROW_HEIGHT, SPAWN_LONGITUDE_LABEL);
-        spawnLongitudeBox.setValue(Double.toString(selectedSpawnLongitude));
-        spawnLongitudeBox.setResponder(ignored -> updateValidationState());
+        spawnLongitudeBox.setValue(spawnLongitudeInput);
+        spawnLongitudeBox.setResponder(value -> {
+            spawnLongitudeInput = value;
+            updateValidationState();
+        });
         addRenderableWidget(spawnLongitudeBox);
-
-        terrainBaseUrlBox = new EditBox(font, leftX, terrainUrlRowY, fullWidth, ROW_HEIGHT, TERRAIN_BASE_URL_LABEL);
-        terrainBaseUrlBox.setMaxLength(512);
-        terrainBaseUrlBox.setValue(selectedTerrainBaseUrl);
-        terrainBaseUrlBox.setResponder(ignored -> updateValidationState());
-        addRenderableWidget(terrainBaseUrlBox);
-
-        biomesBaseUrlBox = new EditBox(font, leftX, biomesUrlRowY, fullWidth, ROW_HEIGHT, BIOMES_BASE_URL_LABEL);
-        biomesBaseUrlBox.setMaxLength(512);
-        biomesBaseUrlBox.setValue(selectedBiomesBaseUrl);
-        biomesBaseUrlBox.setResponder(ignored -> updateValidationState());
-        addRenderableWidget(biomesBaseUrlBox);
-
-        surfaceWaterBaseUrlBox = new EditBox(font, leftX, waterUrlRowY, fullWidth, ROW_HEIGHT, SURFACE_WATER_BASE_URL_LABEL);
-        surfaceWaterBaseUrlBox.setMaxLength(512);
-        surfaceWaterBaseUrlBox.setValue(selectedSurfaceWaterBaseUrl);
-        surfaceWaterBaseUrlBox.setResponder(ignored -> updateValidationState());
-        addRenderableWidget(surfaceWaterBaseUrlBox);
 
         terrainFixesButton = CycleButton.<String>builder(this::terrainFixesLabel, selectedTerrainFixes)
             .withValues(List.of(EarthGenerationProfile.TERRAIN_FIXES_NONE, EarthGenerationProfile.TERRAIN_FIXES_ISOLATED_COLUMNS))
-            .create(leftX, terrainFixesRowY, fullWidth, ROW_HEIGHT, TERRAIN_FIXES_LABEL, (button, value) -> selectedTerrainFixes = value);
-        terrainFixesButton.setTooltip(Tooltip.create(
-            Component.translatable("terrarium_expanded.customize.earth.terrain_fixes.tooltip")
-        ));
+            .create(leftX, terrainFixesRowY, settingButtonWidth, ROW_HEIGHT, TERRAIN_FIXES_LABEL,
+                (button, value) -> selectedTerrainFixes = value);
         addRenderableWidget(terrainFixesButton);
 
         cavesButton = createToggleButton(leftX, toggleRow1Y, halfWidth, CAVES_LABEL, selectedCaves, value -> selectedCaves = value);
+        cavesButton.setTooltip(Tooltip.create(description("caves")));
         villagesButton = createToggleButton(rightX, toggleRow1Y, halfWidth, VILLAGES_LABEL, selectedVillages, value -> selectedVillages = value);
-        canyonsButton = createToggleButton(leftX, toggleRow2Y, halfWidth, CANYONS_LABEL, selectedCanyons, value -> selectedCanyons = value);
-        aquifersButton = CycleButton.<EarthAquiferMode>builder(this::aquiferModeLabel, selectedAquiferMode)
-            .withValues(List.of(EarthAquiferMode.values()))
-            .create(rightX, toggleRow2Y, halfWidth, ROW_HEIGHT, CAVE_FLUIDS_LABEL, (button, value) -> {
-                selectedAquiferMode = value;
-                updateValidationState();
-            });
-        aquifersButton.setValue(selectedAquiferMode);
+        canyonsButton = createToggleButton(
+            leftX, canyonsRowY, settingButtonWidth, CANYONS_LABEL, selectedCanyons, value -> selectedCanyons = value
+        );
         extraUndergroundButton = createToggleButton(
-            leftX,
-            toggleRow3Y,
-            halfWidth,
-            EXTRA_UNDERGROUND_LABEL,
-            selectedExtraUnderground,
-            value -> selectedExtraUnderground = value
+            leftX, extraUndergroundRowY, settingButtonWidth, EXTRA_UNDERGROUND_LABEL,
+            selectedExtraUnderground, value -> selectedExtraUnderground = value
         );
         worldBorderButton = createToggleButton(
-            rightX,
-            toggleRow3Y,
-            halfWidth,
-            WORLD_BORDER_LABEL,
-            selectedWorldBorder,
-            value -> selectedWorldBorder = value
+            leftX, worldBorderRowY, halfWidth, WORLD_BORDER_LABEL, selectedWorldBorder, value -> selectedWorldBorder = value
         );
+        aquifersButton = CycleButton.<EarthAquiferMode>builder(this::aquiferModeLabel, selectedAquiferMode)
+            .withValues(List.of(EarthAquiferMode.values()))
+            .create(leftX, caveFluidsRowY, settingButtonWidth, ROW_HEIGHT, CAVE_FLUIDS_LABEL, (button, value) -> {
+                selectedAquiferMode = value;
+                updateValidationState();
+                reflowLayout();
+            });
         waterSuppressionButton = createToggleButton(
-            leftX,
-            toggleRow4Y,
-            halfWidth,
-            WATER_SUPPRESSION_LABEL,
+            leftX, waterSuppressionRowY, settingButtonWidth, WATER_SUPPRESSION_LABEL,
             selectedInlandWater.waterSuppression(),
             value -> selectedInlandWater = new InlandWaterSettings(
                 selectedInlandWater.enabled(), selectedInlandWater.minWaterMonths(), value, selectedInlandWater.waterInfill()
             )
         );
-        waterSuppressionButton.setTooltip(Tooltip.create(
-            Component.translatable("terrarium_expanded.customize.earth.water_suppression.tooltip")
-        ));
         waterInfillButton = createToggleButton(
-            rightX,
-            toggleRow4Y,
-            halfWidth,
-            WATER_INFILL_LABEL,
+            leftX, waterInfillRowY, settingButtonWidth, WATER_INFILL_LABEL,
             selectedInlandWater.waterInfill(),
             value -> selectedInlandWater = new InlandWaterSettings(
                 selectedInlandWater.enabled(), selectedInlandWater.minWaterMonths(), selectedInlandWater.waterSuppression(), value
             )
         );
-        waterInfillButton.setTooltip(Tooltip.create(
-            Component.translatable("terrarium_expanded.customize.earth.water_infill.tooltip")
-        ));
         addRenderableWidget(cavesButton);
         addRenderableWidget(villagesButton);
         addRenderableWidget(canyonsButton);
-        addRenderableWidget(aquifersButton);
         addRenderableWidget(extraUndergroundButton);
         addRenderableWidget(worldBorderButton);
+        addRenderableWidget(aquifersButton);
         addRenderableWidget(waterSuppressionButton);
         addRenderableWidget(waterInfillButton);
+
+        terrainBaseUrlBox = createSourceUrlBox(
+            TERRAIN_BASE_URL_LABEL, terrainUrlRowY, selectedTerrainBaseUrl,
+            value -> selectedTerrainBaseUrl = value
+        );
+        biomesBaseUrlBox = createSourceUrlBox(
+            BIOMES_BASE_URL_LABEL, biomesUrlRowY, selectedBiomesBaseUrl,
+            value -> selectedBiomesBaseUrl = value
+        );
+        surfaceWaterBaseUrlBox = createSourceUrlBox(
+            SURFACE_WATER_BASE_URL_LABEL, waterUrlRowY, selectedSurfaceWaterBaseUrl,
+            value -> selectedSurfaceWaterBaseUrl = value
+        );
+        advancedButton = addRenderableWidget(Button.builder(advancedButtonLabel(), button -> {
+            advancedExpanded = !advancedExpanded;
+            button.setMessage(advancedButtonLabel());
+            reflowLayout();
+        }).bounds(leftX, advancedRowY, fullWidth, ROW_HEIGHT).build());
 
         doneButton = addRenderableWidget(
             Button.builder(CommonComponents.GUI_DONE, button -> applyAndClose())
@@ -417,7 +440,6 @@ public final class EarthPresetEditorScreen extends Screen {
                 .build()
         );
 
-        scrollOffset = 0;
         draggingScrollbar = false;
         updateScrollLimits();
         refreshScrollableWidgetPositions();
@@ -425,19 +447,23 @@ public final class EarthPresetEditorScreen extends Screen {
     }
 
     private void layoutScreen() {
-        int horizontalPadding = 80;
-        fullWidth = Math.min(560, Math.max(320, width - horizontalPadding));
+        fullWidth = Math.min(560, Math.max(240, width - 40));
         int gutter = 8;
         halfWidth = (fullWidth - gutter) / 2;
         leftX = (width - fullWidth) / 2;
         rightX = leftX + halfWidth + gutter;
         scrollbarX = leftX + fullWidth + 8;
+        settingButtonWidth = Math.min(220, Math.max(156, fullWidth * 2 / 5));
+        descriptionX = leftX + settingButtonWidth + DESCRIPTION_GAP;
+        descriptionWidth = fullWidth - settingButtonWidth - DESCRIPTION_GAP;
 
         titleY = 14;
         contentTop = titleY + 22;
         buttonY = height - 28;
         viewportTop = contentTop;
-        viewportBottom = buttonY - 8;
+        boolean footerValidation = validationMessage != null && validationKind != ValidationKind.HEIGHT;
+        int footerValidationHeight = footerValidation ? heightValidationBlockHeight(validationMessage) + 6 : 0;
+        viewportBottom = Math.max(viewportTop + ROW_HEIGHT, buttonY - 8 - footerValidationHeight);
 
         int y = contentTop;
         zoomRowY = y;
@@ -464,40 +490,93 @@ public final class EarthPresetEditorScreen extends Screen {
         y += ROW_HEIGHT + ROW_GAP;
         seaLevelInfoY = y;
         y += 10 + SECTION_GAP;
-        heightModeLabelY = y;
+        belowSeaHeightModeLabelY = y;
         y += LABEL_GAP;
-        heightModeRowY = y;
-        y += ROW_HEIGHT + SECTION_GAP;
+        belowSeaHeightModeRowY = y;
+        y += describedRowHeight(belowSeaHeightModeDescription()) + SECTION_GAP;
+        aboveSeaHeightModeLabelY = y;
+        y += LABEL_GAP;
+        aboveSeaHeightModeRowY = y;
+        y += describedRowHeight(aboveSeaHeightModeDescription()) + SECTION_GAP;
         spawnLabelY = y;
         y += LABEL_GAP;
         spawnRowY = y;
-        y += ROW_HEIGHT + SECTION_GAP;
-        terrainUrlLabelY = y;
-        y += LABEL_GAP;
-        terrainUrlRowY = y;
-        y += ROW_HEIGHT + ROW_GAP;
-        biomesUrlLabelY = y;
-        y += LABEL_GAP;
-        biomesUrlRowY = y;
-        y += ROW_HEIGHT + ROW_GAP;
-        waterUrlLabelY = y;
-        y += LABEL_GAP;
-        waterUrlRowY = y;
-        y += ROW_HEIGHT + SECTION_GAP;
-        terrainFixesLabelY = y;
-        y += LABEL_GAP;
-        terrainFixesRowY = y;
         y += ROW_HEIGHT + SECTION_GAP;
         togglesHeaderY = y;
         y += LABEL_GAP;
         toggleRow1Y = y;
         y += ROW_HEIGHT + ROW_GAP;
-        toggleRow2Y = y;
-        y += ROW_HEIGHT + ROW_GAP;
-        toggleRow3Y = y;
-        y += ROW_HEIGHT + ROW_GAP;
-        toggleRow4Y = y;
-        contentHeight = (toggleRow4Y + ROW_HEIGHT) - contentTop;
+        canyonsRowY = y;
+        y += describedRowHeight(description("canyons")) + ROW_GAP;
+        extraUndergroundRowY = y;
+        y += describedRowHeight(description("extra_underground")) + ROW_GAP;
+        worldBorderRowY = y;
+        y += ROW_HEIGHT + SECTION_GAP;
+        advancedRowY = y;
+        y += ROW_HEIGHT;
+        if (advancedExpanded) {
+            y += SECTION_GAP;
+            cleanupHeaderY = y;
+            y += LABEL_GAP + ROW_GAP;
+            terrainFixesRowY = y;
+            y += describedRowHeight(description("terrain_fixes")) + ROW_GAP;
+            waterSuppressionRowY = y;
+            y += describedRowHeight(description("water_suppression")) + ROW_GAP;
+            waterInfillRowY = y;
+            y += describedRowHeight(description("water_infill")) + SECTION_GAP;
+            fluidsHeaderY = y;
+            y += LABEL_GAP + ROW_GAP;
+            caveFluidsRowY = y;
+            y += describedRowHeight(caveFluidsDescription()) + SECTION_GAP;
+            sourcesHeaderY = y;
+            y += LABEL_GAP + ROW_GAP;
+            terrainUrlLabelY = y;
+            y += describedRowHeight(description("terrain_base_url")) + ROW_GAP;
+            terrainUrlRowY = y;
+            y += ROW_HEIGHT + SECTION_GAP;
+            biomesUrlLabelY = y;
+            y += describedRowHeight(description("biomes_base_url")) + ROW_GAP;
+            biomesUrlRowY = y;
+            y += ROW_HEIGHT + SECTION_GAP;
+            waterUrlLabelY = y;
+            y += describedRowHeight(description("surface_water_base_url")) + ROW_GAP;
+            waterUrlRowY = y;
+            y += ROW_HEIGHT;
+        }
+        contentHeight = y - contentTop;
+    }
+
+    private int describedRowHeight(Component text) {
+        return Math.max(ROW_HEIGHT, font.split(text, descriptionWidth).size() * (font.lineHeight + 1));
+    }
+
+    private static Component description(String setting) {
+        return Component.translatable("terrarium_expanded.customize.earth." + setting + ".description");
+    }
+
+    private Component belowSeaHeightModeDescription() {
+        return description("below_sea_height_mode." + selectedBelowSeaHeightMode.getSerializedName());
+    }
+
+    private Component aboveSeaHeightModeDescription() {
+        return description("above_sea_height_mode." + selectedAboveSeaHeightMode.getSerializedName());
+    }
+
+    private Component caveFluidsDescription() {
+        return description("cave_fluids").copy().append(CommonComponents.NEW_LINE)
+            .append(description("aquifer_mode." + selectedAquiferMode.serializedName()));
+    }
+
+    private Component advancedButtonLabel() {
+        return Component.translatable(advancedExpanded
+            ? "terrarium_expanded.customize.earth.advanced.hide"
+            : "terrarium_expanded.customize.earth.advanced.show");
+    }
+
+    private void reflowLayout() {
+        layoutScreen();
+        updateScrollLimits();
+        refreshScrollableWidgetPositions();
     }
 
     private void updateScrollLimits() {
@@ -512,33 +591,42 @@ public final class EarthPresetEditorScreen extends Screen {
         refreshWidget(maxMountainYBox, shapeRowY);
         refreshWidget(oceanFloorYBox, shapeRowY);
         refreshWidget(seaLevelSlider, seaLevelRowY);
-        refreshWidget(belowSeaHeightModeButton, heightModeRowY);
-        refreshWidget(aboveSeaHeightModeButton, heightModeRowY);
+        refreshWidget(belowSeaHeightModeButton, belowSeaHeightModeRowY);
+        refreshWidget(aboveSeaHeightModeButton, aboveSeaHeightModeRowY);
         refreshWidget(spawnLatitudeBox, spawnRowY);
         refreshWidget(spawnLongitudeBox, spawnRowY);
-        refreshWidget(terrainBaseUrlBox, terrainUrlRowY);
-        refreshWidget(biomesBaseUrlBox, biomesUrlRowY);
-        refreshWidget(surfaceWaterBaseUrlBox, waterUrlRowY);
-        refreshWidget(terrainFixesButton, terrainFixesRowY);
         refreshWidget(cavesButton, toggleRow1Y);
         refreshWidget(villagesButton, toggleRow1Y);
-        refreshWidget(canyonsButton, toggleRow2Y);
-        refreshWidget(aquifersButton, toggleRow2Y);
-        refreshWidget(extraUndergroundButton, toggleRow3Y);
-        refreshWidget(worldBorderButton, toggleRow3Y);
-        refreshWidget(waterSuppressionButton, toggleRow4Y);
-        refreshWidget(waterInfillButton, toggleRow4Y);
+        refreshWidget(canyonsButton, canyonsRowY);
+        refreshWidget(extraUndergroundButton, extraUndergroundRowY);
+        refreshWidget(worldBorderButton, worldBorderRowY);
+        refreshWidget(advancedButton, advancedRowY);
+        refreshWidget(terrainBaseUrlBox, terrainUrlRowY, advancedExpanded);
+        refreshWidget(biomesBaseUrlBox, biomesUrlRowY, advancedExpanded);
+        refreshWidget(surfaceWaterBaseUrlBox, waterUrlRowY, advancedExpanded);
+        refreshWidget(terrainFixesButton, terrainFixesRowY, advancedExpanded);
+        refreshWidget(aquifersButton, caveFluidsRowY, advancedExpanded);
+        refreshWidget(waterSuppressionButton, waterSuppressionRowY, advancedExpanded);
+        refreshWidget(waterInfillButton, waterInfillRowY, advancedExpanded);
     }
 
     private void refreshWidget(AbstractWidget widget, int baseY) {
+        refreshWidget(widget, baseY, true);
+    }
+
+    private void refreshWidget(AbstractWidget widget, int baseY, boolean sectionVisible) {
         if (widget == null) {
             return;
         }
         int y = scrolledY(baseY);
         widget.setY(y);
-        boolean visible = y + ROW_HEIGHT >= viewportTop && y <= viewportBottom;
+        boolean insideViewport = y >= viewportTop && y + widget.getHeight() <= viewportBottom;
+        boolean visible = sectionVisible && insideViewport;
         widget.visible = visible;
         widget.active = visible;
+        if (!visible && getFocused() == widget) {
+            setFocused(null);
+        }
     }
 
     private int scrolledY(int baseY) {
@@ -563,6 +651,60 @@ public final class EarthPresetEditorScreen extends Screen {
         return button;
     }
 
+    private EditBox createSourceUrlBox(
+        Component label,
+        int y,
+        String currentValue,
+        Consumer<String> onUpdate
+    ) {
+        EditBox box = new EditBox(font, leftX, y, fullWidth, ROW_HEIGHT, label);
+        box.setMaxLength(512);
+        box.setValue(currentValue);
+        box.moveCursorToStart(false);
+        box.setResponder(value -> {
+            boolean wasFocused = box.isFocused();
+            onUpdate.accept(value);
+            updateValidationState();
+            if (wasFocused && advancedExpanded) {
+                keepFocusedInputVisible(box);
+            }
+        });
+        return addRenderableWidget(box);
+    }
+
+    private void keepFocusedInputVisible(EditBox box) {
+        int topOverflow = viewportTop - box.getY();
+        int bottomOverflow = box.getY() + box.getHeight() - viewportBottom;
+        if (topOverflow > 0) {
+            setScrollOffset(scrollOffset - topOverflow);
+        } else if (bottomOverflow > 0) {
+            setScrollOffset(scrollOffset + bottomOverflow);
+        }
+        if (box.visible && getFocused() != box) {
+            setFocused(box);
+        }
+    }
+
+    private EarthGenerationProfile selectedGenerationProfile() {
+        return new EarthGenerationProfile(
+            selectedZoom,
+            selectedMaxMountainY,
+            selectedOceanFloorY,
+            selectedSeaLevel,
+            selectedBelowSeaHeightMode,
+            selectedAboveSeaHeightMode,
+            selectedTerrainBaseUrl,
+            selectedBiomesBaseUrl,
+            selectedSurfaceWaterBaseUrl,
+            selectedTerrainFixes,
+            selectedWorldgenToggles(),
+            selectedWorldBorder,
+            selectedSpawnLatitude,
+            selectedSpawnLongitude,
+            selectedInlandWater
+        );
+    }
+
     private Component booleanValueLabel(Boolean value) {
         return value.booleanValue()
             ? Component.translatable("options.on")
@@ -570,9 +712,7 @@ public final class EarthPresetEditorScreen extends Screen {
     }
 
     private Component terrainFixesLabel(String value) {
-        return Component.translatable(EarthGenerationProfile.TERRAIN_FIXES_ISOLATED_COLUMNS.equals(value)
-            ? "terrarium_expanded.customize.earth.terrain_fixes.isolated_columns"
-            : "terrarium_expanded.customize.earth.terrain_fixes.none");
+        return booleanValueLabel(EarthGenerationProfile.TERRAIN_FIXES_ISOLATED_COLUMNS.equals(value));
     }
 
     private Component aquiferModeLabel(EarthAquiferMode mode) {
@@ -593,7 +733,10 @@ public final class EarthPresetEditorScreen extends Screen {
         OptionalInt parsedOceanFloorY = parseOceanFloorY(oceanFloorYBox.getValue(), parsedMaxMountainY);
         OptionalDouble parsedSpawnLatitude = parseSpawnLatitude(spawnLatitudeBox.getValue());
         OptionalDouble parsedSpawnLongitude = parseSpawnLongitude(spawnLongitudeBox.getValue());
-        if (parsedMaxMountainY.isEmpty() || parsedOceanFloorY.isEmpty() || parsedOceanFloorY.getAsInt() + 1 >= parsedMaxMountainY.getAsInt()) {
+        boolean heightFieldsPresent = parsedMaxMountainY.isPresent() && parsedOceanFloorY.isPresent();
+        boolean validHeightRange = heightFieldsPresent
+            && parsedOceanFloorY.getAsInt() + 1 < parsedMaxMountainY.getAsInt();
+        if (!validHeightRange) {
             doneButton.active = false;
             validationMessage = invalidHeightInput();
             validationKind = ValidationKind.HEIGHT;
@@ -617,27 +760,8 @@ public final class EarthPresetEditorScreen extends Screen {
         }
         selectedSpawnLatitude = parsedSpawnLatitude.getAsDouble();
         selectedSpawnLongitude = parsedSpawnLongitude.getAsDouble();
-        selectedTerrainBaseUrl = terrainBaseUrlBox.getValue();
-        selectedBiomesBaseUrl = biomesBaseUrlBox.getValue();
-        selectedSurfaceWaterBaseUrl = surfaceWaterBaseUrlBox.getValue();
         try {
-            new EarthGenerationProfile(
-                selectedZoom,
-                selectedMaxMountainY,
-                selectedOceanFloorY,
-                selectedSeaLevel,
-                selectedBelowSeaHeightMode,
-                selectedAboveSeaHeightMode,
-                selectedTerrainBaseUrl,
-                selectedBiomesBaseUrl,
-                selectedSurfaceWaterBaseUrl,
-                selectedTerrainFixes,
-                selectedWorldgenToggles(),
-                selectedWorldBorder,
-                selectedSpawnLatitude,
-                selectedSpawnLongitude,
-                selectedInlandWater
-            );
+            selectedGenerationProfile();
             doneButton.active = true;
             validationMessage = null;
             validationKind = ValidationKind.NONE;
@@ -671,23 +795,7 @@ public final class EarthPresetEditorScreen extends Screen {
             EcoregionBiomeSource updatedBiomeSource = new EcoregionBiomeSource(
                 biomeLookup,
                 biomeSourceParameterListLookup,
-                new EarthGenerationProfile(
-                    selectedZoom,
-                    selectedMaxMountainY,
-                    selectedOceanFloorY,
-                    selectedSeaLevel,
-                    selectedBelowSeaHeightMode,
-                    selectedAboveSeaHeightMode,
-                    selectedTerrainBaseUrl,
-                    selectedBiomesBaseUrl,
-                    selectedSurfaceWaterBaseUrl,
-                    selectedTerrainFixes,
-                    selectedWorldgenToggles(),
-                    selectedWorldBorder,
-                    selectedSpawnLatitude,
-                    selectedSpawnLongitude,
-                    selectedInlandWater
-                ),
+                selectedGenerationProfile(),
                 selectedBiomeIntegration
             );
             NoiseBasedChunkGenerator updatedGenerator = new NoiseBasedChunkGenerator(updatedBiomeSource, noiseBased.generatorSettings());
@@ -794,14 +902,30 @@ public final class EarthPresetEditorScreen extends Screen {
         drawLabelIfVisible(guiGraphics, SEA_LEVEL_LABEL, leftX, seaLevelLabelY, 0xCFCFCF);
         drawLabelIfVisible(guiGraphics, belowSeaVerticalScaleLabel(), leftX, seaLevelInfoY, 0xAFAFAF);
         drawLabelIfVisible(guiGraphics, aboveSeaVerticalScaleLabel(), rightX, seaLevelInfoY, 0xAFAFAF);
-        drawLabelIfVisible(guiGraphics, BELOW_SEA_HEIGHT_MODE_LABEL, leftX, heightModeLabelY, 0xCFCFCF);
-        drawLabelIfVisible(guiGraphics, ABOVE_SEA_HEIGHT_MODE_LABEL, rightX, heightModeLabelY, 0xCFCFCF);
+        drawLabelIfVisible(guiGraphics, BELOW_SEA_HEIGHT_MODE_LABEL, leftX, belowSeaHeightModeLabelY, 0xCFCFCF);
+        drawLabelIfVisible(guiGraphics, ABOVE_SEA_HEIGHT_MODE_LABEL, leftX, aboveSeaHeightModeLabelY, 0xCFCFCF);
         drawLabelIfVisible(guiGraphics, SPAWN_LATITUDE_LABEL, leftX, spawnLabelY, 0xCFCFCF);
         drawLabelIfVisible(guiGraphics, SPAWN_LONGITUDE_LABEL, rightX, spawnLabelY, 0xCFCFCF);
-        drawLabelIfVisible(guiGraphics, TERRAIN_BASE_URL_LABEL, leftX, terrainUrlLabelY, 0xCFCFCF);
-        drawLabelIfVisible(guiGraphics, BIOMES_BASE_URL_LABEL, leftX, biomesUrlLabelY, 0xCFCFCF);
-        drawLabelIfVisible(guiGraphics, SURFACE_WATER_BASE_URL_LABEL, leftX, waterUrlLabelY, 0xCFCFCF);
-        drawLabelIfVisible(guiGraphics, TERRAIN_FIXES_LABEL, leftX, terrainFixesLabelY, 0xCFCFCF);
+        drawDescription(guiGraphics, belowSeaHeightModeDescription(), belowSeaHeightModeRowY);
+        drawDescription(guiGraphics, aboveSeaHeightModeDescription(), aboveSeaHeightModeRowY);
+        drawDescription(guiGraphics, description("canyons"), canyonsRowY);
+        drawDescription(guiGraphics, description("extra_underground"), extraUndergroundRowY);
+        if (advancedExpanded) {
+            drawLabelIfVisible(guiGraphics, CLEANUP_HEADER, leftX, cleanupHeaderY, 0xCFCFCF);
+            drawDescription(guiGraphics, description("terrain_fixes"), terrainFixesRowY);
+            drawDescription(guiGraphics, description("water_suppression"), waterSuppressionRowY);
+            drawDescription(guiGraphics, description("water_infill"), waterInfillRowY);
+            drawLabelIfVisible(guiGraphics, FLUIDS_HEADER, leftX, fluidsHeaderY, 0xCFCFCF);
+            drawDescription(guiGraphics, caveFluidsDescription(), caveFluidsRowY);
+            drawLabelIfVisible(guiGraphics, SOURCES_HEADER, leftX, sourcesHeaderY, 0xCFCFCF);
+            int sourceLabelOffset = (ROW_HEIGHT - font.lineHeight) / 2;
+            drawLabelIfVisible(guiGraphics, TERRAIN_BASE_URL_LABEL, leftX, terrainUrlLabelY + sourceLabelOffset, 0xCFCFCF);
+            drawDescription(guiGraphics, description("terrain_base_url"), terrainUrlLabelY);
+            drawLabelIfVisible(guiGraphics, BIOMES_BASE_URL_LABEL, leftX, biomesUrlLabelY + sourceLabelOffset, 0xCFCFCF);
+            drawDescription(guiGraphics, description("biomes_base_url"), biomesUrlLabelY);
+            drawLabelIfVisible(guiGraphics, SURFACE_WATER_BASE_URL_LABEL, leftX, waterUrlLabelY + sourceLabelOffset, 0xCFCFCF);
+            drawDescription(guiGraphics, description("surface_water_base_url"), waterUrlLabelY);
+        }
         drawCenteredIfVisible(
             guiGraphics,
             TOGGLES_HEADER,
@@ -867,14 +991,28 @@ public final class EarthPresetEditorScreen extends Screen {
 
     private void drawLabelIfVisible(GuiGraphics guiGraphics, Component text, int x, int baseY, int color) {
         int y = scrolledY(baseY);
-        if (y >= viewportTop - 10 && y <= viewportBottom) {
+        if (y >= viewportTop && y + font.lineHeight <= viewportBottom) {
             guiGraphics.drawString(font, text, x, y, withOpaqueAlpha(color));
+        }
+    }
+
+    private void drawDescription(GuiGraphics guiGraphics, Component text, int baseY) {
+        List<FormattedCharSequence> lines = font.split(text, descriptionWidth);
+        int lineHeight = font.lineHeight + 1;
+        int textHeight = lines.size() * lineHeight;
+        int startY = scrolledY(baseY) + Math.max(0, (ROW_HEIGHT - textHeight) / 2);
+        for (int i = 0; i < lines.size(); i++) {
+            int y = startY + i * lineHeight;
+            boolean insideViewport = y >= viewportTop && y + font.lineHeight <= viewportBottom;
+            if (insideViewport) {
+                guiGraphics.drawString(font, lines.get(i), descriptionX, y, withOpaqueAlpha(0xAFAFAF));
+            }
         }
     }
 
     private void drawCenteredIfVisible(GuiGraphics guiGraphics, Component text, int centerX, int baseY, int color) {
         int y = scrolledY(baseY);
-        if (y >= viewportTop - 10 && y <= viewportBottom) {
+        if (y >= viewportTop && y + font.lineHeight <= viewportBottom) {
             guiGraphics.drawCenteredString(font, text, centerX, y, withOpaqueAlpha(color));
         }
     }
