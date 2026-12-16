@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "source": "datapacks/server-earth/schema/earth-world-preset.schema.json",
-  "sourceSha256": "9fd1e642a4823d2fe87657fad631bf9bb5b8c8aa064c86149d372583b6f2db67",
+  "sourceSha256": "17aba22a8349e609f6e43ed83eec731fd3b09a6db86eeca5fa527f55be7e3bfb",
   "scope": "Every shipped biome_source option; setup evidence and behavior evidence are independent. Per-run active/saved checks do not complete the value matrix.",
   "entries": [
     {
@@ -116,9 +116,10 @@
       "schema": {
         "type": "string",
         "enum": [
-          "none"
+          "none",
+          "isolated_columns"
         ],
-        "default": "none"
+        "default": "isolated_columns"
       },
       "diagnosticSources": [
         "player-schema",
@@ -359,6 +360,34 @@
         "minimum": 1,
         "maximum": 12,
         "default": 10
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "inland_water.water_suppression",
+      "schema": {
+        "type": "boolean",
+        "default": true
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "inland_water.water_infill",
+      "schema": {
+        "type": "boolean",
+        "default": true
       },
       "diagnosticSources": [
         "player-schema",

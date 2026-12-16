@@ -5,6 +5,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiFunction;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,7 +58,7 @@ public final class TerrainService {
         return snapshotFor(blockX, blockZ).oceanAt(blockX, blockZ);
     }
 
-    /** Observed low-relief source-water interior, excluding resolved complete small lakes. */
+    /** Source-supported interiors, including certified complete-lake cores when infill is enabled. */
     public static boolean isInlandWaterInteriorAtXZ(int blockX, int blockZ) {
         return snapshotFor(blockX, blockZ).inlandWaterInteriorAt(blockX, blockZ);
     }
@@ -72,6 +73,63 @@ public final class TerrainService {
 
     public static boolean inlandWaterEnabled() {
         return TerrainServices.requireContext().terrainRuntimeState().inlandWaterSettings().enabled();
+    }
+
+    public static boolean waterInfillEnabled() {
+        InlandWaterSettings settings = TerrainServices.requireContext().terrainRuntimeState().inlandWaterSettings();
+        return settings.enabled() && settings.waterInfill();
+    }
+
+    /** Raw mapped-water support for restoring one missing bed voxel after CARVERS. */
+    public static boolean hasRawShallowWaterSupportAtXZ(int blockX, int blockZ, int mappedWaterSurfaceY) {
+        EarthRuntimeContext context = TerrainServices.requireContext();
+        InlandWaterSettings settings = context.terrainRuntimeState().inlandWaterSettings();
+        if (!settings.enabled() || !settings.waterInfill()) {
+            return false;
+        }
+        // This is queried only after snapshot construction has finished. Reuse
+        // tile caches, never a refined snapshot or neighboring CARVERS blocks.
+        EarthSamplingFacade.LocalTileCaches tileCaches = EarthSamplingFacade.chunkLocalCaches();
+        return hasRawShallowWaterSupport(
+            blockX, blockZ, mappedWaterSurfaceY, settings,
+            (x, z) -> EarthSamplingFacade.sampleTerrain(context, x, z, tileCaches)
+        );
+    }
+
+    static boolean hasRawShallowWaterSupport(
+        int blockX,
+        int blockZ,
+        int mappedWaterSurfaceY,
+        InlandWaterSettings settings,
+        BiFunction<Integer, Integer, EarthSamplingResult.TerrainProbe> rawSampler
+    ) {
+        if (!settings.enabled() || !settings.waterInfill()) {
+            return false;
+        }
+        if (!isKnownRawWaterAtHead(rawSampler.apply(blockX, blockZ), mappedWaterSurfaceY)) {
+            return false;
+        }
+        // At most five original source probes, independent of how much of the
+        // surrounding water band survived carving. No component is expanded.
+        boolean opposedXPeersMatch = isKnownRawWaterAtHead(rawSampler.apply(blockX - 1, blockZ), mappedWaterSurfaceY)
+            && isKnownRawWaterAtHead(rawSampler.apply(blockX + 1, blockZ), mappedWaterSurfaceY);
+        if (opposedXPeersMatch) {
+            return true;
+        }
+        boolean opposedZPeersMatch = isKnownRawWaterAtHead(rawSampler.apply(blockX, blockZ - 1), mappedWaterSurfaceY)
+            && isKnownRawWaterAtHead(rawSampler.apply(blockX, blockZ + 1), mappedWaterSurfaceY);
+        return opposedZPeersMatch;
+    }
+
+    private static boolean isKnownRawWaterAtHead(
+        EarthSamplingResult.TerrainProbe probe, int mappedWaterSurfaceY
+    ) {
+        boolean knownSourceData = probe.inBounds() && probe.surfaceWaterDataAvailable() && probe.surfaceWaterPixelKnown();
+        if (!knownSourceData) {
+            return false;
+        }
+        boolean inlandRawWater = probe.rawSurfaceWater() && !probe.ocean();
+        return inlandRawWater && probe.terrainY() == mappedWaterSurfaceY;
     }
 
     public static double erosionAtXZ(DensityFunction.FunctionContext functionContext) {

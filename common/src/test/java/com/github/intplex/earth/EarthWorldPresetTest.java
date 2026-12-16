@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EarthWorldPresetTest {
     @Test
@@ -36,11 +37,14 @@ class EarthWorldPresetTest {
             assertEquals("https://elevation-tiles-prod.s3.amazonaws.com/terrarium", biomeSource.get("terrain_base_url").getAsString());
             assertEquals("https://d127t6piqu53ls.cloudfront.net/tiles-reduced", biomeSource.get("biomes_base_url").getAsString());
             assertEquals("https://storage.googleapis.com/global-surface-water/tiles2021/seasonality", biomeSource.get("surface_water_base_url").getAsString());
-            assertEquals("none", biomeSource.get("terrain_fixes").getAsString());
+            assertEquals("isolated_columns", biomeSource.get("terrain_fixes").getAsString());
             assertFalse(biomeSource.get("world_border").getAsBoolean());
             assertEquals(0.442221, biomeSource.get("spawn_latitude").getAsDouble());
             assertEquals(33.150150, biomeSource.get("spawn_longitude").getAsDouble());
             assertEquals("auto", biomeSource.get("biome_integration").getAsString());
+            JsonObject inlandWater = biomeSource.getAsJsonObject("inland_water");
+            assertTrue(inlandWater.get("water_suppression").getAsBoolean());
+            assertTrue(inlandWater.get("water_infill").getAsBoolean());
             JsonObject generation = biomeSource.getAsJsonObject("generation");
             assertFalse(generation.get("caves").getAsBoolean());
             assertFalse(generation.get("canyons").getAsBoolean());

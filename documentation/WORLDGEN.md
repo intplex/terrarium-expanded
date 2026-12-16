@@ -34,12 +34,12 @@ The Earth preset (`data/terrarium_expanded/worldgen/world_preset/earth.json`) us
 - `terrain_base_url`
 - `biomes_base_url`
 - `surface_water_base_url`
-- `terrain_fixes` (currently only `none`)
+- `terrain_fixes`: `isolated_columns` (default) or `none`
 - `world_border`
 - `spawn_latitude`
 - `spawn_longitude`
 - `biome_integration` (`auto`, `vanilla`, `biomes_o_plenty`, `regions_unexplored`, `natures_spirit`; legacy `expanded` reads as `biomes_o_plenty`)
-- `inland_water`: `enabled` (default `true`) and `min_water_months` (default `10`, valid `1–12`)
+- `inland_water`: `enabled` (default `true`), `min_water_months` (default `10`, valid `1–12`), `water_suppression` and `water_infill` (both default `true`)
 - `generation` toggles:
   - `caves`
   - `canyons`
@@ -105,22 +105,174 @@ Terrain/runtime caches are cleared on:
    - repeated source-pixel neighborhoods are memoized within each chunk snapshot; known all-zero source neighborhoods are skipped on later samples in the same snapshot
 7. Convert meters to terrain Y with `EarthGenConfig.mapMetersToTerrainY` (uses active `max_mountain_y` / `ocean_floor_y` / `sea_level` plus independent above/below height modes).
 8. Build per-chunk snapshots in `TerrainChunkSnapshotBuilder`:
-   - sample grid: `40 x 40` (16x16 chunk plus relief margin)
+   - sample grid: `54 x 54` for default isolated-column correction, or `40 x 40` when `terrain_fixes` is `none` (16x16 chunk plus required source/relief margin)
    - inland-water interior certificate from raw mapped heads and source coverage, before terrain or lake-level smoothing
    - spike suppression via `TerrainMetricsKernel.suppressIsolatedSpikes`
    - channel metrics via `TerrainMetricsKernel.computeMetricsAt`
 9. Inland-water analysis (`InlandWaterAnalysis`) computes water coverage and bed depth. `InlandLakeResolver` additionally resolves small, complete source-water components with broad interiors and low relief. Eligible components share one median mapped water level and a source-coordinate identity across chunk boundaries. Narrow, steep, oversized, ocean-connected or unresolved components retain per-column river behavior. The resolver reads source samples directly rather than acquiring neighboring chunk snapshots.
 10. Post-noise envelope enforcement (`EarthTerrainEnvelopePostProcessor`) removes any vanilla aquifer barriers or other noise-stage blocks above the exact mapped Earth solid top. Ocean-mask columns receive ocean fluid below sea level; land receives air. Lowering an inland lake bed below sea level does not turn that column into an ocean.
-11. Post-noise inland-water fill (`InlandWaterChunkPostProcessor`) retains the mapped source-water band above an actual closed upper collision face or in an eligible source-water interior. An eligible interior with an open bed also fills its actual vertical air/passable-water shaft down to the first barrier or build minimum. A sealed cave beneath an intact bed remains sealed. Complete small lakes and shore or mixed-source bed openings retain cave priority over the mapped inland band.
-12. After AIR carvers finish, the envelope and inland bed policy run again. A complete-small-lake or shore/mixed bed breach drains ordinary water from its mapped band; an eligible interior preserves its water band and connected vertical shaft. Retained source fronts receive normal flowing/falling water updates beside openings and other fluid families. Inland sources do not seed a lateral source flood into surrounding dryland caves. `EarthSurfaceWaterCavePostProcessor` separately fills open air and passable same-family fluid connected to an ocean within the generating chunk. Each column's mapped ocean or terrain surface limits eligible voxels; low dry roofs preserve the incoming ocean head. Collision-bearing waterlogged blocks are barriers. Air above the local ceiling, sealed caves, solids, lava, and other fluid families are preserved by the ocean source-water pass.
+11. Post-noise inland-water fill (`InlandWaterChunkPostProcessor`) retains the mapped source-water band above an actual closed upper collision face or in an eligible unresolved-water interior. Such an interior with an open bed also fills its actual vertical air/passable-water shaft down to the first barrier or build minimum. A sealed cave beneath an intact bed remains sealed. Complete lakes keep their earlier cave-first bed policy through NOISE, CARVERS and feature generation.
+12. After AIR carvers finish, the envelope and early inland bed policy run again. Complete-lake and shore/mixed bed breaches drain ordinary water from their mapped band; eligible unresolved interiors preserve their water band and connected vertical shaft. Retained source fronts receive normal flowing/falling water updates. `EarthSurfaceWaterCavePostProcessor` separately fills open air and passable same-family fluid connected to an ocean within the generating chunk. Each column's mapped ocean or terrain surface limits eligible voxels; low dry roofs preserve the incoming ocean head. Collision-bearing waterlogged blocks are barriers. Air above the local ceiling, sealed caves, solids, lava, and other fluid families are preserved by the ocean pass.
+13. At LIGHT entry, new complete-lake cave infill can submerge the supported flat-water interior described below. The three-by-three feature-write neighborhood has finished decoration at this boundary, so new water cannot enable extra terrain/material features. Only real newly generated `ProtoChunk`s still at `INITIALIZE_LIGHT` qualify; loaded full chunks, imposter chunks and other phases are skipped before source sampling. The pass writes only air/water in its supported complete-lake columns and schedules their fronts for normal fluid updates before lighting. Inland sources do not seed a lateral source flood into dryland caves.
 
-Note: if any in-bounds sample in a snapshot lacks usable surface-water data, inland-water fill is disabled for that snapshot.
+Note: if any in-bounds sample in a snapshot lacks an available surface-water tile, inland-water fill is disabled for that snapshot.
 
-The source-water interior test requires all 41 cells in a Manhattan-radius-4 neighborhood to be known in-bounds inland water at the configured `min_water_months`, with no ocean-mask cells and at most two blocks of raw mapped-height spread. It uses the existing snapshot margin before terrain/lake smoothing and performs no extra source I/O. After component resolution, positively identified complete small `LAKE` components are excluded from interior submersion so their cave openings remain open rather than leaving isolated water pillars in an exposed cavity. The stored `inlandWaterInterior` flag includes this exclusion. Broad or unresolved source-water interiors can retain continuous surface water over carved beds even when the lake-level resolver falls back to local heights; the fallback `RIVER` label does not establish geographic river identity. This policy records source geometry and component decisions rather than actual cave blocks or geographic lake IDs. Source-based diagnostics retain the mapped band bounds; the lower extent of a carved vertical shaft depends on actual block barriers and must be measured from generated blocks. Normal fluid ticks can carry flowing/falling water beyond the source mask.
+Unresolved source-water interiors require all 41 cells in a Manhattan-radius-4 neighborhood to be known in-bounds inland water at the configured `min_water_months`, with no ocean-mask cells and at most two blocks of raw mapped-height spread. This uses the existing snapshot margin before terrain/lake smoothing and performs no extra source I/O. The fallback `RIVER` label does not establish geographic river identity.
+
+For a complete `LAKE`, `water_infill` can enable a stronger width-connected flat-water certificate before lighting. Each traversable column needs all 41 raw wet cells in its radius-four diamond to equal the resolved lake head exactly. Its four-connected interior lobe must contain a radius-eight diamond of 145 raw wet cells at that same head. The resolver computes this immutable membership from its already complete bounded source component, without more source queries. Narrow lobes without such a core, shore columns, mixed heads and inferred water stay excluded. Disabling `water_infill` restores cave-first behavior for all complete lakes. This changes submersion eligibility without changing their mapped beds or levels. Deferring the new infill past neighboring feature generation preserves earlier terrain/material decisions. Normal fluid mixing and gravity remain ordinary Minecraft behavior.
+
+The stored `inlandWaterInterior` flag records the applicable source certificate rather than actual cave blocks or geographic lake identity. Source-based diagnostics retain mapped band bounds; a carved vertical shaft's lower extent depends on actual block barriers and must be measured from generated blocks. Normal fluid ticks can carry flowing/falling water beyond the source mask.
 
 Lake decisions use complete four-neighbor water components, capped at 4,096 wet cells and 128 blocks per axis. Conservative geometry, elevation-spread and bank-height checks prevent narrow rivers or water with an unobserved shoreline from being flattened. A chosen lake level cannot exceed the lowest observed dry bank. Existing lower beds are retained, while beds above the new water level are cut enough to hold water. These are source-derived lake candidates, not authoritative geographic lake IDs. This policy does not infer a level for an arbitrarily large lake or a connected river network.
 
-The lake-decision cache reserves at most 1 MiB, or one sixteenth of the configured snapshot budget, within the existing snapshot memory domain. It follows runtime clearing and snapshot TTL expiry. Component decisions do not depend on chunk request order or the subset visible inside a chunk's `40 x 40` sample window. Source data failures still propagate; unavailable component boundaries remain unresolved.
+The lake-decision cache reserves at most 1 MiB, or one sixteenth of the configured snapshot budget, within the existing snapshot memory domain. It follows runtime clearing and snapshot TTL expiry. Component decisions do not depend on chunk request order or the subset visible inside a chunk's `40 x 40` or `54 x 54` sample window. Source data failures still propagate; unavailable component boundaries remain unresolved.
+
+## Isolated terrain and water corrections
+
+All three controls are enabled by default and saved with the world:
+
+```json
+"terrain_fixes": "isolated_columns",
+"inland_water": {
+  "enabled": true,
+  "min_water_months": 10,
+  "water_suppression": true,
+  "water_infill": true
+}
+```
+
+The Earth customization screen and biome-source JSON can disable them independently.
+Use `terrain_fixes: "none"`, `water_suppression: false` and/or `water_infill: false`
+to select OFF. Explicitly serialized OFF values remain OFF. Missing fields,
+including fields absent from legacy saves, use the new enabled defaults; an old
+value omitted by an earlier default-valued codec cannot be distinguished from an
+unset value. A legacy source with no `inland_water` object still captures its legacy
+runtime `enabled` and `min_water_months` values, with the new correction defaults.
+These changes affect newly generated chunks rather than rewriting stored terrain.
+
+`isolated_columns` runs after the existing large-positive-spike filter. It caps
+a strict one-block peak only when its eight DEM neighbors have at most one block
+of relief, none is ocean, and neither the center nor those neighbors have raw
+mapped water. The water exclusion preserves small shoreline shelves and islets.
+A larger strict peak must rise at least four blocks
+above its highest neighbor; the middle six neighbor heights must have at most two
+blocks of relief, with at most one ocean neighbor. A second singleton certificate
+also permits a rise of at least four when all eight peers are non-ocean and six
+are within two blocks below their maximum, tolerating two low source anomalies.
+Both caps use the highest observed neighbor.
+
+A bounded component rule handles adjacent mixed-height spikes that would otherwise
+support each other. It requires complete eight-connected closure of at most eight
+cells spanning at most five blocks per axis, a peak at least four blocks above the
+observed perimeter maximum, and at least three quarters of that perimeter within
+two blocks below the maximum. Complete five-by-five medians at every member must
+agree on component membership. Members only one block above the resulting cap
+stay unchanged. This preserves small shoulders while reducing the taller anomaly.
+
+A two- or three-block component peak needs additional water evidence: a member
+that would be lowered must be positively known wet, all member medians must be
+identical at the cap or one below it, and a direct component contact must reach
+sixteen connected known-wet cells at that ambient level. The support region is
+the intersection of every member's existing six-block observation window. This
+keeps the same sample margin, preserves one-block wet shelves and dry small
+knolls, and does not treat unknown pixels as water.
+
+An isolated deep ocean-classified cell can rise only to the lowest neighbor when
+all eight neighbors are non-ocean and at or above sea level, the drop exceeds four
+blocks, middle-six relief is at most two, and the center has known mapped water.
+If the lowest neighbor equals sea level, at least four neighbors must be strictly
+above sea level and the whole 5-by-5 raw-mask neighborhood must be observed, with
+no other ocean cell. The outer ring checks raw bounds/classification, not filtered
+outer-ring heights. This changes the accepted ocean mask while leaving raw source
+bytes separate. These local heuristics are not authoritative geographic repairs.
+
+The default mode uses a 54-by-54 sample grid and a 19-block margin: twelve blocks
+for relief metrics, six for a far component member and its median, and one for the
+legacy filter. Selecting `none` retains the original 40-by-40 grid and 12-block margin.
+Each filter evaluates an unchanged input plane; corrections do not depend on scan
+order.
+
+The initial pixel rules remove a lone wet candidate surrounded by eight known dry
+pixels, lower a one-block source-head peak over eight equal-head wet neighbors, or
+fill a known dry/subthreshold pixel enclosed by eight equal-head wet neighbors
+when center terrain is no higher than their level and the existing bed is strictly
+below it. A dry block already occupying that water level is retained. These rules require all nine
+pixels to be available, recognized and non-ocean under the original source mask.
+Transparent, gray no-data and unrecognized pixels remain unknown. Recognized
+nonzero-alpha pixels, including partial alpha in actual tiles, retain their
+seasonality interpretation; a downloaded tile alone does not establish pixel knowledge.
+
+A separate source-head pass uses accepted terrain and ocean classification with
+the unchanged raw water observations. It considers only known raw-wet `RIVER`
+centers whose current head still equals the accepted terrain head, and finds their
+complete four-connected equal-head plateau. A plateau can span at most five blocks
+per axis. Water suppression can lower a plateau of at most eight cells by one
+block when every outside wet contact has exactly that lower head, and a contact
+reaches at least eight connected lower-head cells and at least twice the plateau's
+area within Manhattan radius three. Suppression retains the previous bed exactly.
+If that bed is below the lower head, water can lower into the existing space.
+If the bed occupies the lower head, the water candidate is removed instead,
+exposing the existing shore shelf. Suppression never excavates a bed to fit water,
+and removing a lone wet candidate does not add soil up to the raw terrain height.
+
+Suppression also removes small perched source patches with mixed heads or lower
+draining outlets. Their complete four-connected upper-water component must contain
+at most eight cells spanning at most five blocks per axis. Every member's original
+mapped bed must be at or above the supported lower body head and below its own
+head. At least two distinct known lower wet contacts are required; one contact
+must reach sixteen connected known-wet cells exactly at the lower head within
+the common six-block source observation window. Observed candidate lower heads
+are tried highest first.
+
+Known wet and seasonal/dry lower outlets can drain this patch; they never supply
+the positive donor proof. Unknown low banks, unknown wet cells, unavailable data
+and ocean contacts prevent this correction. Unknown dry pixels can serve only as
+modeled solid banks at or above the lower head. The resulting `NONE` candidate
+retains its existing bed exactly. The pass reads an immutable copy of the initial
+water-analysis beds, so a deeper upper pool cannot be mistaken for a disconnected
+perched source, and earlier corrections cannot support later ones.
+A contacted dry cell eligible for the existing upper-head pixel infill also
+blocks suppression, since it could otherwise refill the removed patch.
+
+Water infill can raise an enclosed low-head plateau of at most four cells by one
+block when all outside wet contacts have that higher head and a contact reaches
+at least sixteen connected higher-head cells within Manhattan radius three. It
+retains the previous bed. This larger donor requirement prevents a small removable
+high cap from serving as the donor for a low pocket. Another wet head, higher
+feeder, lower outlet, missing boundary or accepted ocean cell prevents the correction.
+
+All wet plateau and support cells must be known and available. A dry boundary can
+have an unknown GSW pixel only when its available modeled terrain is at or above
+the resulting water head: it serves as a modeled bank, without inferring unknown
+water. This is a source-head/terrain certificate, not an observation of carved bank
+blocks or final fluid connectivity. Decisions read immutable inputs and never use
+earlier water decisions as evidence. The fixed block bounds also apply at other
+Earth zoom levels; the rules do not identify a whole geographic water body.
+
+Complete small `LAKE` decisions are preserved; an initially inferred raw-dry cell
+inherits a neighboring positive `LAKE` only if the common level agrees. Source-head
+plateau correction skips `LAKE` and inferred raw-dry centers. Both optional water
+corrections preserve their input bed exactly. This guarantee applies after the
+existing lake-depth/lake-level calculation and separate terrain correction;
+it does not equate the bed to original AWS elevation. Retained water has a bed
+below its head; a suppressed `NONE` candidate has no artificial water band.
+The original 41-cell interior certificate is computed before these
+corrections and is never expanded by infill. Physical bed support, cave priority,
+ocean flooding and ordinary flowing-water updates remain separate. Actual carved
+bed openings can still drain an ordinary mapped band, so a corrected head does not
+promise actual water placement. The rules preserve larger or continuing gradients
+and do not guarantee that later flowing water stays below every mapped head.
+
+Water infill also has a separate, small physical repair after AIR carving: one
+missing mapped-bed cell can receive source water if it has a fluid-free full
+collision cube immediately below it and the original known wet center plus two
+opposed known wet non-ocean peers all have raw mapped heads equal to the accepted
+head. It repairs only that one bed voxel, without refilling a drained candidate
+band, extending a shaft, overwriting vegetation or another fluid, or using an
+inferred raw-dry center. A source-head correction that changes the accepted head
+away from the raw head cannot use this raw-support repair. Native fluid updates
+decide whether water returns above it. The optional bed repair skips deeper
+breaches; the existing interior and ocean submersion policies still apply.
 
 ## Biome Selection Pipeline
 
@@ -175,7 +327,7 @@ Settings:
   - vanilla noise caves and biome-provided vanilla/modded carvers are clipped by the Earth terrain surface
 - after AIR carving, regardless of aquifer mode:
   - an air cave or canyon that actually opens into an ocean is filled with source water up to sea level
-  - inland water retains its mapped band above a closed bed or in an eligible source-water interior; eligible interiors fill actual vertical bed openings down to the first barrier, while complete-small-lake and shore/mixed breaches drain their artificial band
+  - inland water retains its mapped band above a closed bed or in an eligible unresolved-water interior; those interiors fill actual vertical bed openings, while complete-lake and shore/mixed breaches drain their artificial band until the separate pre-light complete-lake pass
   - ordinary AIR, CAVE_AIR, and fluid openings are recognized from actual block collision geometry, without relying on the column's biome
   - eligible small lakes share a component-wide source height, while unresolved bodies and rivers retain local heights; inland vertical filling stays within certified water columns, and lateral source-producing cave flooding uses ocean connectivity
   - retained inland sources beside horizontal/downward air receive normal fluid updates, including when the chunk contains no ocean seed; owned inland boundaries are scheduled conservatively without reading neighboring carved chunks, and corners receive one mark per pass

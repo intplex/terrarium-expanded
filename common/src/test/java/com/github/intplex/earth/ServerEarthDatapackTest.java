@@ -79,6 +79,8 @@ class ServerEarthDatapackTest {
         Set<String> integrations = Arrays.stream(BiomeIntegrationMode.values()).map(BiomeIntegrationMode::serializedName).collect(Collectors.toCollection(HashSet::new));
         integrations.add("expanded");
         assertEquals(integrations, strings(properties.getAsJsonObject("biome_integration").get("enum")));
+        assertEquals(Set.of(EarthGenerationProfile.TERRAIN_FIXES_NONE, EarthGenerationProfile.TERRAIN_FIXES_ISOLATED_COLUMNS),
+            strings(properties.getAsJsonObject("terrain_fixes").get("enum")));
     }
 
     @Test

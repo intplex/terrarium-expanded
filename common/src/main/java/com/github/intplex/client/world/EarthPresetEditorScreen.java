@@ -22,6 +22,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationContext;
@@ -76,6 +77,10 @@ public final class EarthPresetEditorScreen extends Screen {
     private static final Component VILLAGES_LABEL = Component.translatable("terrarium_expanded.customize.earth.villages");
     private static final Component WORLD_BORDER_LABEL =
         Component.translatable("terrarium_expanded.customize.earth.world_border");
+    private static final Component WATER_SUPPRESSION_LABEL =
+        Component.translatable("terrarium_expanded.customize.earth.water_suppression");
+    private static final Component WATER_INFILL_LABEL =
+        Component.translatable("terrarium_expanded.customize.earth.water_infill");
     private static final Component INVALID_URL_INPUT =
         Component.translatable("terrarium_expanded.customize.earth.invalid_url_input");
     private static final Component INVALID_GEO_INPUT =
@@ -141,6 +146,8 @@ public final class EarthPresetEditorScreen extends Screen {
     private CycleButton<EarthAquiferMode> aquifersButton;
     private CycleButton<Boolean> extraUndergroundButton;
     private CycleButton<Boolean> worldBorderButton;
+    private CycleButton<Boolean> waterSuppressionButton;
+    private CycleButton<Boolean> waterInfillButton;
     private Button doneButton;
     private Component validationMessage;
     private ValidationKind validationKind = ValidationKind.NONE;
@@ -184,6 +191,7 @@ public final class EarthPresetEditorScreen extends Screen {
     private int toggleRow1Y;
     private int toggleRow2Y;
     private int toggleRow3Y;
+    private int toggleRow4Y;
     private int contentHeight;
 
     private int scrollOffset;
@@ -329,10 +337,12 @@ public final class EarthPresetEditorScreen extends Screen {
         surfaceWaterBaseUrlBox.setResponder(ignored -> updateValidationState());
         addRenderableWidget(surfaceWaterBaseUrlBox);
 
-        terrainFixesButton = CycleButton.<String>builder(Component::literal, selectedTerrainFixes)
-            .withValues(List.of(selectedTerrainFixes))
+        terrainFixesButton = CycleButton.<String>builder(this::terrainFixesLabel, selectedTerrainFixes)
+            .withValues(List.of(EarthGenerationProfile.TERRAIN_FIXES_NONE, EarthGenerationProfile.TERRAIN_FIXES_ISOLATED_COLUMNS))
             .create(leftX, terrainFixesRowY, fullWidth, ROW_HEIGHT, TERRAIN_FIXES_LABEL, (button, value) -> selectedTerrainFixes = value);
-        terrainFixesButton.active = false;
+        terrainFixesButton.setTooltip(Tooltip.create(
+            Component.translatable("terrarium_expanded.customize.earth.terrain_fixes.tooltip")
+        ));
         addRenderableWidget(terrainFixesButton);
 
         cavesButton = createToggleButton(leftX, toggleRow1Y, halfWidth, CAVES_LABEL, selectedCaves, value -> selectedCaves = value);
@@ -361,12 +371,40 @@ public final class EarthPresetEditorScreen extends Screen {
             selectedWorldBorder,
             value -> selectedWorldBorder = value
         );
+        waterSuppressionButton = createToggleButton(
+            leftX,
+            toggleRow4Y,
+            halfWidth,
+            WATER_SUPPRESSION_LABEL,
+            selectedInlandWater.waterSuppression(),
+            value -> selectedInlandWater = new InlandWaterSettings(
+                selectedInlandWater.enabled(), selectedInlandWater.minWaterMonths(), value, selectedInlandWater.waterInfill()
+            )
+        );
+        waterSuppressionButton.setTooltip(Tooltip.create(
+            Component.translatable("terrarium_expanded.customize.earth.water_suppression.tooltip")
+        ));
+        waterInfillButton = createToggleButton(
+            rightX,
+            toggleRow4Y,
+            halfWidth,
+            WATER_INFILL_LABEL,
+            selectedInlandWater.waterInfill(),
+            value -> selectedInlandWater = new InlandWaterSettings(
+                selectedInlandWater.enabled(), selectedInlandWater.minWaterMonths(), selectedInlandWater.waterSuppression(), value
+            )
+        );
+        waterInfillButton.setTooltip(Tooltip.create(
+            Component.translatable("terrarium_expanded.customize.earth.water_infill.tooltip")
+        ));
         addRenderableWidget(cavesButton);
         addRenderableWidget(villagesButton);
         addRenderableWidget(canyonsButton);
         addRenderableWidget(aquifersButton);
         addRenderableWidget(extraUndergroundButton);
         addRenderableWidget(worldBorderButton);
+        addRenderableWidget(waterSuppressionButton);
+        addRenderableWidget(waterInfillButton);
 
         doneButton = addRenderableWidget(
             Button.builder(CommonComponents.GUI_DONE, button -> applyAndClose())
@@ -457,7 +495,9 @@ public final class EarthPresetEditorScreen extends Screen {
         toggleRow2Y = y;
         y += ROW_HEIGHT + ROW_GAP;
         toggleRow3Y = y;
-        contentHeight = (toggleRow3Y + ROW_HEIGHT) - contentTop;
+        y += ROW_HEIGHT + ROW_GAP;
+        toggleRow4Y = y;
+        contentHeight = (toggleRow4Y + ROW_HEIGHT) - contentTop;
     }
 
     private void updateScrollLimits() {
@@ -486,7 +526,8 @@ public final class EarthPresetEditorScreen extends Screen {
         refreshWidget(aquifersButton, toggleRow2Y);
         refreshWidget(extraUndergroundButton, toggleRow3Y);
         refreshWidget(worldBorderButton, toggleRow3Y);
-        terrainFixesButton.active = false;
+        refreshWidget(waterSuppressionButton, toggleRow4Y);
+        refreshWidget(waterInfillButton, toggleRow4Y);
     }
 
     private void refreshWidget(AbstractWidget widget, int baseY) {
@@ -497,9 +538,7 @@ public final class EarthPresetEditorScreen extends Screen {
         widget.setY(y);
         boolean visible = y + ROW_HEIGHT >= viewportTop && y <= viewportBottom;
         widget.visible = visible;
-        if (widget != terrainFixesButton) {
-            widget.active = visible;
-        }
+        widget.active = visible;
     }
 
     private int scrolledY(int baseY) {
@@ -528,6 +567,12 @@ public final class EarthPresetEditorScreen extends Screen {
         return value.booleanValue()
             ? Component.translatable("options.on")
             : Component.translatable("options.off");
+    }
+
+    private Component terrainFixesLabel(String value) {
+        return Component.translatable(EarthGenerationProfile.TERRAIN_FIXES_ISOLATED_COLUMNS.equals(value)
+            ? "terrarium_expanded.customize.earth.terrain_fixes.isolated_columns"
+            : "terrarium_expanded.customize.earth.terrain_fixes.none");
     }
 
     private Component aquiferModeLabel(EarthAquiferMode mode) {
@@ -1251,7 +1296,7 @@ public final class EarthPresetEditorScreen extends Screen {
             EarthGenerationProfile.DEFAULT_TERRAIN_BASE_URL,
             EarthGenerationProfile.DEFAULT_BIOMES_BASE_URL,
             EarthGenerationProfile.DEFAULT_SURFACE_WATER_BASE_URL,
-            EarthGenerationProfile.TERRAIN_FIXES_NONE,
+            EarthGenerationProfile.DEFAULT_TERRAIN_FIXES,
             false,
             EarthGenerationProfile.DEFAULT_SPAWN_LATITUDE,
             EarthGenerationProfile.DEFAULT_SPAWN_LONGITUDE,

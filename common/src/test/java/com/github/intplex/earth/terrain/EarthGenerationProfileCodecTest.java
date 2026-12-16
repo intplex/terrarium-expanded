@@ -56,14 +56,84 @@ class EarthGenerationProfileCodecTest {
     }
 
     @Test
+    void waterTuningFlagsAreIndependentAndSurviveJsonAndNbtRoundTrips() throws Exception {
+        legacyConfig(false, 3);
+        for (boolean suppression : new boolean[] {false, true}) {
+            for (boolean infill : new boolean[] {false, true}) {
+                EarthGenerationProfile profile = decode("{\"inland_water\":{\"enabled\":true,\"min_water_months\":8,"
+                    + "\"water_suppression\":" + suppression + ",\"water_infill\":" + infill + "}}");
+                assertEquals(new InlandWaterSettings(true, 8, suppression, infill), profile.inlandWater());
+                JsonElement json = EarthGenerationProfile.CODEC.codec().encodeStart(JsonOps.INSTANCE, profile).getOrThrow();
+                var nbt = EarthGenerationProfile.CODEC.codec().encodeStart(NbtOps.INSTANCE, profile).getOrThrow();
+                assertEquals(profile, EarthGenerationProfile.CODEC.codec().parse(JsonOps.INSTANCE, json).getOrThrow());
+                assertEquals(profile, EarthGenerationProfile.CODEC.codec().parse(NbtOps.INSTANCE, nbt).getOrThrow());
+                assertEquals(profile.inlandWater(), profile.withTerrainShape(10, 280, 0).inlandWater());
+            }
+        }
+        assertEquals(new InlandWaterSettings(false, 10, true, true),
+            decode("{\"inland_water\":{\"enabled\":false,\"water_suppression\":true,\"water_infill\":true}}").inlandWater());
+    }
+
+    @Test
+    void missingWaterTuningFlagsUseEnabledDefaultsInLegacyAndPartialProfiles() throws Exception {
+        legacyConfig(false, 4);
+        assertEquals(new InlandWaterSettings(false, 4, true, true), decode("{}").inlandWater());
+        assertEquals(new InlandWaterSettings(true, 8, true, true),
+            decode("{\"inland_water\":{\"enabled\":true,\"min_water_months\":8}}").inlandWater());
+        assertEquals(new InlandWaterSettings(true, 10, false, true),
+            decode("{\"inland_water\":{\"water_suppression\":false}}").inlandWater());
+        assertEquals(new InlandWaterSettings(true, 10, true, false),
+            decode("{\"inland_water\":{\"water_infill\":false}}").inlandWater());
+        assertEquals(new InlandWaterSettings(true, 10, true, true), new InlandWaterSettings(true, 10));
+    }
+
+    @Test
+    void explicitlyDisabledCorrectionsAreSavedAndRestoredWithoutNewDefaults() throws Exception {
+        legacyConfig(true, 12);
+        EarthGenerationProfile disabled = decode("{\"terrain_fixes\":\"none\",\"inland_water\":{"
+            + "\"water_suppression\":false,\"water_infill\":false}}");
+        assertEquals(EarthGenerationProfile.TERRAIN_FIXES_NONE, disabled.terrainFixes());
+        assertEquals(new InlandWaterSettings(true, 10, false, false), disabled.inlandWater());
+        JsonElement json = EarthGenerationProfile.CODEC.codec().encodeStart(JsonOps.INSTANCE, disabled).getOrThrow();
+        assertEquals("none", json.getAsJsonObject().get("terrain_fixes").getAsString());
+        var waterJson = json.getAsJsonObject().getAsJsonObject("inland_water");
+        assertFalse(waterJson.get("water_suppression").getAsBoolean());
+        assertFalse(waterJson.get("water_infill").getAsBoolean());
+        var nbt = EarthGenerationProfile.CODEC.codec().encodeStart(NbtOps.INSTANCE, disabled).getOrThrow();
+
+        legacyConfig(false, 3);
+        assertEquals(disabled, EarthGenerationProfile.CODEC.codec().parse(JsonOps.INSTANCE, json).getOrThrow());
+        assertEquals(disabled, EarthGenerationProfile.CODEC.codec().parse(NbtOps.INSTANCE, nbt).getOrThrow());
+        EarthGenerationProfile reshaped = disabled.withTerrainShape(10, 280, 0);
+        assertEquals(EarthGenerationProfile.TERRAIN_FIXES_NONE, reshaped.terrainFixes());
+        assertEquals(disabled.inlandWater(), reshaped.inlandWater());
+    }
+
+    @Test
     void explicitInvalidValuesFailInsteadOfUsingLegacyFallback() {
         for (String invalid : new String[] {
             "{\"min_water_months\":0}", "{\"min_water_months\":13}",
-            "{\"min_water_months\":\"ten\"}", "{\"enabled\":\"yes\"}", "false"
+            "{\"min_water_months\":\"ten\"}", "{\"enabled\":\"yes\"}",
+            "{\"water_suppression\":\"yes\"}", "{\"water_infill\":\"yes\"}", "false"
         }) {
             assertTrue(EarthGenerationProfile.CODEC.codec().parse(JsonOps.INSTANCE,
                 JsonParser.parseString("{\"inland_water\":" + invalid + "}")).error().isPresent(), invalid);
         }
+    }
+
+    @Test
+    void isolatedColumnFixDefaultsOnAndUnknownLegacySelectionsStayOff() {
+        assertEquals(EarthGenerationProfile.TERRAIN_FIXES_ISOLATED_COLUMNS, decode("{}").terrainFixes());
+        assertEquals(EarthGenerationProfile.TERRAIN_FIXES_NONE, decode("{\"terrain_fixes\":\"\"}").terrainFixes());
+        assertEquals(EarthGenerationProfile.TERRAIN_FIXES_NONE,
+            decode("{\"terrain_fixes\":\"unimplemented-legacy-selection\"}").terrainFixes());
+        EarthGenerationProfile selected = decode("{\"terrain_fixes\":\" ISOLATED_COLUMNS \"}");
+        assertEquals(EarthGenerationProfile.TERRAIN_FIXES_ISOLATED_COLUMNS, selected.terrainFixes());
+        assertEquals(InlandWaterSettings.DEFAULT, selected.inlandWater());
+        JsonElement json = EarthGenerationProfile.CODEC.codec().encodeStart(JsonOps.INSTANCE, selected).getOrThrow();
+        var nbt = EarthGenerationProfile.CODEC.codec().encodeStart(NbtOps.INSTANCE, selected).getOrThrow();
+        assertEquals(selected, EarthGenerationProfile.CODEC.codec().parse(JsonOps.INSTANCE, json).getOrThrow());
+        assertEquals(selected, EarthGenerationProfile.CODEC.codec().parse(NbtOps.INSTANCE, nbt).getOrThrow());
     }
 
     @Test

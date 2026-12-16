@@ -15,6 +15,7 @@
     "ServerChunkCacheMixin",
     "MinecraftServerMixin",
     "ChunkGeneratorMixin",
+    "ChunkStatusTasksMixin",
     "NoiseChunkMixin",
     "NoiseBasedChunkGeneratorMixin",
     "SurfaceSystemMixin"

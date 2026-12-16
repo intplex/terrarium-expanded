@@ -101,7 +101,10 @@ final class InlandLakeResolver {
                 canonicalZ = memberZ;
             }
         }
-        return retain(wet, new Decision(WaterBodyKind.LAKE, surfaceY, canonicalX, canonicalZ));
+        InlandLakeSubmersionSupport submersionSupport = InlandLakeSubmersionSupport.fromCompleteLake(
+            wet, surfaceY, minX, minZ, width, height
+        );
+        return retain(wet, new Decision(WaterBodyKind.LAKE, surfaceY, canonicalX, canonicalZ, submersionSupport));
     }
 
     private static boolean hasBroadInterior(Map<Long, EarthSamplingResult.TerrainProbe> wet) {
@@ -166,11 +169,28 @@ final class InlandLakeResolver {
         return (int) key;
     }
 
-    record Decision(WaterBodyKind kind, int surfaceY, int canonicalX, int canonicalZ) implements WeightedCacheValue {
+    record Decision(
+        WaterBodyKind kind, int surfaceY, int canonicalX, int canonicalZ,
+        InlandLakeSubmersionSupport submersionSupport
+    ) implements WeightedCacheValue {
+        Decision {
+            Objects.requireNonNull(kind, "kind");
+            Objects.requireNonNull(submersionSupport, "submersionSupport");
+        }
+
+        Decision(WaterBodyKind kind, int surfaceY, int canonicalX, int canonicalZ) {
+            this(kind, surfaceY, canonicalX, canonicalZ, InlandLakeSubmersionSupport.EMPTY);
+        }
+
+        boolean supportsSubmersionAt(int blockX, int blockZ) {
+            return kind == WaterBodyKind.LAKE && submersionSupport.contains(blockX, blockZ);
+        }
+
         @Override
         public int estimatedBytes() {
-            // Includes boxed key, access-map entry and shared decision.
-            return 128;
+            // Includes boxed key, access-map entry and shared decision, plus
+            // the complete immutable certificate even after partial eviction.
+            return 128 + submersionSupport.estimatedBytes();
         }
     }
 

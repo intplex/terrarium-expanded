@@ -41,6 +41,24 @@ public final class SurfaceWaterClassifier {
         return Math.max(1, Math.min(12, (int) Math.round(monthValue)));
     }
 
+    /**
+     * Known source pixels are nontransparent water shades or explicitly dry whites.
+     * Gray no-data, transparency and unrecognized colors stay unknown even when
+     * their containing tile was downloaded successfully.
+     */
+    public static boolean isKnownPixel(int argb) {
+        boolean hasVisibleAlpha = (argb >>> 24) != 0;
+        if (!hasVisibleAlpha) {
+            return false;
+        }
+        boolean recognizedWater = seasonalityMonths(argb) > 0;
+        if (recognizedWater) {
+            return true;
+        }
+        boolean recognizedDry = colorDistanceSquared(argb & 0x00FFFFFF, DRY_RGB) <= 32 * 32;
+        return recognizedDry;
+    }
+
     public static boolean isWater(int argb, int minWaterMonths) {
         return seasonalityMonths(argb) >= Math.max(1, Math.min(12, minWaterMonths));
     }

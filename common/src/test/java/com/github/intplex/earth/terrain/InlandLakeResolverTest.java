@@ -4,6 +4,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -114,6 +116,82 @@ class InlandLakeResolverTest {
         resolver.clear();
         assertEquals(0, resolver.currentWeightBytes());
         assertEquals(first, resolver.resolve(5, 5, source));
+    }
+
+    @Test
+    void shoreAndInteriorQueriesShareOneImmutableWholeBodyCertificate() {
+        AtomicInteger calls = new AtomicInteger();
+        InlandLakeResolver.SourceSampler source = broadKnownSource(calls);
+        InlandLakeResolver resolver = resolver();
+        InlandLakeResolver.Decision shore = resolver.resolve(-16, -16, source);
+        int sampled = calls.get();
+        InlandLakeResolver.Decision middle = resolver.resolve(-4, -4, source);
+
+        assertEquals(WaterBodyKind.LAKE, shore.kind());
+        assertSame(shore, middle, "The cache carries the shared body certificate, never a query-column boolean");
+        assertFalse(shore.supportsSubmersionAt(-16, -16));
+        assertTrue(shore.supportsSubmersionAt(-4, -4));
+        assertEquals(sampled, calls.get(), "Certificate membership performs no additional source reads");
+        assertTrue(shore.estimatedBytes() > 128);
+    }
+
+    @Test
+    void coldCachesAndClearingRetainCoordinateSpecificMembershipAndCanonicalIdentity() {
+        InlandLakeResolver.SourceSampler source = broadKnownSource(new AtomicInteger());
+        InlandLakeResolver resolver = resolver();
+        InlandLakeResolver.Decision first = resolver.resolve(-16, -16, source);
+        InlandLakeResolver.Decision reverse = resolver().resolve(8, 8, source);
+
+        assertEquals(first, reverse);
+        assertEquals(-16, first.canonicalX());
+        assertEquals(-16, first.canonicalZ());
+        assertTrue(reverse.supportsSubmersionAt(-4, -4));
+        assertFalse(reverse.supportsSubmersionAt(8, 8));
+        resolver.clear();
+        assertEquals(first, resolver.resolve(-4, -4, source));
+    }
+
+    @Test
+    void partialCacheEvictionCannotSpreadAShoreDecisionOrLoseTheInteriorCertificate() {
+        AtomicInteger calls = new AtomicInteger();
+        InlandLakeResolver.SourceSampler source = broadKnownSource(calls);
+        InlandLakeResolver.Decision expected = resolver().resolve(-4, -4, source);
+        int coldSamples = calls.get();
+        InlandLakeResolver resolver = new InlandLakeResolver(3L * expected.estimatedBytes(), 0);
+        resolver.resolve(-4, -4, source);
+        boolean partialReuseObserved = false;
+        for (int[] point : new int[][] {{-16, -16}, {8, 8}, {-16, 8}, {8, -16}, {-4, -4}}) {
+            int before = calls.get();
+            InlandLakeResolver.Decision actual = resolver.resolve(point[0], point[1], source);
+            int samples = calls.get() - before;
+            boolean reusedDuringScan = samples > 0 && samples < coldSamples;
+            partialReuseObserved |= reusedDuringScan;
+
+            assertEquals(expected, actual);
+            assertTrue(actual.supportsSubmersionAt(-4, -4));
+            assertFalse(actual.supportsSubmersionAt(-16, -16));
+            assertTrue(resolver.currentWeightBytes() <= resolver.maxWeightBytes());
+        }
+        assertTrue(partialReuseObserved, "Exercise the resolver's encounter-an-existing-component cache path");
+    }
+
+    @Test
+    void legacyDecisionConstructionAndUnknownPixelsDoNotAuthorizeCompleteLakeSubmersion() {
+        InlandLakeResolver.Decision legacy = new InlandLakeResolver.Decision(WaterBodyKind.LAKE, 90, 0, 0);
+        assertFalse(legacy.supportsSubmersionAt(0, 0));
+
+        InlandLakeResolver.Decision unknown = resolver().resolve(12, 12,
+            (x, z) -> probe(x >= 0 && x < 25 && z >= 0 && z < 25, 90));
+        assertEquals(WaterBodyKind.LAKE, unknown.kind());
+        assertFalse(unknown.supportsSubmersionAt(12, 12));
+    }
+
+    private static InlandLakeResolver.SourceSampler broadKnownSource(AtomicInteger calls) {
+        return (x, z) -> {
+            calls.incrementAndGet();
+            boolean wet = x >= -16 && x < 9 && z >= -16 && z < 9;
+            return new EarthSamplingResult.TerrainProbe(true, 90, false, wet, true, true);
+        };
     }
 
     private static InlandLakeResolver resolver() {

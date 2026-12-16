@@ -26,7 +26,9 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.lighting.LevelLightEngine;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -60,6 +62,111 @@ class InlandWaterChunkPostProcessorTest {
         assertTrue(chunk.getBlockState(new BlockPos(8, BED_Y, 8)).is(Blocks.STONE));
         assertEquals(SURFACE_Y, chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, 8, 8));
         assertEquals(BED_Y, chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, 8, 8));
+    }
+
+    @Test
+    void completeLakeCaveInfillWaitsUntilNearbyFeaturesAreFinished() {
+        ProtoChunk chunk = testChunk(new ChunkPos(0, 0));
+        openBed(chunk, 8, 8, Blocks.CAVE_AIR.defaultBlockState());
+        prime(chunk);
+
+        for (ChunkStatus stage : List.of(ChunkStatus.NOISE, ChunkStatus.CARVERS)) {
+            chunk.setPersistedStatus(stage);
+            assertEquals(0, InlandWaterChunkPostProcessor.fillChunkBeforeFeatures(
+                chunk, SINGLE_LAKE, (x, z) -> BED_Y, (x, z) -> true, (x, z) -> WaterBodyKind.LAKE));
+            for (int y = 31; y <= SURFACE_Y; y++) {
+                assertTrue(chunk.getBlockState(new BlockPos(8, y, 8)).isAir(),
+                    "Complete-lake infill must preserve the pre-feature water context");
+            }
+        }
+        prepareLighting(chunk);
+        assertEquals(40, InlandWaterChunkPostProcessor.infillCompleteLakeCavesBeforeLighting(
+            chunk, true, SINGLE_LAKE, (x, z) -> BED_Y, (x, z) -> true, (x, z) -> WaterBodyKind.LAKE));
+        for (int y = 31; y <= SURFACE_Y; y++) assertSource(chunk, 8, y, 8);
+        assertTrue(chunk.getBlockState(new BlockPos(8, 30, 8)).is(Blocks.STONE));
+        assertEquals(5, totalMarks(chunk), "Only the five upper band cells have exposed faces in this enclosed shaft");
+        assertEquals(SURFACE_Y, chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, 8, 8));
+        assertEquals(30, chunk.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, 8, 8));
+    }
+
+    @Test
+    void unresolvedWaterInteriorRetainsItsExistingNoiseStageSubmersion() {
+        ProtoChunk chunk = testChunk(new ChunkPos(0, 0));
+        openBed(chunk, 8, 8, Blocks.CAVE_AIR.defaultBlockState());
+        prime(chunk);
+
+        assertEquals(40, InlandWaterChunkPostProcessor.fillChunkBeforeFeatures(
+            chunk, SINGLE_LAKE, (x, z) -> BED_Y, (x, z) -> true, (x, z) -> WaterBodyKind.RIVER));
+        for (int y = 31; y <= SURFACE_Y; y++) assertSource(chunk, 8, y, 8);
+    }
+
+    @Test
+    void completeLakeStillGetsOrdinaryNoiseStageWaterAboveAnIntactBed() {
+        ProtoChunk chunk = testChunk(new ChunkPos(0, 0));
+        set(chunk, 8, 64, 8, Blocks.CAVE_AIR.defaultBlockState());
+        prime(chunk);
+
+        assertEquals(5, InlandWaterChunkPostProcessor.fillChunkBeforeFeatures(
+            chunk, SINGLE_LAKE, (x, z) -> BED_Y, (x, z) -> true, (x, z) -> WaterBodyKind.LAKE));
+        for (int y = 66; y <= SURFACE_Y; y++) assertSource(chunk, 8, y, 8);
+        assertTrue(chunk.getBlockState(new BlockPos(8, 64, 8)).isAir());
+        assertTrue(chunk.getBlockState(new BlockPos(8, BED_Y, 8)).is(Blocks.STONE));
+    }
+
+    @Test
+    void lateInfillSkipsDisabledEarlierAndCompletedChunksBeforeSamplingSources() {
+        ProtoChunk chunk = testChunk(new ChunkPos(0, 0));
+        openBed(chunk, 8, 8, Blocks.CAVE_AIR.defaultBlockState());
+        IntBinaryOperator unexpectedSample = (x, z) -> {
+            throw new AssertionError("Inactive late pass must not sample terrain or water sources");
+        };
+        for (ChunkStatus stage : List.of(ChunkStatus.EMPTY, ChunkStatus.NOISE, ChunkStatus.CARVERS,
+            ChunkStatus.FEATURES, ChunkStatus.LIGHT, ChunkStatus.FULL)) {
+            chunk.setPersistedStatus(stage);
+            assertEquals(0, InlandWaterChunkPostProcessor.infillCompleteLakeCavesBeforeLighting(
+                chunk, true, unexpectedSample, unexpectedSample,
+                (x, z) -> { throw new AssertionError("Unexpected interior source sampling"); },
+                (x, z) -> { throw new AssertionError("Unexpected water-kind source sampling"); }));
+            // The public entry point must also reject completed/earlier chunks
+            // before requiring an Earth runtime context.
+            InlandWaterChunkPostProcessor.infillCompleteLakeCavesBeforeLighting(chunk);
+        }
+        prepareLighting(chunk);
+        assertEquals(0, InlandWaterChunkPostProcessor.infillCompleteLakeCavesBeforeLighting(
+            chunk, false, unexpectedSample, unexpectedSample,
+            (x, z) -> { throw new AssertionError("Unexpected disabled interior sampling"); },
+            (x, z) -> { throw new AssertionError("Unexpected disabled water-kind sampling"); }));
+        assertTrue(chunk.getBlockState(new BlockPos(8, SURFACE_Y, 8)).isAir());
+        assertEquals(0, totalMarks(chunk));
+    }
+
+    @Test
+    void lateInfillSelectsOnlyCertifiedCompleteLakeColumns() {
+        ProtoChunk chunk = testChunk(new ChunkPos(0, 0));
+        for (int x = 8; x <= 11; x++) openBed(chunk, x, 8, Blocks.CAVE_AIR.defaultBlockState());
+        prime(chunk);
+        prepareLighting(chunk);
+        IntBinaryOperator completeLakeHead = (x, z) -> {
+            assertEquals(8, x, "Other water kinds and uncertified lake shores must not reach head sampling");
+            assertEquals(8, z);
+            return SURFACE_Y;
+        };
+
+        assertEquals(40, InlandWaterChunkPostProcessor.infillCompleteLakeCavesBeforeLighting(
+            chunk, true, completeLakeHead, (x, z) -> BED_Y,
+            (x, z) -> z == 8 && x >= 8 && x <= 10,
+            (x, z) -> switch (x) {
+                case 8, 11 -> WaterBodyKind.LAKE;
+                case 9 -> WaterBodyKind.RIVER;
+                default -> WaterBodyKind.NONE;
+            }));
+
+        for (int y = 31; y <= SURFACE_Y; y++) {
+            assertSource(chunk, 8, y, 8);
+            for (int x = 9; x <= 11; x++) assertTrue(chunk.getBlockState(new BlockPos(x, y, 8)).isAir());
+        }
+        assertEquals(40, totalMarks(chunk));
+        assertTrue(chunk.getBlockState(new BlockPos(8, 30, 8)).is(Blocks.STONE));
     }
 
     @Test
@@ -391,6 +498,12 @@ class InlandWaterChunkPostProcessorTest {
 
     private static void prime(ProtoChunk chunk) {
         Heightmap.primeHeightmaps(chunk, EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG, Heightmap.Types.OCEAN_FLOOR_WG));
+    }
+
+    private static void prepareLighting(ProtoChunk chunk) {
+        chunk.setLightEngine(LevelLightEngine.EMPTY);
+        chunk.initializeLightSources();
+        chunk.setPersistedStatus(ChunkStatus.INITIALIZE_LIGHT);
     }
 
     private static int marksAt(ProtoChunk chunk, BlockPos pos) {

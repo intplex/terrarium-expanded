@@ -276,11 +276,13 @@ public final class EarthSamplingFacade {
         boolean needsSurfaceWaterForInlandAnalysis = runtimeState.inlandWaterSettings().enabled();
         boolean surfaceWaterIsWater = false;
         boolean surfaceWaterDataAvailable = true;
+        boolean surfaceWaterPixelKnown = false;
 
         if (needsSurfaceWaterForRecovery || needsSurfaceWaterForInlandAnalysis) {
             SurfaceWaterTerrainState state = sampleSurfaceWaterForTerrain(context, blockX, blockZ, localCaches);
             surfaceWaterIsWater = state.isWater();
             surfaceWaterDataAvailable = state.dataAvailable();
+            surfaceWaterPixelKnown = state.pixelKnown();
             if (trace != null) {
                 trace.sampledWater = state.isWater();
                 trace.sampledWaterAvailable = state.dataAvailable();
@@ -328,7 +330,8 @@ public final class EarthSamplingFacade {
                 terrainY,
                 ocean,
                 surfaceWaterIsWater,
-                surfaceWaterDataAvailable
+                surfaceWaterDataAvailable,
+                surfaceWaterPixelKnown
             );
             return;
         }
@@ -363,7 +366,8 @@ public final class EarthSamplingFacade {
         SurfaceWaterTile waterTile = tileLookup.tile();
         boolean isWater = waterTile != null
             && waterTile.isWaterAt(pixelX, pixelY, runtimeState.inlandWaterSettings().minWaterMonths());
-        return new SurfaceWaterTerrainState(isWater, tileLookup.dataAvailable());
+        boolean pixelKnown = waterTile != null && waterTile.isKnownAt(pixelX, pixelY);
+        return new SurfaceWaterTerrainState(isWater, tileLookup.dataAvailable(), pixelKnown);
     }
 
     private static TerrainBathymetryRecovery.EcoregionGate resolveEcoregionGate(
@@ -595,8 +599,8 @@ public final class EarthSamplingFacade {
         }
     }
 
-    private record SurfaceWaterTerrainState(boolean isWater, boolean dataAvailable) {
-        private static final SurfaceWaterTerrainState OUT_OF_BOUNDS = new SurfaceWaterTerrainState(false, false);
+    private record SurfaceWaterTerrainState(boolean isWater, boolean dataAvailable, boolean pixelKnown) {
+        private static final SurfaceWaterTerrainState OUT_OF_BOUNDS = new SurfaceWaterTerrainState(false, false, false);
     }
 
     private static String errorLabel(String layer, String reason) {
@@ -614,13 +618,22 @@ public final class EarthSamplingFacade {
         private boolean ocean;
         private boolean rawSurfaceWater;
         private boolean surfaceWaterDataAvailable;
+        private boolean surfaceWaterPixelKnown;
 
         void set(boolean inBounds, int terrainY, boolean ocean, boolean rawSurfaceWater, boolean surfaceWaterDataAvailable) {
+            set(inBounds, terrainY, ocean, rawSurfaceWater, surfaceWaterDataAvailable, false);
+        }
+
+        void set(
+            boolean inBounds, int terrainY, boolean ocean, boolean rawSurfaceWater,
+            boolean surfaceWaterDataAvailable, boolean surfaceWaterPixelKnown
+        ) {
             this.inBounds = inBounds;
             this.terrainY = terrainY;
             this.ocean = ocean;
             this.rawSurfaceWater = rawSurfaceWater;
             this.surfaceWaterDataAvailable = surfaceWaterDataAvailable;
+            this.surfaceWaterPixelKnown = surfaceWaterPixelKnown;
         }
 
         boolean inBounds() {
@@ -643,13 +656,18 @@ public final class EarthSamplingFacade {
             return surfaceWaterDataAvailable;
         }
 
+        boolean surfaceWaterPixelKnown() {
+            return surfaceWaterPixelKnown;
+        }
+
         EarthSamplingResult.TerrainProbe toProbe() {
             return new EarthSamplingResult.TerrainProbe(
                 inBounds,
                 terrainY,
                 ocean,
                 rawSurfaceWater,
-                surfaceWaterDataAvailable
+                surfaceWaterDataAvailable,
+                surfaceWaterPixelKnown
             );
         }
     }
