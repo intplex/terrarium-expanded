@@ -188,12 +188,16 @@ class PreviewRenderCliTests(unittest.TestCase):
             any(path.name == "level.dat" for path in self.source.rglob("*"))
         )
 
-    def test_all_selects_biomes_and_numeric_only_preview_does_not_request_them(self):
+    def test_all_selects_installed_layers_and_numeric_preview_keeps_only_planes(self):
         self.produce(layers="all")
-        _, numeric = self.produce(self.root / "numeric only", layers=None)
-        self.assertEqual(["biomes"], self.requests[0]["layers"])
+        _, numeric = self.produce(self.root / "numeric only", layers="none")
+        self.assertEqual(
+            ["topography", "height", "hillshade", "slope", "biomes"],
+            self.requests[0]["layers"],
+        )
         self.assertEqual([], self.requests[1]["layers"])
         self.assertNotIn("biomeId", numeric.planes)
+        self.assertFalse((self.root / "numeric only/report.html").exists())
 
     def test_render_is_offline_pins_parent_and_preserves_ids_and_source_files(self):
         index, _ = self.produce()
@@ -230,6 +234,35 @@ class PreviewRenderCliTests(unittest.TestCase):
             "complete", bundle.read_json(self.rendered / "status.json")["status"]
         )
 
+    def test_default_offline_relief_renders_numeric_parent_and_preserves_source(self):
+        index, _ = self.produce(layers="none")
+        before = self.tree_hashes(self.source)
+        with (
+            patch.object(cli, "gradle") as child,
+            patch.object(preview.subprocess, "run") as processes,
+            patch.object(preview, "code_identity") as identity,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(
+                0,
+                cli.main(["render", str(self.source), "--output", str(self.rendered)]),
+            )
+            child.assert_not_called()
+            processes.assert_not_called()
+            identity.assert_not_called()
+        self.assertEqual(before, self.tree_hashes(self.source))
+        rendered = bundle.read_json(self.rendered / "render.json")
+        self.assertEqual(["topography"], list(rendered["layers"]))
+        self.assertEqual(index["id"], rendered["parent"]["id"])
+        self.assertEqual(before["preview.json"], rendered["parent"]["indexSha256"])
+        self.assertFalse(rendered["worldCreated"])
+        self.assertTrue((self.rendered / "images/topography.png").is_file())
+        data = bundle.read_json(self.rendered / "images/topography.json")
+        self.assertEqual(5, data["coverage"]["validSamples"])
+        self.assertIsNone(data["values"]["effectiveSolidTopY"][-1])
+        self.assertEqual(-120, data["values"]["effectiveSolidTopY"][-2])
+        self.assertEqual(-100, data["values"]["terrainY"][-2])
+
     def test_render_decodes_ids_consistently_across_dictionary_orderings(self):
         self.produce()
         first_data = bundle.read_json(self.source / "images/biomes.json")
@@ -245,7 +278,14 @@ class PreviewRenderCliTests(unittest.TestCase):
             self.assertEqual(
                 0,
                 cli.main(
-                    ["render", str(reordered_source), "--output", str(reordered_render)]
+                    [
+                        "render",
+                        str(reordered_source),
+                        "--output",
+                        str(reordered_render),
+                        "--layers",
+                        "biomes",
+                    ]
                 ),
             )
             child.assert_not_called()
@@ -258,7 +298,7 @@ class PreviewRenderCliTests(unittest.TestCase):
         )
 
     def test_missing_plane_fails_before_output_creation_or_producer_launch(self):
-        self.produce(layers=None)
+        self.produce(layers="none")
         with (
             patch.object(cli, "gradle") as child,
             patch.object(preview, "render_layers") as renderer,

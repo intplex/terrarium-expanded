@@ -55,11 +55,26 @@ support remain distinct. Required elevation download failures propagate instead
 of producing invented samples. A valid fallback model value can still have
 degraded source support.
 
-The default retains numeric terrain and water planes. Add `--layers biomes` to
-retain surface biome IDs and render their map. `--layers all` selects every
-installed renderer; currently this is `biomes`. Other map layers, regional resume
-and strict source identity comparison remain later expansion plans. An
-unavailable requested layer fails before sampling.
+The default retains numeric terrain and water planes and renders `topography`.
+Use `--layers topography,height,hillshade,slope` for all relief views, or
+`--layers none` for numeric planes alone. Add `--layers biomes` to retain surface
+biome IDs and render their map. `--layers all` selects all five installed layers.
+Water and quality layers, regional resume and strict source identity comparison
+remain later expansion plans. An unavailable requested layer fails before sampling.
+
+## Relief and offline rendering
+
+```console
+python scripts/visualtest/cli.py render documentation/visualtest/evidence/preview-a --layers topography,height,hillshade,slope --output documentation/visualtest/evidence/relief-a
+```
+
+`render` defaults to `topography`. It verifies the stored preview, then produces
+aligned PNGs, exact numeric legends and a static local report with coordinate
+inspection. It needs only Python's standard library. Relief uses effective
+ground and mapped water with fixed profile/build-range scales; it retains the
+pre-bed terrain value and exposes missing shading coverage. See
+[relief maps](relief-maps.md) for palettes, water eligibility and derivative
+conventions. Both public commands currently handle one bounded tile.
 
 ## Surface biome source
 
@@ -94,8 +109,9 @@ agreement does not establish final chunk agreement.
 
 `render` verifies the stored preview and redraws into a new output directory.
 It uses Python's standard library and never starts Java, downloads inputs or
-creates a game or save. It requires a retained `biomeId` plane; a numeric-only
-preview cannot acquire biome data during rendering. The derived `render.json`
+creates a game or save. Rendering `biomes`, including via `--layers all`, requires
+a retained `biomeId` plane; a numeric-only preview cannot acquire biome data
+during rendering. The derived `render.json`
 records its parent preview ID and index digest. Both commands preserve previous
 outputs. The palette version is `vanilla-biome-id-sha256-hsv-v1`, matching the
 existing generated-world diagnostic palette; colours depend on IDs rather than
@@ -112,6 +128,10 @@ root. Redirected paths, aliases, malformed enums, duplicate JSON keys and
 nonfinite numbers are rejected. `preview_bundle.read_preview(Path(...))` returns
 the verified index and a `VerifiedTile`; each `VerifiedPlane.iter_values()` streams
 integers with bounded gzip decompression, exact length, CRC and hash checks.
+After the effective-settings receipt is verified, `VerifiedTile.settings`
+contains its decoded `settings` object, including `min_y`, `height`,
+`sea_level` and capped `max_mountain_y`. Relief requires this context rather
+than inferring a scale from numeric extrema.
 
 | File | Kind and required content |
 | --- | --- |
@@ -126,7 +146,8 @@ integers with bounded gzip decompression, exact length, CRC and hash checks.
 | `preview.json` | `preview`: independently verified index, parent references, seed, effective bounds/grid/statistics, component outcomes and measured clocks |
 | `status.json` | `preview-status`: CLI outcome, child exit status and wall time; a failed attempt has no published index |
 | `images/biomes.png`, `images/biomes.html`, `images/biomes.json` | Optional surface-source image, searchable legend/coordinate inspector and decoded IDs with grid, bounds, palette and coverage |
-| `report.html` | Optional local map entry point, linking the ID inspector |
+| `images/NAME.png`, `images/NAME.html`, `images/NAME.json` | Selected relief layer (`topography`, `height`, `hillshade`, `slope`), fixed legend, coverage and coordinate-linked numeric values |
+| `report.html` | Local map entry point when layers are selected, linking each layer inspector |
 
 Tile `grid` records width, height, `blocksPerPixel`, `anchorX`, `anchorZ`,
 `sampleRule: clamped-cell-centre-v1` and `rowOrder: z-south-x-east`. Each field

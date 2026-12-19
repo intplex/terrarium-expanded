@@ -1,6 +1,6 @@
 # Shared contract for the expansion
 
-**Status** — The single-tile numeric preview is implemented by plan 03. Plan 04 adds surface biome IDs, their map and offline `render`. Other operations and map layers below remain proposals until their feature plans ship. The [operator guide](../visualtest/java-preview.md) describes the current format and limits. These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
+**Status** — The single-tile numeric preview is implemented by plan 03. Plan 04 adds surface biome IDs, their map and offline `render`. Plan 05 adds height, slope, hillshade and default topography with a static report. Other operations and map layers below remain proposals until their feature plans ship. The [operator guide](../visualtest/java-preview.md) and [relief guide](../visualtest/relief-maps.md) describe the current format and limits. These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
 
 ## Command boundaries
 
@@ -66,6 +66,17 @@ Distinguish missing inputs, observed dry columns, disabled features and out-of-r
 
 ## Layers and results
 
-The planned layer set is `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality`. Currently `--layers biomes` and `all` select the implemented biome renderer; unavailable names fail before sampling. Omitting layers retains base numeric planes. Default to topography once available. Always retain base planes. Quality uses recorded evidence from 07. Even `all` excludes Minecraft probes, screenshots and extra provenance replays. Rendering a missing plane explains the missing requirement without launching a producer. `render` currently handles one verified preview tile, publishes `render.json` with its parent ID/index digest, and preserves the parent numeric bundle.
+The planned layer set is `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality`. The installed set is `topography,height,hillshade,slope,biomes`; `--layers all` selects these five. Omitting layers selects `topography`; `preview --layers none` retains base numeric planes without maps. Always retain base planes. Unavailable names fail before sampling. Quality uses recorded evidence from 07. Even `all` excludes Minecraft probes, screenshots and extra provenance replays. Rendering a missing plane explains the missing requirement without launching a producer: offline `all` requires retained biome planes. `render` currently handles one verified preview tile, publishes `render.json` with its parent ID/index digest, and preserves the parent numeric bundle.
+
+Relief consumes the verified effective settings attached to `VerifiedTile.settings`
+and the stored `effectiveSolidTopY`, `terrainY` and mapped-water planes.
+`images/NAME.json` carries explicit X/Z coordinates, unmodified ground and
+pre-bed heights, optional derivatives/slope/illumination, stored and displayed
+water heads/depths, exact versioned stops, conventions and coverage. Raw PNGs
+retain sample alignment; report annotations live outside them. Missing relief
+does not remove a valid topography base colour. The shared raster supports
+aligned adjoining tiles, recalculating one-sample seam neighbours as coverage
+changes; public regional production/resume remains plan 08. Full bounds are
+required when absent outer tiles must remain gaps.
 
 Use `not-requested`, `complete`, `partial` and `failed` for new production components. Keep declared checks separate, following [existing diagnostics](../visualtest/diagnostics.md). A successful bounded batch can have pending tiles. Report planned, attempted, complete, failed, valid and missing counts with denominators. Reject incompatible or corrupt inputs and propagate failed jobs. Checks with missing support cannot pass. None of these features implicitly establishes geographic truth.

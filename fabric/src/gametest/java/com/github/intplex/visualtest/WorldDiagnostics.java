@@ -399,8 +399,7 @@ final class WorldDiagnostics {
         int left = ground(s, Math.max(0, u - 1), v, width, y), right = ground(s, Math.min(width - 1, u + 1), v, width, y);
         int north = ground(s, u, Math.max(0, v - 1), width, y), south = ground(s, u, Math.min(depth - 1, v + 1), width, y);
         double dx = (right - left) / (u > 0 && u < width - 1 ? 2.0 : 1), dz = (south - north) / (v > 0 && v < depth - 1 ? 2.0 : 1);
-        double shade = Math.max(0, (dx * .5 + Math.sqrt(.5) + dz * .5) / Math.sqrt(dx * dx + 1 + dz * dz));
-        int gray = 32 + (int) Math.round(223 * shade);
+        int gray = ReliefMath.diagnosticGray(dx, dz);
         return 0xff000000 | gray << 16 | gray << 8 | gray;
     }
     private static int ground(Snapshot s, int u, int v, int width, int fallback) { Integer y = s.columns.get(v * width + u).groundY; return y == null ? fallback : y; }

@@ -1,7 +1,8 @@
 """Registration boundary for optional offline preview layers.
 
 Renderers register as their feature plans ship; layer selection never downloads
-inputs or launches a Minecraft producer. Biomes use the stored surface-source IDs.
+inputs or launches a Minecraft producer. Relief uses ground and mapped-water
+planes; biomes use stored surface-source IDs.
 """
 
 from dataclasses import dataclass
@@ -10,6 +11,7 @@ from typing import Protocol
 
 from biome_renderer import SurfaceBiomeRenderer
 from preview_bundle import VerifiedTile
+from relief_renderer import ReliefRenderer
 
 LAYER_NAMES = (
     "topography",
@@ -36,7 +38,13 @@ class LayerRenderer(Protocol):
     def render(self, tile: VerifiedTile, output: Path) -> LayerResult: ...
 
 
-_RENDERERS: dict[str, LayerRenderer] = {"biomes": SurfaceBiomeRenderer()}
+_RENDERERS: dict[str, LayerRenderer] = {
+    **{
+        name: ReliefRenderer(name)
+        for name in ("topography", "height", "hillshade", "slope")
+    },
+    "biomes": SurfaceBiomeRenderer(),
+}
 
 
 def register_layer(name: str, renderer: LayerRenderer) -> None:
@@ -47,13 +55,15 @@ def register_layer(name: str, renderer: LayerRenderer) -> None:
 
 def select_layers(value: str | None) -> tuple[str, ...]:
     if value is None:
+        return ("topography",)
+    if value == "none":
         return ()
     names = tuple(value.split(","))
     if names == ("all",):
         names = tuple(name for name in LAYER_NAMES if name in _RENDERERS)
         if not names:
             raise ValueError(
-                "No preview renderers are installed; omit --layers for numeric planes. Map layers ship in plans 04–07."
+                "No preview renderers are installed; use --layers none for numeric planes."
             )
     elif (
         "all" in names
@@ -66,7 +76,7 @@ def select_layers(value: str | None) -> tuple[str, ...]:
     unavailable = [name for name in names if name not in _RENDERERS]
     if unavailable:
         raise ValueError(
-            f"Preview layers are not implemented: {', '.join(unavailable)}. Omit --layers for numeric planes; see plans 04–07."
+            f"Preview layers are not implemented: {', '.join(unavailable)}. Use --layers none for numeric planes; see plans 06–07."
         )
     return names
 

@@ -55,11 +55,16 @@ def _write_report(output: Path, identifier: str, layers: dict) -> None:
     for name, layer in layers.items():
         title = "Surface biome source" if name == "biomes" else name
         image = html.escape(layer["image"], quote=True)
-        detail = "images/biomes.html" if name == "biomes" else layer["image"]
+        report = layer["legend"].get("report")
+        detail = html.escape(
+            "images/" + report if report else layer["image"], quote=True
+        )
+        coverage = layer["coverage"]
         cards.append(
             f'<section><h2>{html.escape(title)}</h2><a href="{detail}">'
             f'<img alt="{html.escape(title)}" src="{image}"></a>'
-            f'<p><a href="{detail}">Inspect IDs, swatches and sample coverage</a></p></section>'
+            f"<p>{coverage['validSamples']} / {coverage['plannedSamples']} valid retained samples. "
+            f'<a href="{detail}">Inspect coordinates, values and legend</a></p></section>'
         )
     (output / "report.html").write_text(
         '<!doctype html><meta charset="utf-8"><title>Terrain preview</title>'
@@ -67,7 +72,8 @@ def _write_report(output: Path, identifier: str, layers: dict) -> None:
         "a{color:#9ddaff}img{image-rendering:pixelated;max-width:100%;min-width:256px}</style>"
         f"<h1>Terrain preview</h1><p>{html.escape(identifier)}</p>"
         "<p>Production surface source samples. Generated chunks may differ at a particular "
-        "height or blended boundary. Coarse spacing leaves unsampled columns.</p>"
+        "height or blended boundary. Coarse spacing leaves unsampled columns. "
+        "North is up; X east, Z south. Legends and scale bars are outside raw aligned images.</p>"
         + "".join(cards),
         encoding="utf-8",
     )
@@ -76,6 +82,10 @@ def _write_report(output: Path, identifier: str, layers: dict) -> None:
 def execute_render(source: Path, output: Path, layers: str) -> int:
     """Redraw verified retained planes without invoking Java or a producer."""
     names = select_layers(layers)
+    if not names:
+        raise ValueError(
+            "Render requires at least one map layer; --layers none is for preview"
+        )
     if output.exists():
         raise FileExistsError(f"Render output must be a new directory: {output}")
     source = source.resolve(strict=True)

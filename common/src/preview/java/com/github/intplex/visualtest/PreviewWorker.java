@@ -55,6 +55,7 @@ public final class PreviewWorker {
             output = requestedOutput;
             require(!Files.exists(output.resolve("preview.json")) && !Files.exists(output.resolve("worker-result.json")),
                 "Preview output already contains a published result");
+            boolean sampleBiomes = biomesRequested(request);
             final Path owned = output;
             final String workerId = id;
             shutdown = new Thread(() -> {
@@ -102,7 +103,7 @@ public final class PreviewWorker {
             verifyEffectiveProfile(scenario);
             PreviewBiomes biomes = null;
             try {
-                if (biomesRequested(request)) {
+                if (sampleBiomes) {
                     components.addProperty("surfaceBiomes", "failed");
                     try {
                         biomes = PreviewBiomes.load(scenario.profile(), scenario.requestedIntegration().equals("auto")
@@ -170,14 +171,15 @@ public final class PreviewWorker {
         }
     }
 
-    private static boolean biomesRequested(JsonObject request) {
+    static boolean biomesRequested(JsonObject request) {
         if (!request.has("layers")) return false;
         require(request.get("layers").isJsonArray(), "Preview layers must be an array");
         boolean biomes = false;
         for (var layer : request.getAsJsonArray("layers")) {
             String name = layer.getAsString();
-            require(name.equals("biomes"), "Unsupported Java preview layer: " + name);
-            biomes = true;
+            require(Set.of("topography", "height", "hillshade", "slope", "biomes").contains(name),
+                "Unsupported Java preview layer: " + name);
+            biomes |= name.equals("biomes");
         }
         return biomes;
     }

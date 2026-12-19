@@ -191,6 +191,8 @@ class VerifiedPlane:
 class VerifiedTile:
     receipt: dict
     planes: dict[str, VerifiedPlane]
+    # Present only after the worker's effective-settings receipt is verified.
+    settings: dict | None = None
 
     def sample_coordinates(self) -> Iterator[tuple[int, int]]:
         bounds = self.receipt["blockBounds"]
@@ -664,7 +666,7 @@ def verify_worker_result(root: Path, request: dict) -> tuple[dict, VerifiedTile]
         or wall < 0
     ):
         raise ValueError("Worker wall time must be a finite nonnegative number")
-    return result, tile
+    return result, VerifiedTile(tile.receipt, tile.planes, effective["settings"])
 
 
 def read_preview(root: Path) -> tuple[dict, VerifiedTile]:

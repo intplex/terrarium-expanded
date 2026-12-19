@@ -336,6 +336,10 @@ class PreviewCliTests(unittest.TestCase):
         self.assertEqual("9007199254740993", index["seed"])
         self.assertEqual(5, index["statistics"]["validSamples"])
         self.assertEqual("not-requested", index["components"]["captures"])
+        self.assertEqual(
+            ["topography"], bundle.read_json(self.output / "request.json")["layers"]
+        )
+        self.assertTrue((self.output / "images/topography.png").is_file())
         self.assertFalse(
             any(path.name == "level.dat" for path in self.output.rglob("*"))
         )
@@ -378,8 +382,16 @@ class PreviewCliTests(unittest.TestCase):
             child.assert_not_called()
         self.assertFalse(self.output.exists())
 
+    def test_default_topography_and_explicit_numeric_layer_selection(self):
+        self.assertEqual(("topography",), preview_layers.select_layers(None))
+        self.assertEqual((), preview_layers.select_layers("none"))
+        self.assertEqual(
+            ("topography", "height", "hillshade", "slope", "biomes"),
+            preview_layers.select_layers("all"),
+        )
+
     def test_unavailable_layers_explain_requirement_before_launch(self):
-        for names in ("height", "all,height", "height,height"):
+        for names in ("water", "all,height", "height,height"):
             with (
                 self.subTest(names=names),
                 patch.object(cli, "gradle") as child,

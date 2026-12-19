@@ -17,6 +17,7 @@ The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibi
 | Check or disable the version-specific backend | [Compatibility](compatibility.md) |
 | Develop a consumer of production terrain decisions | [Shared terrain sampling](shared-terrain-sampling.md) |
 | Sample production terrain or map surface biomes without a game or world | [Standalone Java preview](java-preview.md) |
+| Read elevation, slope, hillshade and topography without Minecraft | [Relief maps](relief-maps.md) |
 
 Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/visualtest/cli.py), from the repository root:
 
@@ -26,14 +27,17 @@ python scripts/visualtest/cli.py run --help
 python scripts/visualtest/cli.py survey plan --help
 ```
 
-Use `preview --scenario ID --layers biomes --output DIR` for a bounded
-**Surface biome source** map without a client, server or save. Its report provides
-searchable registry IDs, swatches, retained sample counts and coordinate
-inspection. Omitting `--layers` retains numeric terrain and water data only.
-Use `render PREVIEW --layers biomes --output DIR` to redraw retained biome data
-with Python alone. Both require a new output directory. See the
-[preview guide](java-preview.md) for bounds, supported presets and the distinction
-between a surface source decision and the biome observed in a generated chunk.
+Use `preview --scenario ID --output DIR` for a bounded topographic map without
+a client, server or save. Its static report shows coordinates, numeric ground,
+mapped water, exact scales and shading coverage. Select
+`--layers topography,height,hillshade,slope` for the separate relief views;
+`--layers none` retains numeric planes alone. `--layers biomes` adds a
+**Surface biome source** map with searchable registry IDs and swatches;
+`--layers all` selects all five installed layers. Use `render PREVIEW --output DIR`
+to redraw topography with Python alone, or choose available stored layers with
+`--layers`. Both commands require a new output directory. See
+[relief maps](relief-maps.md) and the [preview guide](java-preview.md) for bounds,
+supported presets and model-versus-generated observations.
 
 For a regional map, plan the geographic bounds and output resolution, execute a bounded batch, then open its report. See the [survey guide](surveys.md) for complete examples, resume behavior and storage policies. New surveys use map evidence; `--evidence diagnostics` opts into full block diagnostics. `run` and diagnostic surveys take no initial in-game screenshots unless `--screenshots` is supplied.
 

@@ -543,7 +543,7 @@ def parser() -> argparse.ArgumentParser:
     )
     command.add_argument(
         "--layers",
-        help="Optional maps: biomes or all; omit for base numeric planes only",
+        help="Comma-separated topography,height,hillshade,slope,biomes; default: topography; all selects installed layers; none retains numeric planes only",
     )
     build_options(command)
     command.set_defaults(handler=preview)
@@ -560,8 +560,7 @@ def parser() -> argparse.ArgumentParser:
     )
     command.add_argument(
         "--layers",
-        default="all",
-        help="Available retained layers: biomes or all (default)",
+        help="Comma-separated topography,height,hillshade,slope,biomes; default: topography; all requires every installed layer's retained planes",
     )
     command.set_defaults(handler=render)
 

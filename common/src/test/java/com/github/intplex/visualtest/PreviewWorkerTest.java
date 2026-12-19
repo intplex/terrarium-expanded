@@ -35,6 +35,18 @@ class PreviewWorkerTest {
     Path temporary;
 
     @Test
+    void reliefLayersUseBasePlanesAndOnlyBiomesRequestsTheBiomeProducer() {
+        JsonObject request = new JsonObject();
+        assertFalse(PreviewWorker.biomesRequested(request));
+        request.add("layers", JsonParser.parseString("[\"topography\",\"height\",\"hillshade\",\"slope\"]"));
+        assertFalse(PreviewWorker.biomesRequested(request));
+        request.getAsJsonArray("layers").add("biomes");
+        assertTrue(PreviewWorker.biomesRequested(request));
+        request.add("layers", JsonParser.parseString("[\"water\"]"));
+        assertThrows(IllegalArgumentException.class, () -> PreviewWorker.biomesRequested(request));
+    }
+
+    @Test
     void invalidScenarioPublishesAFailedReceiptWithoutASuccessIndex() throws Exception {
         Path project = Path.of(System.getProperty("terrarium.serverPackDir")).getParent().getParent();
         Path source = temporary.resolve("invalid.json");
