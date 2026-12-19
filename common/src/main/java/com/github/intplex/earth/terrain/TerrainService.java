@@ -25,7 +25,7 @@ public final class TerrainService {
 
     public static double depthDensityAtY(DensityFunction.FunctionContext functionContext) {
         int solidTopY = snapshotFor(functionContext.blockX(), functionContext.blockZ())
-            .resolveEffectiveSolidTopY(functionContext.blockX(), functionContext.blockZ());
+            .effectiveSolidTopY(functionContext.blockX(), functionContext.blockZ());
         return biomeDepthAtY(functionContext.blockY(), solidTopY);
     }
 
@@ -35,7 +35,7 @@ public final class TerrainService {
 
     public static double envelopeDensityAtXYZ(DensityFunction.FunctionContext functionContext) {
         int solidTopY = snapshotFor(functionContext.blockX(), functionContext.blockZ())
-            .resolveEffectiveSolidTopY(functionContext.blockX(), functionContext.blockZ());
+            .effectiveSolidTopY(functionContext.blockX(), functionContext.blockZ());
         return functionContext.blockY() <= solidTopY ? 1.0 : -1.0;
     }
 
@@ -44,12 +44,12 @@ public final class TerrainService {
     }
 
     public static int terrainYAtXZ(int blockX, int blockZ) {
-        int resolvedY = snapshotFor(blockX, blockZ).resolveRawTerrainY(blockX, blockZ);
+        int resolvedY = snapshotFor(blockX, blockZ).terrainY(blockX, blockZ);
         return resolvedY == OUT_OF_BOUNDS_SOLID_TOP_Y ? EarthGenConfig.MIN_TERRAIN_Y : resolvedY;
     }
 
     public static int effectiveSolidTopYAtXZ(int blockX, int blockZ) {
-        int resolvedY = snapshotFor(blockX, blockZ).resolveEffectiveSolidTopY(blockX, blockZ);
+        int resolvedY = snapshotFor(blockX, blockZ).effectiveSolidTopY(blockX, blockZ);
         return resolvedY == OUT_OF_BOUNDS_SOLID_TOP_Y ? EarthGenConfig.MIN_TERRAIN_Y : resolvedY;
     }
 
@@ -64,11 +64,16 @@ public final class TerrainService {
     }
 
     public static int inlandWaterSurfaceYAtXZ(int blockX, int blockZ) {
-        return snapshotFor(blockX, blockZ).resolveWaterSurfaceY(blockX, blockZ);
+        return snapshotFor(blockX, blockZ).inlandWaterSurfaceY(blockX, blockZ);
     }
 
     public static WaterBodyKind inlandWaterKindAtXZ(int blockX, int blockZ) {
-        return snapshotFor(blockX, blockZ).resolveWaterKind(blockX, blockZ);
+        return snapshotFor(blockX, blockZ).waterBodyKind(blockX, blockZ);
+    }
+
+    /** Internal surface sampling boundary. Acquire once per touched 16 by 16 area. */
+    public static TerrainChunkView chunkViewAt(int blockX, int blockZ) {
+        return snapshotFor(blockX, blockZ);
     }
 
     public static boolean inlandWaterEnabled() {
@@ -366,10 +371,10 @@ public final class TerrainService {
         private TerrainChunkSnapshot previous;
 
         private TerrainChunkSnapshot get(int blockX, int blockZ) {
-            if (latest != null && latest.containsBlock(blockX, blockZ)) {
+            if (latest != null && latest.inBounds(blockX, blockZ)) {
                 return latest;
             }
-            if (previous != null && previous.containsBlock(blockX, blockZ)) {
+            if (previous != null && previous.inBounds(blockX, blockZ)) {
                 TerrainChunkSnapshot promote = previous;
                 previous = latest;
                 latest = promote;

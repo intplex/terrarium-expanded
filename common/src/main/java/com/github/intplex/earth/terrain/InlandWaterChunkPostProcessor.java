@@ -22,7 +22,7 @@ import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.material.Fluids;
 
 public final class InlandWaterChunkPostProcessor {
-    static final int NO_SURFACE_WATER = Integer.MIN_VALUE;
+    static final int NO_SURFACE_WATER = MappedWaterPolicy.NO_SURFACE_WATER;
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
     private static final int[] NEIGHBOR_X = {0, -1, 1, 0, 0};
@@ -37,7 +37,8 @@ public final class InlandWaterChunkPostProcessor {
     }
 
     public static boolean shouldProcess(NoiseBasedChunkGenerator generator) {
-        return TerrainService.inlandWaterEnabled() && generator.stable(EARTH_NOISE_SETTINGS);
+        boolean enabled = TerrainService.inlandWaterEnabled();
+        return MappedWaterPolicy.inlandWaterPlacementEnabled(enabled, enabled && generator.stable(EARTH_NOISE_SETTINGS));
     }
 
     /** Keep complete-lake cave openings dry through both NOISE and CARVERS. */
@@ -167,7 +168,7 @@ public final class InlandWaterChunkPostProcessor {
                 }
 
                 int solidTopY = solidTopAt.applyAsInt(blockX, blockZ);
-                if (solidTopY < minY || solidTopY >= maxY || solidTopY >= waterSurfaceY) {
+                if (!MappedWaterPolicy.hasInlandWaterBand(solidTopY, waterSurfaceY, minY, maxY)) {
                     continue;
                 }
                 boolean interior = interiorAt.test(blockX, blockZ);
@@ -354,7 +355,7 @@ public final class InlandWaterChunkPostProcessor {
                     continue;
                 }
                 int solidTopY = solidTopAt.applyAsInt(blockX, blockZ);
-                if (solidTopY < minY || solidTopY >= maxY || solidTopY >= surfaceY) {
+                if (!MappedWaterPolicy.hasInlandWaterBand(solidTopY, surfaceY, minY, maxY)) {
                     continue;
                 }
                 int startY = solidTopY + 1;

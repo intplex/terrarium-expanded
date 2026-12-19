@@ -15,6 +15,7 @@ The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibi
 | Enable focused diagnostics and explicit terrain checks | [Optional diagnostics](diagnostics.md) |
 | Delegate an investigation to an AI agent | [Agent workflow](agent-workflow.md) |
 | Check or disable the version-specific backend | [Compatibility](compatibility.md) |
+| Develop a consumer of production terrain decisions | [Shared terrain sampling](shared-terrain-sampling.md) |
 
 Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/visualtest/cli.py), from the repository root:
 

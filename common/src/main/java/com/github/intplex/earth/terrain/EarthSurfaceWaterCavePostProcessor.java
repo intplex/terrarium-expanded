@@ -13,7 +13,7 @@ import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
 
 public final class EarthSurfaceWaterCavePostProcessor {
-    static final int NO_SURFACE_WATER = Integer.MIN_VALUE;
+    static final int NO_SURFACE_WATER = MappedWaterPolicy.NO_SURFACE_WATER;
     private static final int CHUNK_WIDTH = 16;
     private static final int CHUNK_AREA = CHUNK_WIDTH * CHUNK_WIDTH;
     private static final int[] NEIGHBOR_X = {0, 0, -1, 1, 0, 0};
@@ -218,7 +218,7 @@ public final class EarthSurfaceWaterCavePostProcessor {
         int seaLevel,
         boolean ocean
     ) {
-        return ocean && solidTopY < seaLevel - 1 ? seaLevel - 1 : NO_SURFACE_WATER;
+        return MappedWaterPolicy.mappedWaterSurfaceY(solidTopY, seaLevel, ocean, false, 0);
     }
 
     private static void tryReach(

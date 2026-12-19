@@ -170,10 +170,14 @@ class TerrainServiceSurfaceWaterBehaviorTest {
             assertEquals(WaterBodyKind.RIVER, TerrainService.inlandWaterKindAtXZ(x, 0),
                 "An oversized component retains the local-height fallback, not a geographic river identity");
             assertTrue(TerrainService.isInlandWaterInteriorAtXZ(x, 0));
+            TerrainChunkView view = TerrainService.chunkViewAt(x, 0);
+            assertTrue(view.inlandWaterInteriorAt(x, 0));
+            TerrainChunkViewTest.assertPlaneParity(view);
         }
         TerrainService.clearCaches();
         for (int index = coordinates.length - 1; index >= 0; index--) {
             assertTrue(TerrainService.isInlandWaterInteriorAtXZ(coordinates[index], 0));
+            assertTrue(TerrainService.chunkViewAt(coordinates[index], 0).inlandWaterInteriorAt(coordinates[index], 0));
         }
     }
 

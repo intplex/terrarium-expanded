@@ -6,6 +6,7 @@ import com.github.intplex.earth.terrain.TerrainSampleProvenance;
 import com.github.intplex.earth.biome.EcoregionBiomeSource;
 import com.github.intplex.earth.terrain.TerrainService;
 import com.github.intplex.earth.terrain.InlandWaterChunkPostProcessor;
+import com.github.intplex.earth.terrain.MappedWaterPolicy;
 import com.github.intplex.earth.terrain.WaterBodyKind;
 import com.github.intplex.earth.EarthGenConfig;
 import com.google.gson.Gson;
@@ -232,25 +233,19 @@ final class TerrainInvestigationEvidence {
     }
 
     static Integer mappedWaterSurface(int solidTopY, int seaLevel, boolean ocean, Integer inlandWaterY) {
-        Integer surface = ocean && solidTopY < seaLevel - 1 ? seaLevel - 1 : null;
-        if (inlandWaterY == null) return surface;
-        if (surface == null) return inlandWaterY;
-        return Math.max(surface, inlandWaterY);
+        return MappedWaterPolicy.mappedWaterSurface(solidTopY, seaLevel, ocean, inlandWaterY);
     }
 
     static int permittedWaterCeiling(int solidTopY, Integer mappedSurface, int minY, int maxYExclusive) {
-        return mappedSurface != null && mappedSurface >= minY && mappedSurface < maxYExclusive ? mappedSurface : solidTopY;
+        return MappedWaterPolicy.permittedWaterCeiling(solidTopY, mappedSurface, minY, maxYExclusive);
     }
 
     static Integer oceanRepairSeedSurface(int solidTopY, int seaLevel, boolean ocean, int minY, int maxYExclusive) {
-        Integer surface = mappedWaterSurface(solidTopY, seaLevel, ocean, null);
-        return surface != null && surface >= minY && surface < maxYExclusive ? surface : null;
+        return MappedWaterPolicy.oceanRepairSeedSurface(solidTopY, seaLevel, ocean, minY, maxYExclusive);
     }
 
     static Integer inlandBandMin(int solidTopY, Integer inlandWaterY, int minY, int maxYExclusive) {
-        if (inlandWaterY == null || inlandWaterY < minY || inlandWaterY >= maxYExclusive
-            || solidTopY < minY || solidTopY >= maxYExclusive || solidTopY >= inlandWaterY) return null;
-        return solidTopY + 1;
+        return MappedWaterPolicy.inlandBandMin(solidTopY, inlandWaterY, minY, maxYExclusive);
     }
 
     private static JsonObject vanillaMonumentConfiguration(MinecraftServer server) throws Exception {

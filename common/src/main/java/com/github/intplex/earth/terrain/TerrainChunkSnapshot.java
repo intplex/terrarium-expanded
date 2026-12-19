@@ -2,7 +2,7 @@ package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
 
-final class TerrainChunkSnapshot implements WeightedCacheValue {
+final class TerrainChunkSnapshot implements WeightedCacheValue, TerrainChunkView {
     private static final WaterBodyKind[] WATER_KIND_VALUES = WaterBodyKind.values();
     private final int chunkMinX;
     private final int chunkMinZ;
@@ -17,6 +17,10 @@ final class TerrainChunkSnapshot implements WeightedCacheValue {
     private final float[] continentalness;
     private final float[] erosion;
     private final float[] weirdness;
+    private final boolean inlandWaterEnabled;
+    private final boolean waterDataComplete;
+    private final long[] sourceWaterDataAvailableBits;
+    private final long[] sourceWaterPixelKnownBits;
 
     TerrainChunkSnapshot(
         int chunkMinX,
@@ -31,7 +35,11 @@ final class TerrainChunkSnapshot implements WeightedCacheValue {
         byte[] waterKindOrdinals,
         float[] continentalness,
         float[] erosion,
-        float[] weirdness
+        float[] weirdness,
+        boolean inlandWaterEnabled,
+        boolean waterDataComplete,
+        long[] sourceWaterDataAvailableBits,
+        long[] sourceWaterPixelKnownBits
     ) {
         this.chunkMinX = chunkMinX;
         this.chunkMinZ = chunkMinZ;
@@ -46,10 +54,75 @@ final class TerrainChunkSnapshot implements WeightedCacheValue {
         this.continentalness = continentalness;
         this.erosion = erosion;
         this.weirdness = weirdness;
+        this.inlandWaterEnabled = inlandWaterEnabled;
+        this.waterDataComplete = waterDataComplete;
+        this.sourceWaterDataAvailableBits = sourceWaterDataAvailableBits;
+        this.sourceWaterPixelKnownBits = sourceWaterPixelKnownBits;
     }
 
-    boolean containsBlock(int blockX, int blockZ) {
+    @Override
+    public int chunkMinX() {
+        return chunkMinX;
+    }
+
+    @Override
+    public int chunkMinZ() {
+        return chunkMinZ;
+    }
+
+    @Override
+    public boolean containsBlock(int blockX, int blockZ) {
+        long localX = (long) blockX - chunkMinX;
+        long localZ = (long) blockZ - chunkMinZ;
+        return localX >= 0 && localX < TerrainService.CHUNK_WIDTH
+            && localZ >= 0 && localZ < TerrainService.CHUNK_WIDTH;
+    }
+
+    @Override
+    public boolean inBounds(int blockX, int blockZ) {
         return localIndexOrNegative(blockX, blockZ) >= 0;
+    }
+
+    @Override
+    public int terrainY(int blockX, int blockZ) {
+        return resolveRawTerrainY(blockX, blockZ);
+    }
+
+    @Override
+    public int effectiveSolidTopY(int blockX, int blockZ) {
+        return resolveEffectiveSolidTopY(blockX, blockZ);
+    }
+
+    @Override
+    public int inlandWaterSurfaceY(int blockX, int blockZ) {
+        return resolveWaterSurfaceY(blockX, blockZ);
+    }
+
+    @Override
+    public WaterBodyKind waterBodyKind(int blockX, int blockZ) {
+        return resolveWaterKind(blockX, blockZ);
+    }
+
+    @Override
+    public boolean inlandWaterEnabled() {
+        return inlandWaterEnabled;
+    }
+
+    @Override
+    public boolean waterDataComplete() {
+        return waterDataComplete;
+    }
+
+    @Override
+    public boolean sourceWaterDataAvailableAt(int blockX, int blockZ) {
+        int index = localIndexOrNegative(blockX, blockZ);
+        return index >= 0 && getBit(sourceWaterDataAvailableBits, index);
+    }
+
+    @Override
+    public boolean sourceWaterPixelKnownAt(int blockX, int blockZ) {
+        int index = localIndexOrNegative(blockX, blockZ);
+        return index >= 0 && getBit(sourceWaterPixelKnownBits, index);
     }
 
     int resolveRawTerrainY(int blockX, int blockZ) {
@@ -104,7 +177,8 @@ final class TerrainChunkSnapshot implements WeightedCacheValue {
         return (float) TerrainService.depthFromTerrainY(resolveRawTerrainY(blockX, blockZ));
     }
 
-    boolean oceanAt(int blockX, int blockZ) {
+    @Override
+    public boolean oceanAt(int blockX, int blockZ) {
         int index = localIndexOrNegative(blockX, blockZ);
         if (index < 0) {
             return false;
@@ -120,7 +194,8 @@ final class TerrainChunkSnapshot implements WeightedCacheValue {
         return getBit(inlandMaskBits, index);
     }
 
-    boolean inlandWaterInteriorAt(int blockX, int blockZ) {
+    @Override
+    public boolean inlandWaterInteriorAt(int blockX, int blockZ) {
         int index = localIndexOrNegative(blockX, blockZ);
         return index >= 0 && getBit(inlandWaterInteriorBits, index);
     }
@@ -161,16 +236,22 @@ final class TerrainChunkSnapshot implements WeightedCacheValue {
 
     @Override
     public int estimatedBytes() {
-        return inBoundsBits.length * Long.BYTES
-            + rawTerrainY.length * Short.BYTES
-            + effectiveSolidTopY.length * Short.BYTES
-            + waterSurfaceY.length * Short.BYTES
-            + oceanMaskBits.length * Long.BYTES
+        int boundsBytes = inBoundsBits.length * Long.BYTES;
+        int terrainHeightBytes = rawTerrainY.length * Short.BYTES
+            + effectiveSolidTopY.length * Short.BYTES;
+        int waterHeightBytes = waterSurfaceY.length * Short.BYTES;
+        int waterClassificationBytes = oceanMaskBits.length * Long.BYTES
             + inlandMaskBits.length * Long.BYTES
             + inlandWaterInteriorBits.length * Long.BYTES
-            + waterKindOrdinals.length
-            + continentalness.length * Float.BYTES
+            + waterKindOrdinals.length;
+        int terrainMetricBytes = continentalness.length * Float.BYTES
             + erosion.length * Float.BYTES
             + weirdness.length * Float.BYTES;
+        int waterStateBytes = 2 * Byte.BYTES;
+        int sourceWaterSupportBytes = sourceWaterDataAvailableBits.length * Long.BYTES
+            + sourceWaterPixelKnownBits.length * Long.BYTES;
+
+        return boundsBytes + terrainHeightBytes + waterHeightBytes + waterClassificationBytes
+            + terrainMetricBytes + waterStateBytes + sourceWaterSupportBytes;
     }
 }

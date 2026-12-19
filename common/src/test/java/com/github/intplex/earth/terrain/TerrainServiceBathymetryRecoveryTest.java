@@ -186,6 +186,7 @@ class TerrainServiceBathymetryRecoveryTest {
         }) {
             assertTrue(TerrainService.isOceanAtXZ(point.x(), point.z()));
             assertEquals(EarthGenConfig.mapMetersToTerrainY(-200.0), TerrainService.terrainYAtXZ(point.x(), point.z()));
+            TerrainChunkViewTest.assertPlaneParity(TerrainService.chunkViewAt(point.x(), point.z()));
         }
         assertTrue(coastline.weightBytes() > 0);
         TerrainService.clearCaches();

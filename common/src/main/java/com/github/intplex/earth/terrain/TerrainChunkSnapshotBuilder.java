@@ -21,6 +21,8 @@ final class TerrainChunkSnapshotBuilder {
         int chunkBitWords = (chunkCellCount + Long.SIZE - 1) / Long.SIZE;
 
         long[] inBoundsBits = new long[chunkBitWords];
+        long[] sourceWaterDataAvailableBits = new long[chunkBitWords];
+        long[] sourceWaterPixelKnownBits = new long[chunkBitWords];
         short[] rawTerrainY = new short[chunkCellCount];
         short[] effectiveSolidTopY = new short[chunkCellCount];
         short[] waterSurfaceY = new short[chunkCellCount];
@@ -206,6 +208,8 @@ final class TerrainChunkSnapshotBuilder {
                 }
 
                 TerrainChunkSnapshot.setBit(inBoundsBits, localIndex, centerInBounds);
+                TerrainChunkSnapshot.setBit(sourceWaterDataAvailableBits, localIndex, sampleWaterDataAvailable[centerSampleIndex]);
+                TerrainChunkSnapshot.setBit(sourceWaterPixelKnownBits, localIndex, sampleWaterPixelKnown[centerSampleIndex]);
                 rawTerrainY[localIndex] = (short) (centerInBounds ? centerY : EarthGenConfig.MIN_Y);
                 effectiveSolidTopY[localIndex] = (short) (centerInBounds ? waterResult.effectiveSolidTopY()[centerSampleIndex] : EarthGenConfig.MIN_Y);
                 waterSurfaceY[localIndex] = (short) waterResult.waterSurfaceY()[centerSampleIndex];
@@ -247,7 +251,11 @@ final class TerrainChunkSnapshotBuilder {
             waterKindOrdinals,
             continentalness,
             erosion,
-            weirdness
+            weirdness,
+            waterSettings.enabled(),
+            waterDataComplete,
+            sourceWaterDataAvailableBits,
+            sourceWaterPixelKnownBits
         );
     }
 

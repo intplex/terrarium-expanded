@@ -4,6 +4,13 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 class TerrainInvestigationEvidenceTest {
+    @Test void extractionKeepsTheExistingSourceReferenceVersionAndNullableValues() {
+        assertEquals("production-source-reference-v11", TerrainInvestigationEvidence.SOURCE_REFERENCE_POLICY);
+        assertNull(TerrainInvestigationEvidence.mappedWaterSurface(62, 63, true, null));
+        assertEquals(Integer.MIN_VALUE,
+            TerrainInvestigationEvidence.mappedWaterSurface(0, 63, false, Integer.MIN_VALUE));
+    }
+
     @Test void issueSelectionsUseValidatedPlayerProfilesAndRealCaveOptions() throws Exception {
         java.nio.file.Path root = java.nio.file.Path.of(System.getProperty("user.dir")).toAbsolutePath();
         if (!java.nio.file.Files.isDirectory(root.resolve("datapacks/server-earth"))) root = root.getParent();
