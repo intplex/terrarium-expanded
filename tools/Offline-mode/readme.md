@@ -41,7 +41,13 @@ path/to/minecraft/cache/terrarium_expanded/
 
 Use the same world zoom as the download. Missing markers outside water coverage are unnecessary. Keep `.png.missing` markers for gaps within coverage, including boundary rows, to prevent repeat requests; removing them does not supply the missing data.
 
-**Zoom 8 needs no other zooms.** For full offline coverage with default recovery rules, worlds at zoom 9–10 also need terrain at zoom 8; worlds at zoom 11–12 need terrain at zooms 8 and 10. Download those zooms separately and merge their `terrarium` folders into the same cache. Custom recovery rules may require additional zooms.
+**Recovery uses additional data.** This script downloads the primary PNG layers. For the default recovery rules, include these additional files in the same cache when preparing for offline use.
+
+- At all world zooms, the Canadian Arctic uses zoom 6 Terrarium depth PNGs and [regional OSM coastline masks](../coastline/README.md). The Canada East Coast rule uses zoom 7 depth PNGs. The script's world-zoom selector does not download these files. Preserve the relevant `terrarium/6/`, `terrarium/7/` and `coastline/<endpoint-id>/6/` folders from an online cache. Include neighboring depth tiles used by interpolation. Structure searches can sample outside a player's immediate area.
+- World zooms 9–10 can also require terrain zoom 8. World zooms 11–12 can require terrain zooms 8 and 10. Download those zooms separately and merge their `terrarium` folders.
+- For the default [worldwide dataset](https://d127t6piqu53ls.cloudfront.net/osm-coastlines/v1/manifest.json), place the required `6/X/Y.bin.gz` files under `coastline/c2d9e025-283c-3622-a996-a771c4810dd5/`. The bundled rule uses only 130 of the 4,096 regions. Each source URL has its own cache directory. For existing worlds or mirrors, preserve the directory created by the game for that URL. The game needs no manifest in its cache.
+
+Use the same effective coastline URL when preparing and using the cache. Keep the [OSM data notice](../../common/src/main/resources/data/terrarium_expanded/terrain/coastline/NOTICE.txt) with redistributed masks. Custom rules can require other regions and depth zooms.
 
 To share a download, manually create a ZIP with `terrarium_expanded/` at its root. Users extract it into `path/to/minecraft/cache/`. Include missing markers and exclude `.part` files; the script does not create ZIPs.
 

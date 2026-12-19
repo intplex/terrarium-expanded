@@ -196,6 +196,10 @@ public final class EcoregionBiomeSource extends BiomeSource {
         return profile.surfaceWaterBaseUrl();
     }
 
+    public String coastlineBaseUrl() {
+        return profile.coastlineBaseUrl();
+    }
+
     public String biomesBaseUrl() {
         return profile.biomesBaseUrl();
     }

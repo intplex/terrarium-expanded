@@ -13,6 +13,7 @@
     "GenerationChunkHolderMixin",
     "ChunkGenerationTaskMixin",
     "ServerChunkCacheMixin",
+    "ServerLevelMixin",
     "MinecraftServerMixin",
     "ChunkGeneratorMixin",
     "ChunkStatusTasksMixin",

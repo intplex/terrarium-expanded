@@ -29,6 +29,8 @@
   "terrarium_expanded.customize.earth.terrain_base_url": "Terrain Base URL",
   "terrarium_expanded.customize.earth.biomes_base_url": "Biomes Base URL",
   "terrarium_expanded.customize.earth.surface_water_base_url": "Surface Water Base URL",
+  "terrarium_expanded.customize.earth.coastline_base_url": "OSM Coastline Base URL",
+  "terrarium_expanded.customize.earth.coastline_base_url.description": "Server for OpenStreetMap coastlines in regions that use shoreline recovery.",
   "terrarium_expanded.customize.earth.terrain_base_url.description": "Elevation tile server used to shape mountains, land and ocean floors.",
   "terrarium_expanded.customize.earth.biomes_base_url.description": "Ecoregion tile server used to place Earth biomes.",
   "terrarium_expanded.customize.earth.surface_water_base_url.description": "Surface-water tile server used to locate inland rivers and lakes.",
@@ -81,5 +83,5 @@
   "terrarium_expanded.customize.earth.block_ratio": "Approx scale: 1 block ~= %1$s",
   "terrarium_expanded.customize.earth.invalid_height_input": "Max mountain Y must be %1$s-%2$s, ocean floor Y must be %3$s-%4$s, and sea level must stay between them.",
   "terrarium_expanded.customize.earth.invalid_geo_input": "Spawn latitude must be %1$s-%2$s and spawn longitude must be %3$s-%4$s.",
-  "terrarium_expanded.customize.earth.invalid_url_input": "Please enter valid terrain, biomes, and surface-water URLs."
+  "terrarium_expanded.customize.earth.invalid_url_input": "Please enter a valid URL for each data source."
 }

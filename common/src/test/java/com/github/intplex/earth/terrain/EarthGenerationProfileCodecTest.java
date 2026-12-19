@@ -50,9 +50,43 @@ class EarthGenerationProfileCodecTest {
     void missingLegacyPropertiesResolveToDefaultsAndAreAlwaysEncoded() {
         EarthGenerationProfile defaults = decode("{}");
         assertEquals(InlandWaterSettings.DEFAULT, defaults.inlandWater());
+        assertEquals(EarthGenerationProfile.DEFAULT_COASTLINE_BASE_URL, defaults.coastlineBaseUrl());
         JsonElement saved = EarthGenerationProfile.CODEC.codec().encodeStart(JsonOps.INSTANCE, defaults).getOrThrow();
         assertTrue(saved.getAsJsonObject().has("inland_water"));
+        assertEquals(defaults.coastlineBaseUrl(), saved.getAsJsonObject().get("coastline_base_url").getAsString());
         assertEquals(defaults, EarthGenerationProfile.CODEC.codec().parse(JsonOps.INSTANCE, saved).getOrThrow());
+    }
+
+    @Test
+    void coastlineUrlSurvivesJsonNbtAndTerrainChanges() {
+        EarthGenerationProfile profile = decode("{\"coastline_base_url\":\"https://example.org/tiles/coasts///\"}");
+        assertEquals("https://example.org/tiles/coasts", profile.coastlineBaseUrl());
+        assertEquals(profile.coastlineBaseUrl(), profile.withTerrainShape(12, 280, 0).coastlineBaseUrl());
+        var codec = EarthGenerationProfile.CODEC.codec();
+        var json = codec.encodeStart(JsonOps.INSTANCE, profile).getOrThrow();
+        var nbt = codec.encodeStart(NbtOps.INSTANCE, profile).getOrThrow();
+        assertEquals(profile, codec.parse(JsonOps.INSTANCE, json).getOrThrow());
+        assertEquals(profile, codec.parse(NbtOps.INSTANCE, nbt).getOrThrow());
+    }
+
+    @Test
+    void operatorOverrideDoesNotReplaceTheWorldsSavedUrl() throws Exception {
+        Path config = Files.createDirectories(tempDir.resolve("config")).resolve(TerrariumRuntimeConfig.FILE_NAME);
+        Files.writeString(config, "tiles.coastline.base_url=https://mirror.example/coastlines/\n");
+        TerrainServices.bootstrap(tempDir);
+        EarthGenerationProfile profile = decode("{\"coastline_base_url\":\"https://example.org/tiles/coasts\"}");
+        assertEquals("https://mirror.example/coastlines", TerrainServices.runtimeConfig().coastlineBaseUrl(profile));
+        var saved = EarthGenerationProfile.CODEC.codec().encodeStart(JsonOps.INSTANCE, profile).getOrThrow();
+        assertEquals("https://example.org/tiles/coasts", saved.getAsJsonObject().get("coastline_base_url").getAsString());
+    }
+
+    @Test
+    void rejectsInvalidCoastlineDirectories() {
+        for (String url : new String[] {"", "relative/path", "file:///tiles", "https://user@example.org",
+            "https://example.org/?key=value", "https://example.org/#fragment"}) {
+            assertThrows(IllegalArgumentException.class,
+                () -> decode("{\"coastline_base_url\":\"" + url + "\"}"), url);
+        }
     }
 
     @Test

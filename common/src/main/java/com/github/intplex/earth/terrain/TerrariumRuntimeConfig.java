@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.StandardOpenOption;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Properties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,6 +27,7 @@ public final class TerrariumRuntimeConfig {
     public static final String KEY_RECOVERY_PREFETCH_RADIUS = "tiles.recovery.prefetch_radius";
     public static final String KEY_SURFACE_WATER_PREFETCH_RADIUS = "tiles.surface_water.prefetch_radius";
     public static final String KEY_ECOREGION_PREFETCH_RADIUS = "tiles.ecoregion.prefetch_radius";
+    public static final String KEY_COASTLINE_BASE_URL = "tiles.coastline.base_url";
     public static final String KEY_INLAND_WATER_ENABLED = "inland_water.enabled";
     public static final String KEY_INLAND_WATER_MIN_WATER_MONTHS = "inland_water.min_water_months";
 
@@ -38,6 +40,7 @@ public final class TerrariumRuntimeConfig {
     public static final TileLayerConfig DEFAULT_RECOVERY_TILE_CONFIG = new TileLayerConfig(0);
     public static final TileLayerConfig DEFAULT_SURFACE_WATER_TILE_CONFIG = new TileLayerConfig(0);
     public static final TileLayerConfig DEFAULT_ECOREGION_TILE_CONFIG = new TileLayerConfig(0);
+    private static final String COASTLINE_URL_FROM_ENV = System.getenv("TERRARIUM_COASTLINE_BASE_URL");
     public static final SamplingConfig DEFAULT_SAMPLING_CONFIG = new SamplingConfig(16, 4, 10);
     public static final InlandWaterConfig DEFAULT_INLAND_WATER_CONFIG =
         new InlandWaterConfig(InlandWaterSettings.DEFAULT_ENABLED, InlandWaterSettings.DEFAULT_MIN_WATER_MONTHS);
@@ -77,6 +80,7 @@ public final class TerrariumRuntimeConfig {
         DEFAULT_RECOVERY_TILE_CONFIG,
         DEFAULT_SURFACE_WATER_TILE_CONFIG,
         DEFAULT_ECOREGION_TILE_CONFIG,
+        COASTLINE_URL_FROM_ENV,
         DEFAULT_SAMPLING_CONFIG,
         DEFAULT_INLAND_WATER_CONFIG
     );
@@ -90,6 +94,7 @@ public final class TerrariumRuntimeConfig {
     private final TileLayerConfig recoveryTiles;
     private final TileLayerConfig surfaceWaterTiles;
     private final TileLayerConfig ecoregionTiles;
+    private final Optional<String> coastlineBaseUrlOverride;
     private final SamplingConfig sampling;
     private final InlandWaterConfig inlandWater;
 
@@ -103,6 +108,7 @@ public final class TerrariumRuntimeConfig {
         TileLayerConfig recoveryTiles,
         TileLayerConfig surfaceWaterTiles,
         TileLayerConfig ecoregionTiles,
+        String coastlineBaseUrlOverride,
         SamplingConfig sampling,
         InlandWaterConfig inlandWater
     ) {
@@ -115,12 +121,18 @@ public final class TerrariumRuntimeConfig {
         this.recoveryTiles = Objects.requireNonNull(recoveryTiles, "recoveryTiles");
         this.surfaceWaterTiles = Objects.requireNonNull(surfaceWaterTiles, "surfaceWaterTiles");
         this.ecoregionTiles = Objects.requireNonNull(ecoregionTiles, "ecoregionTiles");
+        this.coastlineBaseUrlOverride = Optional.ofNullable(coastlineBaseUrlOverride)
+            .map(url -> url.isBlank() ? "" : OsmCoastlineResolver.normalizeBaseUrl(url));
         this.sampling = Objects.requireNonNull(sampling, "sampling");
         this.inlandWater = Objects.requireNonNull(inlandWater, "inlandWater");
     }
 
     public static TerrariumRuntimeConfig defaults() {
         return DEFAULTS;
+    }
+
+    String coastlineBaseUrl(EarthGenerationProfile profile) {
+        return coastlineBaseUrlOverride.orElse(profile.coastlineBaseUrl());
     }
 
     public static TerrariumRuntimeConfig load(Path gameDir) {
@@ -309,6 +321,7 @@ public final class TerrariumRuntimeConfig {
             recoveryTiles,
             surfaceWaterTiles,
             ecoregionTiles,
+            properties.getProperty(KEY_COASTLINE_BASE_URL, COASTLINE_URL_FROM_ENV),
             sampling,
             inlandWater
         );

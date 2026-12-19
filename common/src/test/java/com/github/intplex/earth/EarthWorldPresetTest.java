@@ -37,6 +37,7 @@ class EarthWorldPresetTest {
             assertEquals("https://elevation-tiles-prod.s3.amazonaws.com/terrarium", biomeSource.get("terrain_base_url").getAsString());
             assertEquals("https://d127t6piqu53ls.cloudfront.net/tiles-reduced", biomeSource.get("biomes_base_url").getAsString());
             assertEquals("https://storage.googleapis.com/global-surface-water/tiles2021/seasonality", biomeSource.get("surface_water_base_url").getAsString());
+            assertEquals("https://d127t6piqu53ls.cloudfront.net/osm-coastlines/v1", biomeSource.get("coastline_base_url").getAsString());
             assertEquals("isolated_columns", biomeSource.get("terrain_fixes").getAsString());
             assertFalse(biomeSource.get("world_border").getAsBoolean());
             assertEquals(0.442221, biomeSource.get("spawn_latitude").getAsDouble());

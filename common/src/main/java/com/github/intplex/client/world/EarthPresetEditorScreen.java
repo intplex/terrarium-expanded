@@ -57,6 +57,8 @@ public final class EarthPresetEditorScreen extends Screen {
         Component.translatable("terrarium_expanded.customize.earth.biomes_base_url");
     private static final Component SURFACE_WATER_BASE_URL_LABEL =
         Component.translatable("terrarium_expanded.customize.earth.surface_water_base_url");
+    private static final Component COASTLINE_BASE_URL_LABEL =
+        Component.translatable("terrarium_expanded.customize.earth.coastline_base_url");
     private static final Component TERRAIN_FIXES_LABEL =
         Component.translatable("terrarium_expanded.customize.earth.terrain_fixes");
     private static final Component BIOME_INTEGRATION_LABEL =
@@ -126,6 +128,7 @@ public final class EarthPresetEditorScreen extends Screen {
     private String selectedTerrainBaseUrl;
     private String selectedBiomesBaseUrl;
     private String selectedSurfaceWaterBaseUrl;
+    private String selectedCoastlineBaseUrl;
     private String selectedTerrainFixes;
     private BiomeIntegrationMode selectedBiomeIntegration;
     private boolean selectedCaves;
@@ -152,6 +155,7 @@ public final class EarthPresetEditorScreen extends Screen {
     private EditBox terrainBaseUrlBox;
     private EditBox biomesBaseUrlBox;
     private EditBox surfaceWaterBaseUrlBox;
+    private EditBox coastlineBaseUrlBox;
     private Button advancedButton;
     private CycleButton<String> terrainFixesButton;
     private CycleButton<Boolean> cavesButton;
@@ -204,6 +208,8 @@ public final class EarthPresetEditorScreen extends Screen {
     private int biomesUrlRowY;
     private int waterUrlLabelY;
     private int waterUrlRowY;
+    private int coastlineUrlLabelY;
+    private int coastlineUrlRowY;
     private int terrainFixesRowY;
     private int togglesHeaderY;
     private int toggleRow1Y;
@@ -246,6 +252,7 @@ public final class EarthPresetEditorScreen extends Screen {
         this.selectedTerrainBaseUrl = initialSettings.terrainBaseUrl();
         this.selectedBiomesBaseUrl = initialSettings.biomesBaseUrl();
         this.selectedSurfaceWaterBaseUrl = initialSettings.surfaceWaterBaseUrl();
+        this.selectedCoastlineBaseUrl = initialSettings.coastlineBaseUrl();
         this.selectedTerrainFixes = initialSettings.terrainFixes();
         this.selectedBiomeIntegration = initialSettings.biomeIntegration();
         EarthWorldgenToggles toggles = initialSettings.worldgenToggles();
@@ -423,6 +430,10 @@ public final class EarthPresetEditorScreen extends Screen {
             SURFACE_WATER_BASE_URL_LABEL, waterUrlRowY, selectedSurfaceWaterBaseUrl,
             value -> selectedSurfaceWaterBaseUrl = value
         );
+        coastlineBaseUrlBox = createSourceUrlBox(
+            COASTLINE_BASE_URL_LABEL, coastlineUrlRowY, selectedCoastlineBaseUrl,
+            value -> selectedCoastlineBaseUrl = value
+        );
         advancedButton = addRenderableWidget(Button.builder(advancedButtonLabel(), button -> {
             advancedExpanded = !advancedExpanded;
             button.setMessage(advancedButtonLabel());
@@ -541,6 +552,10 @@ public final class EarthPresetEditorScreen extends Screen {
             waterUrlLabelY = y;
             y += describedRowHeight(description("surface_water_base_url")) + ROW_GAP;
             waterUrlRowY = y;
+            y += ROW_HEIGHT + SECTION_GAP;
+            coastlineUrlLabelY = y;
+            y += describedRowHeight(description("coastline_base_url")) + ROW_GAP;
+            coastlineUrlRowY = y;
             y += ROW_HEIGHT;
         }
         contentHeight = y - contentTop;
@@ -604,6 +619,7 @@ public final class EarthPresetEditorScreen extends Screen {
         refreshWidget(terrainBaseUrlBox, terrainUrlRowY, advancedExpanded);
         refreshWidget(biomesBaseUrlBox, biomesUrlRowY, advancedExpanded);
         refreshWidget(surfaceWaterBaseUrlBox, waterUrlRowY, advancedExpanded);
+        refreshWidget(coastlineBaseUrlBox, coastlineUrlRowY, advancedExpanded);
         refreshWidget(terrainFixesButton, terrainFixesRowY, advancedExpanded);
         refreshWidget(aquifersButton, caveFluidsRowY, advancedExpanded);
         refreshWidget(waterSuppressionButton, waterSuppressionRowY, advancedExpanded);
@@ -696,6 +712,7 @@ public final class EarthPresetEditorScreen extends Screen {
             selectedTerrainBaseUrl,
             selectedBiomesBaseUrl,
             selectedSurfaceWaterBaseUrl,
+            selectedCoastlineBaseUrl,
             selectedTerrainFixes,
             selectedWorldgenToggles(),
             selectedWorldBorder,
@@ -925,6 +942,8 @@ public final class EarthPresetEditorScreen extends Screen {
             drawDescription(guiGraphics, description("biomes_base_url"), biomesUrlLabelY);
             drawLabelIfVisible(guiGraphics, SURFACE_WATER_BASE_URL_LABEL, leftX, waterUrlLabelY + sourceLabelOffset, 0xCFCFCF);
             drawDescription(guiGraphics, description("surface_water_base_url"), waterUrlLabelY);
+            drawLabelIfVisible(guiGraphics, COASTLINE_BASE_URL_LABEL, leftX, coastlineUrlLabelY + sourceLabelOffset, 0xCFCFCF);
+            drawDescription(guiGraphics, description("coastline_base_url"), coastlineUrlLabelY);
         }
         drawCenteredIfVisible(
             guiGraphics,
@@ -1183,6 +1202,7 @@ public final class EarthPresetEditorScreen extends Screen {
                 ecoregionBiomeSource.terrainBaseUrl(),
                 ecoregionBiomeSource.biomesBaseUrl(),
                 ecoregionBiomeSource.surfaceWaterBaseUrl(),
+                ecoregionBiomeSource.coastlineBaseUrl(),
                 ecoregionBiomeSource.terrainFixes(),
                 ecoregionBiomeSource.worldBorder(),
                 ecoregionBiomeSource.spawnLatitude(),
@@ -1415,6 +1435,7 @@ public final class EarthPresetEditorScreen extends Screen {
         String terrainBaseUrl,
         String biomesBaseUrl,
         String surfaceWaterBaseUrl,
+        String coastlineBaseUrl,
         String terrainFixes,
         boolean worldBorder,
         double spawnLatitude,
@@ -1434,6 +1455,7 @@ public final class EarthPresetEditorScreen extends Screen {
             EarthGenerationProfile.DEFAULT_TERRAIN_BASE_URL,
             EarthGenerationProfile.DEFAULT_BIOMES_BASE_URL,
             EarthGenerationProfile.DEFAULT_SURFACE_WATER_BASE_URL,
+            EarthGenerationProfile.DEFAULT_COASTLINE_BASE_URL,
             EarthGenerationProfile.DEFAULT_TERRAIN_FIXES,
             false,
             EarthGenerationProfile.DEFAULT_SPAWN_LATITUDE,

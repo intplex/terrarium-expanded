@@ -5,9 +5,12 @@
       "type": "Feature",
       "properties": {
         "name": "Gulf of Iskdenrun",
-        "source_zoom": 8,
-        "min_target_zoom": 9,
-        "max_target_zoom": 11
+        "resolver": "bathymetry",
+        "settings": {
+          "source_zoom": 8,
+          "min_target_zoom": 9,
+          "max_target_zoom": 11
+        }
       },
       "geometry": {
         "type": "MultiPolygon",
@@ -259,9 +262,12 @@
       "type": "Feature",
       "properties": {
         "name": "Canada West Coast",
-        "source_zoom": 8,
-        "min_target_zoom": 9,
-        "max_target_zoom": 11
+        "resolver": "bathymetry",
+        "settings": {
+          "source_zoom": 8,
+          "min_target_zoom": 9,
+          "max_target_zoom": 11
+        }
       },
       "geometry": {
         "coordinates": [
@@ -362,10 +368,38 @@
     {
       "type": "Feature",
       "properties": {
+        "name": "Canadian Arctic",
+        "resolver": "osm_coastline",
+        "settings": {
+          "source_zoom": 6,
+          "min_target_zoom": 8,
+          "max_target_zoom": 12
+        }
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [-141, 69.25], [-135.9, 68.45], [-133.5, 67.1], [-122, 68.7],
+          [-117.45, 68.15], [-115.2, 66.9], [-109, 66.56], [-97, 66.56],
+          [-60.8, 66.56], [-60.6, 66.9], [-63.6, 69.3], [-68.3, 71.5],
+          [-74.2, 72.9], [-76.35, 75.15], [-75.35, 77.5], [-70, 79.8],
+          [-67.4, 80.76], [-59.6, 82.35], [-63.8, 83.18], [-78.3, 83.24],
+          [-87.95, 82.7], [-95.3, 81.76], [-107.9, 79.43], [-116.9, 78.27],
+          [-125.3, 76.65], [-128.3, 74.4], [-128.8, 71.9], [-131.1, 70.73],
+          [-135.5, 69.91], [-141, 70.04], [-141, 69.25]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
         "name": "Canada East Coast",
-        "source_zoom": 7,
-        "min_target_zoom": 8,
-        "max_target_zoom": 12
+        "resolver": "bathymetry",
+        "settings": {
+          "source_zoom": 7,
+          "min_target_zoom": 8,
+          "max_target_zoom": 12
+        }
       },
       "geometry": {
         "coordinates": [

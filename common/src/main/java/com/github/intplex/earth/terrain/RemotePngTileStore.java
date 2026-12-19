@@ -38,6 +38,7 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
     private final TileFetcher downloader;
     private final TileDecoder<T> decoder;
     private final TileValidator tileValidator;
+    private final Format format;
     private final int prefetchRadius;
 
     private final MemoryWeightedCache<T> memoryCache;
@@ -46,7 +47,24 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
     private volatile boolean closed;
 
     RemotePngTileStore(StoreConfig<T> config) {
+        this(config, Format.PNG);
+    }
+
+    // Both datasets share request deduplication, atomic writes, retries and cache eviction.
+    // Only PNG datasets can have a permanently absent tile (surface water).
+    enum Format {
+        PNG(".png"), COASTLINE(".bin.gz");
+
+        final String suffix;
+
+        Format(String suffix) {
+            this.suffix = suffix;
+        }
+    }
+
+    RemotePngTileStore(StoreConfig<T> config, Format format) {
         Objects.requireNonNull(config, "config");
+        this.format = Objects.requireNonNull(format, "format");
         this.diskCacheRoot = config.diskCacheRoot();
         this.executor = config.executor();
         this.downloader = config.downloader();
@@ -179,7 +197,7 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
 
         Path tilePath = tilePath(key);
         Path missingTilePath = missingTilePath(key);
-        if (Files.exists(missingTilePath)) {
+        if (format == Format.PNG && Files.exists(missingTilePath)) {
             throw new MissingTileException(key, "Tile was previously marked missing");
         }
         T loaded;
@@ -217,10 +235,10 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
                 throw new TileUnavailableException("Unable to decode tile " + key, exception);
             }
             persistTile(tilePath, bytes);
-            deleteQuietly(missingTilePath(key));
+            if (format == Format.PNG) deleteQuietly(missingTilePath(key));
             return tile;
         } catch (HttpStatusException exception) {
-            if (exception.statusCode() == 404 || exception.statusCode() == 410) {
+            if (format == Format.PNG && (exception.statusCode() == 404 || exception.statusCode() == 410)) {
                 persistMissingTileMarker(key, exception);
                 throw new MissingTileException(key, "HTTP " + exception.statusCode() + " while fetching tile", exception);
             }
@@ -267,7 +285,7 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
     }
 
     private Path tilePath(TileKey key) {
-        return diskCacheRoot.resolve(Integer.toString(key.x())).resolve(key.y() + ".png");
+        return diskCacheRoot.resolve(Integer.toString(key.x())).resolve(key.y() + format.suffix);
     }
 
     private Path missingTilePath(TileKey key) {
@@ -307,6 +325,10 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
 
     long currentMemoryCacheWeightBytes() {
         return memoryCache.currentWeightBytes();
+    }
+
+    void clearMemoryCache() {
+        memoryCache.delegate.clear();
     }
 
     int memoryCacheTtlSeconds() {

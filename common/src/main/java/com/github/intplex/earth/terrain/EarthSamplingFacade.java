@@ -216,31 +216,29 @@ public final class EarthSamplingFacade {
         TerrariumTile terrainTile = terrainTileFromCacheOrLoad(localCaches, context, runtimeState, terrainTileKey, blockX, blockZ);
         double meters = terrainTile.sampleMeters(terrainPixelX, terrainPixelY);
         if (trace != null) trace.primary(terrainTile, terrainPixelX, terrainPixelY, meters);
-        OptionalInt sourceZoomOverride = BadTerrainTileRegistry.sourceZoomFor(zoom, terrainTileKey);
-        if (trace != null && sourceZoomOverride.isPresent() && meters > 0.0) {
+        // A point-specific coast rule takes precedence over a tile-wide depth override.
+        OsmCoastlineResolver resolver = context.services().coastline();
+        OptionalInt coastZoom = resolver == null ? OptionalInt.empty()
+            : BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, blockX, blockZ);
+        OptionalInt sourceZoomOverride = coastZoom.isPresent() ? coastZoom : BadTerrainTileRegistry.sourceZoomFor(zoom, terrainTileKey);
+        OsmCoastlineResolver.Resolution coastline = null;
+        if (coastZoom.isPresent()) {
+            int sourceZoom = coastZoom.getAsInt();
+            coastline = resolver.resolve(
+                blockX, blockZ, zoom, sourceZoom, meters,
+                configuredSourceSampler(context, localCaches, blockX, blockZ, sourceZoom, trace), trace
+            );
+            meters = coastline.meters();
+        } else if (trace != null && sourceZoomOverride.isPresent() && meters > 0.0) {
             trace.configured = new TerrainSampleProvenance.RecoveryDecision("positive-input-preserved", sourceZoomOverride.getAsInt(), meters);
-        }
-        if (sourceZoomOverride.isPresent() && meters <= 0.0) {
+        } else if (sourceZoomOverride.isPresent() && meters <= 0.0) {
             int sourceZoom = sourceZoomOverride.getAsInt();
             OptionalDouble replacementMeters = OceanBathymetryRecovery.sampleBilinearMeters(
                 blockX,
                 blockZ,
                 zoom,
                 sourceZoom,
-                (sourceTileKey, localX, localY) -> {
-                    TerrariumTile sourceTile = sourceTerrainTileFromCacheOrLoad(
-                        localCaches,
-                        context,
-                        runtimeState,
-                        sourceZoom,
-                        sourceTileKey,
-                        blockX,
-                        blockZ
-                    );
-                    double sampled = sourceTile.sampleMeters(localX, localY);
-                    if (trace != null) trace.fallback("configured-override", sourceZoom, sourceTile, localX, localY, sampled);
-                    return sampled;
-                },
+                configuredSourceSampler(context, localCaches, blockX, blockZ, sourceZoom, trace),
                 OceanBathymetryRecovery.InterpolationClamp.OCEAN_ONLY
             );
             if (replacementMeters.isPresent()) {
@@ -267,8 +265,10 @@ public final class EarthSamplingFacade {
             }
         }
 
-        boolean needsSurfaceWaterForRecovery = OceanBathymetryRecovery.shouldAttemptRecovery(zoom, meters);
-        if (trace != null && !needsSurfaceWaterForRecovery) {
+        boolean needsSurfaceWaterForRecovery = coastline == null && OceanBathymetryRecovery.shouldAttemptRecovery(zoom, meters);
+        if (trace != null && coastline != null) {
+            trace.automatic = new TerrainSampleProvenance.RecoveryDecision("osm-coastline-resolved", null, null);
+        } else if (trace != null && !needsSurfaceWaterForRecovery) {
             trace.automatic = new TerrainSampleProvenance.RecoveryDecision(
                 OceanBathymetryRecovery.isRecoveryActiveForZoom(zoom) ? "nonzero-input" : "zoom-below-recovery-range", null, null
             );
@@ -321,9 +321,9 @@ public final class EarthSamplingFacade {
             );
         }
 
-        int terrainY = EarthGenConfig.mapMetersToTerrainY(meters);
+        int terrainY = coastline != null ? coastline.terrainY(context.profile()) : EarthGenConfig.mapMetersToTerrainY(meters);
         if (trace != null) trace.effectiveMeters = meters;
-        boolean ocean = meters <= 0.0;
+        boolean ocean = coastline != null ? coastline.ocean() : meters <= 0.0;
         if (runtimeState.inlandWaterSettings().enabled()) {
             out.set(
                 true,
@@ -336,6 +336,20 @@ public final class EarthSamplingFacade {
             return;
         }
         out.set(true, terrainY, ocean, false, true);
+    }
+
+    private static OceanBathymetryRecovery.ZoomMetersSampler configuredSourceSampler(
+        EarthRuntimeContext context, LocalTileCaches caches, int blockX, int blockZ, int sourceZoom,
+        TerrainSampleProvenance.Builder trace
+    ) {
+        return (key, x, y) -> {
+            TerrariumTile tile = sourceTerrainTileFromCacheOrLoad(
+                caches, context, context.terrainRuntimeState(), sourceZoom, key, blockX, blockZ
+            );
+            double sampled = tile.sampleMeters(x, y);
+            if (trace != null) trace.fallback("configured-override", sourceZoom, tile, x, y, sampled);
+            return sampled;
+        };
     }
 
     private static SurfaceWaterTerrainState sampleSurfaceWaterForTerrain(

@@ -93,12 +93,16 @@ class TerrainServicesRuntimeContextTest {
     }
 
     @Test
-    void noUnneededSupplementalSourceServiceAtDefaultZoomEight() {
+    void noUnneededSupplementalSourceServiceAtDefaultZoomEight() throws IOException {
+        Files.createDirectories(tempDir.resolve("config"));
+        Files.writeString(tempDir.resolve("config").resolve(TerrariumRuntimeConfig.FILE_NAME), "tiles.coastline.base_url=\n");
         TerrainServices.bootstrap(tempDir);
 
         EarthRuntimeContext context = TerrainServices.requireContext();
 
         assertNull(context.services().terrainSourceTileService(10));
+        assertNull(context.services().terrainSourceTileService(6));
+        assertNull(context.services().coastline());
         assertNotNull(context.services().terrainSourceTileService(7));
         assertEquals(7, context.services().terrainSourceTileService(7).zoom());
     }
@@ -290,6 +294,7 @@ class TerrainServicesRuntimeContextTest {
                 + "tiles.recovery.prefetch_radius=2\n"
                 + "tiles.surface_water.prefetch_radius=3\n"
                 + "tiles.ecoregion.prefetch_radius=0\n"
+                + "tiles.coastline.base_url=https://example.com/coastline/\n"
                 + "inland_water.enabled=false\n"
                 + "inland_water.min_water_months=4\n"
         );
@@ -322,13 +327,17 @@ class TerrainServicesRuntimeContextTest {
         TerrariumTileService sourceZoomTen = context.services().recoveryTileService();
         TerrariumTileService sourceZoomEight = context.services().terrainSourceTileService(8);
         TerrariumTileService sourceZoomSeven = context.services().terrainSourceTileService(7);
+        TerrariumTileService sourceZoomSix = context.services().terrainSourceTileService(6);
+        assertEquals("https://example.com/coastline", config.coastlineBaseUrl(context.profile()));
+        assertEquals(0, context.services().coastline().weightBytes());
         assertNotNull(sourceZoomTen);
         assertNotNull(sourceZoomEight);
         assertNotNull(sourceZoomSeven);
         assertEquals(
             recoveryBudget,
             sourceZoomTen.configuredMemoryCacheMaxWeightBytes() + sourceZoomEight.configuredMemoryCacheMaxWeightBytes()
-                + sourceZoomSeven.configuredMemoryCacheMaxWeightBytes()
+                + sourceZoomSeven.configuredMemoryCacheMaxWeightBytes() + sourceZoomSix.configuredMemoryCacheMaxWeightBytes()
+                + context.services().coastline().maxWeightBytes()
         );
         assertEquals(31, sourceZoomTen.configuredMemoryCacheTtlSeconds());
         assertEquals(2, sourceZoomTen.configuredPrefetchRadius());

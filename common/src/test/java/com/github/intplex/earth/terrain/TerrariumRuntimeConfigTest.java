@@ -30,6 +30,8 @@ class TerrariumRuntimeConfigTest {
         assertEquals(TerrariumRuntimeConfig.DEFAULT_RECOVERY_TILE_CONFIG, config.recoveryTiles());
         assertEquals(TerrariumRuntimeConfig.DEFAULT_SURFACE_WATER_TILE_CONFIG, config.surfaceWaterTiles());
         assertEquals(TerrariumRuntimeConfig.DEFAULT_ECOREGION_TILE_CONFIG, config.ecoregionTiles());
+        EarthGenerationProfile profile = EarthGenerationProfile.defaults();
+        assertEquals(TerrariumRuntimeConfig.defaults().coastlineBaseUrl(profile), config.coastlineBaseUrl(profile));
         assertEquals(TerrariumRuntimeConfig.DEFAULT_SAMPLING_CONFIG, config.sampling());
         assertEquals(TerrariumRuntimeConfig.DEFAULT_INLAND_WATER_CONFIG, config.inlandWater());
     }
@@ -57,6 +59,7 @@ class TerrariumRuntimeConfigTest {
                 + "tiles.recovery.prefetch_radius=2\n"
                 + "tiles.surface_water.prefetch_radius=3\n"
                 + "tiles.ecoregion.prefetch_radius=4\n"
+                + "tiles.coastline.base_url=https://example.org/regions/\n"
                 + "inland_water.enabled=false\n"
                 + "inland_water.min_water_months=6\n"
         );
@@ -71,6 +74,7 @@ class TerrariumRuntimeConfigTest {
         assertEquals(new TerrariumRuntimeConfig.TileLayerConfig(2), config.recoveryTiles());
         assertEquals(new TerrariumRuntimeConfig.TileLayerConfig(3), config.surfaceWaterTiles());
         assertEquals(new TerrariumRuntimeConfig.TileLayerConfig(4), config.ecoregionTiles());
+        assertEquals("https://example.org/regions", config.coastlineBaseUrl(EarthGenerationProfile.defaults()));
         assertEquals(new TerrariumRuntimeConfig.SamplingConfig(25, 6, 9), config.sampling());
         assertFalse(config.inlandWater().enabled());
         assertEquals(6, config.inlandWater().minWaterMonths());

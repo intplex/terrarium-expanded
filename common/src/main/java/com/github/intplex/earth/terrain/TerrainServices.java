@@ -263,15 +263,7 @@ public final class TerrainServices {
         TerrariumRuntimeConfig currentRuntimeConfig = runtimeConfig();
         EarthRuntimeContext previousContext = runtimeContext;
         EarthRuntimeServices previousServices = previousContext != null ? previousContext.services() : EarthRuntimeServices.empty();
-        EarthGenerationProfile previousProfile = previousContext != null ? previousContext.profile() : profileFromActiveConfig();
-        boolean profileChanged = previousContext == null || !requestedProfile.equals(previousProfile);
-        boolean zoomChanged = previousContext == null || previousProfile.zoom() != requestedProfile.zoom();
-        boolean terrainBaseUrlChanged = previousContext == null
-            || !previousProfile.terrainBaseUrl().equals(requestedProfile.terrainBaseUrl());
-        boolean biomesBaseUrlChanged = previousContext == null
-            || !previousProfile.biomesBaseUrl().equals(requestedProfile.biomesBaseUrl());
-        boolean surfaceWaterBaseUrlChanged = previousContext == null
-            || !previousProfile.surfaceWaterBaseUrl().equals(requestedProfile.surfaceWaterBaseUrl());
+        boolean profileChanged = previousContext == null || !requestedProfile.equals(previousContext.profile());
 
         if (
             !forceRebuild
@@ -288,10 +280,6 @@ public final class TerrainServices {
             previousServices,
             requestedProfile,
             currentRuntimeConfig,
-            zoomChanged,
-            terrainBaseUrlChanged,
-            biomesBaseUrlChanged,
-            surfaceWaterBaseUrlChanged,
             forceRebuild
         );
         if (overrides != null && overrides.hasAny()) {
@@ -309,27 +297,22 @@ public final class TerrainServices {
         EarthRuntimeServices previousServices,
         EarthGenerationProfile requestedProfile,
         TerrariumRuntimeConfig runtimeConfig,
-        boolean zoomChanged,
-        boolean terrainBaseUrlChanged,
-        boolean biomesBaseUrlChanged,
-        boolean surfaceWaterBaseUrlChanged,
         boolean forceRebuild
     ) {
         Path currentGameDir = gameDir;
         if (currentGameDir == null) {
             return previousContext == null ? EarthRuntimeServices.empty() : previousServices;
         }
-        if (previousContext == null || forceRebuild) {
+        if (previousContext == null || forceRebuild || !hasInitializedServices(previousServices)) {
             return EarthRuntimeServices.create(currentGameDir, requestedProfile, runtimeConfig);
         }
-        if (!hasInitializedServices(previousServices)) {
+        EarthGenerationProfile previous = previousContext.profile();
+        if (previous.zoom() != requestedProfile.zoom()
+            || !previous.terrainBaseUrl().equals(requestedProfile.terrainBaseUrl())
+            || !previous.biomesBaseUrl().equals(requestedProfile.biomesBaseUrl())
+            || !previous.surfaceWaterBaseUrl().equals(requestedProfile.surfaceWaterBaseUrl())
+            || !runtimeConfig.coastlineBaseUrl(previous).equals(runtimeConfig.coastlineBaseUrl(requestedProfile))) {
             return EarthRuntimeServices.create(currentGameDir, requestedProfile, runtimeConfig);
-        }
-        if (terrainBaseUrlChanged || biomesBaseUrlChanged) {
-            return EarthRuntimeServices.create(currentGameDir, requestedProfile, runtimeConfig);
-        }
-        if (zoomChanged || surfaceWaterBaseUrlChanged) {
-            return previousServices.forZoom(currentGameDir, requestedProfile, runtimeConfig);
         }
         return previousServices;
     }

@@ -15,7 +15,6 @@ import org.slf4j.LoggerFactory;
 
 final class EarthRuntimeServices {
     private static final Logger LOGGER = LoggerFactory.getLogger("terrarium_expanded.worldgen");
-    private static final EarthRuntimeServices EMPTY = new EarthRuntimeServices(null, Map.of(), null, null, null, false);
     private static final int TERRAIN_WEIGHT = 3;
     private static final int SUPPLEMENTAL_TERRAIN_WEIGHT = 2;
     private static final int SURFACE_WATER_WEIGHT = 3;
@@ -23,6 +22,7 @@ final class EarthRuntimeServices {
 
     private final TerrariumTileService tileService;
     private final Map<Integer, TerrariumTileService> supplementalTerrainTileServices;
+    private final OsmCoastlineResolver coastline;
     private final EcoregionTileService ecoregionTileService;
     private final SurfaceWaterTileService surfaceWaterTileService;
     private final ExecutorService sharedTileExecutor;
@@ -31,12 +31,14 @@ final class EarthRuntimeServices {
     EarthRuntimeServices(
         TerrariumTileService tileService,
         Map<Integer, TerrariumTileService> supplementalTerrainTileServices,
+        OsmCoastlineResolver coastline,
         EcoregionTileService ecoregionTileService,
         SurfaceWaterTileService surfaceWaterTileService,
         ExecutorService sharedTileExecutor,
         boolean ownsSharedTileExecutor
     ) {
         this.tileService = tileService;
+        this.coastline = coastline;
         this.supplementalTerrainTileServices = supplementalTerrainTileServices == null
             ? Map.of()
             : Map.copyOf(supplementalTerrainTileServices);
@@ -47,7 +49,7 @@ final class EarthRuntimeServices {
     }
 
     static EarthRuntimeServices empty() {
-        return EMPTY;
+        return new EarthRuntimeServices(null, Map.of(), null, null, null, null, false);
     }
 
     static EarthRuntimeServices create(Path gameDir, EarthGenerationProfile profile, TerrariumRuntimeConfig runtimeConfig) {
@@ -56,10 +58,16 @@ final class EarthRuntimeServices {
         Objects.requireNonNull(runtimeConfig, "runtimeConfig");
 
         ExecutorService sharedExecutor = RemotePngTileStore.createDefaultExecutor(runtimeConfig.sharedTileThreads());
-        Set<Integer> requiredSourceZooms = requiredSupplementalSourceZooms(profile.zoom());
+        String coastlineBaseUrl = runtimeConfig.coastlineBaseUrl(profile);
+        boolean useCoastline = !coastlineBaseUrl.isEmpty();
+        Set<Integer> requiredSourceZooms = requiredSupplementalSourceZooms(profile.zoom(), useCoastline);
         boolean includeSupplementalTerrain = !requiredSourceZooms.isEmpty();
         TileLayerBudgets budgets = allocateTileLayerBudgets(runtimeConfig.tileBudgetBytes(), includeSupplementalTerrain);
         int tileTtlSeconds = runtimeConfig.tileTtlSeconds();
+        long coastlineBytes = useCoastline ? Math.min(8L << 20, budgets.recoveryBytes() / 3) : 0;
+        OsmCoastlineResolver coastline = useCoastline
+            ? new OsmCoastlineResolver(gameDir, coastlineBaseUrl, sharedExecutor, coastlineBytes, tileTtlSeconds)
+            : null;
 
         TerrariumTileService terrain = TerrariumTileService.create(
             gameDir,
@@ -75,7 +83,7 @@ final class EarthRuntimeServices {
             gameDir,
             profile.terrainBaseUrl(),
             runtimeConfig,
-            budgets.recoveryBytes(),
+            budgets.recoveryBytes() - coastlineBytes,
             tileTtlSeconds,
             sharedExecutor,
             requiredSourceZooms
@@ -123,11 +131,7 @@ final class EarthRuntimeServices {
             runtimeConfig.sharedTileThreads()
         );
 
-        return new EarthRuntimeServices(terrain, supplementalTerrain, ecoregion, surfaceWater, sharedExecutor, true);
-    }
-
-    EarthRuntimeServices forZoom(Path gameDir, EarthGenerationProfile profile, TerrariumRuntimeConfig runtimeConfig) {
-        return create(gameDir, profile, runtimeConfig);
+        return new EarthRuntimeServices(terrain, supplementalTerrain, coastline, ecoregion, surfaceWater, sharedExecutor, true);
     }
 
     EarthRuntimeServices withOverrides(Overrides overrides) {
@@ -143,6 +147,7 @@ final class EarthRuntimeServices {
         return new EarthRuntimeServices(
             overrides.tileService() != null ? overrides.tileService() : tileService,
             nextSupplemental,
+            coastline,
             overrides.ecoregionTileService() != null ? overrides.ecoregionTileService() : ecoregionTileService,
             overrides.surfaceWaterTileService() != null ? overrides.surfaceWaterTileService() : surfaceWaterTileService,
             sharedTileExecutor,
@@ -152,6 +157,10 @@ final class EarthRuntimeServices {
 
     TerrariumTileService tileService() {
         return tileService;
+    }
+
+    OsmCoastlineResolver coastline() {
+        return coastline;
     }
 
     TerrariumTileService recoveryTileService() {
@@ -176,6 +185,7 @@ final class EarthRuntimeServices {
 
     void closeAll() {
         close(tileService);
+        close(coastline);
         closeSupplementalTerrainServices(supplementalTerrainTileServices, tileService, null);
         close(ecoregionTileService);
         close(surfaceWaterTileService);
@@ -188,6 +198,7 @@ final class EarthRuntimeServices {
             return;
         }
         closeIfReplaced(tileService, replacement.tileService);
+        closeIfReplaced(coastline, replacement.coastline);
         closeSupplementalTerrainServices(
             supplementalTerrainTileServices,
             tileService,
@@ -283,9 +294,11 @@ final class EarthRuntimeServices {
         return new TileLayerBudgets(terrain, recovery, surfaceWater, ecoregion);
     }
 
-    private static Set<Integer> requiredSupplementalSourceZooms(int worldZoom) {
+    private static Set<Integer> requiredSupplementalSourceZooms(int worldZoom, boolean useCoastline) {
         int validatedWorldZoom = EarthGenConfig.validateZoom(worldZoom);
-        Set<Integer> sourceZooms = new TreeSet<>(BadTerrainTileRegistry.sourceZoomsForTargetZoom(validatedWorldZoom));
+        Set<Integer> sourceZooms = new TreeSet<>(useCoastline
+            ? BadTerrainTileRegistry.sourceZoomsForTargetZoom(validatedWorldZoom)
+            : BadTerrainTileRegistry.bathymetrySourceZooms(validatedWorldZoom));
         if (OceanBathymetryRecovery.isRecoveryActiveForZoom(validatedWorldZoom)) {
             for (int sourceZoom : OceanBathymetryRecovery.sourceZoomChain()) {
                 sourceZooms.add(sourceZoom);
