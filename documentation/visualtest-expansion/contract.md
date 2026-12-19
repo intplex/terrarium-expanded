@@ -1,0 +1,62 @@
+# Shared contract for the expansion
+
+**Status** — Proposed design, shared by the [feature plans](README.md). These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
+
+## Command boundaries
+
+All examples extend [the existing CLI](../../scripts/visualtest/cli.py). Expose a feature once its implementation is available. Reject unsupported combinations before expensive work.
+
+| Operation | Input and result | May create a world? |
+| --- | --- | --- |
+| `preview --scenario ID-OR-PATH --output DIR` | One scenario or an explicit area, numeric samples and requested maps | Never |
+| `preview --resume DIR --max-tiles N` | Continue a frozen regional plan | Never |
+| `render PREVIEW --output DIR` | Redraw from stored numbers and create a local report | Never |
+| `compare BEFORE AFTER --output DIR` | Compare two preview bundles | Never |
+| `inspect BUNDLE` | Query a preview, comparison, parity report or verification and emit JSON | Never |
+| `parity PREVIEW --run RUN --output DIR` | Compare with a closed diagnostic bundle | Never |
+| `verify PREVIEW --block-bounds X0 Z0 X1 Z1 --output DIR FLAGS` | Fresh server observations in a selected area | Yes |
+| Existing `run` and `survey` | Real world evidence with backend selection in 01 | Execution only |
+
+Keep seed as a signed decimal string. Require a new output directory for each independent product. Local examples use `documentation/visualtest/evidence/`. Derived reports record immutable parent IDs and hashes. Keep logs on stderr for JSON operations. Use argument lists and portable paths.
+
+## Coordinates and sampling
+
+- Use the production [Earth projection](../../common/src/main/java/com/github/intplex/earth/EarthProjection.java) and test [survey conversions](../../scripts/visualtest/lib/survey_plan.py) against it. Geographic bounds are west, south, east, north in degrees. Record requested, projected and chunk-aligned working bounds separately. Score only the projected rectangle. Use half-open block bounds, floor division at negative coordinates, X east and Z south. North is up.
+- Earth zoom 8–12 sets world scale. `--blocks-per-pixel S` selects **retained sample spacing** from 1, 2, 4, 8, 16, 32 or 64. Default to 1 for a single scene. Anchor the grid once to the projected minimum, including across tile seams.
+- Match the [survey centre rule](../../scripts/visualtest/lib/survey_png.py). For output column `u` use `x = min(maxXExclusive - 1, minX + u*S + floor(S/2))`. Apply the same rule to Z and row `v`. Width and height use ceiling division. For X in `[-5,5)` with S=4 the samples are −3, 1 and 4. A clipped edge sample has a shorter neighbour distance.
+- Retain actual coordinates or enough metadata to recover them exactly. At S>1 gaps can hide narrow features. Label measurements in **samples**. Full output coverage at coarse spacing does not imply every block was observed. Extra renderer neighbours never enter scored counts. Never interpolate missing coverage.
+
+## Proposed preview bundle v1
+
+```text
+plan.json                         immutable request, grid, tile IDs and policies
+inputs/                           scenario, resolved preset, resource inventory
+preview.json                      atomically published index of verified receipts
+tiles/<id>/<attempt>/tile.json    bounds, grid offsets, fields, hashes, statistics
+tiles/<id>/<attempt>/*.bin.gz     lossless numeric planes and validity masks
+images/                           derived north-up PNGs and legends
+report.html                       local view when a renderer is installed
+```
+
+Use this layout even for one tile. Every JSON entry point carries `schemaVersion`, `kind` and a stable ID. Validate paths under the bundle root, lengths, hashes, enums, finite ranges and required fields. Keep published attempts immutable. Write temporary files before atomic publication. Resume may replace the index and derived overview atomically. Pin downstream analyses to the index digest and referenced immutable receipts.
+
+Record exact scenario bytes, effective settings, requested and effective biome integration, seed, dimension limits, sea level, structure option, pack order and hashes, runtime versions, production code identity including local changes, input tile identities, sampling policy, layers, clocks and component outcomes. Mark unavailable identities explicitly. A Git branch or URL alone cannot establish matching inputs.
+
+Use one gzip stream per plane with row-major order `v*width+u`, little-endian signed 32-bit block heights, unsigned 8-bit masks and enum codes, unsigned 32-bit dictionary indexes for namespaced biome IDs. Store shape, primitive type, units, dictionary, compressed SHA-256 and exact decoded length in the tile receipt. Bound decompression by validated dimensions. Use a byte validity plane per nullable field, shared when identical. Code 1 means valid, 0 unobserved, 2 observed but inapplicable. Ignore payload bytes for codes 0 and 2. Retain reasons for degraded input.
+
+| Stored field | Meaning |
+| --- | --- |
+| `terrainY`, `effectiveSolidTopY` | Refined terrain and effective mapped bed in block Y |
+| `oceanMask`, `inlandWaterInterior` | Accepted classification and interior eligibility |
+| `waterBodyKind` | Stable names NONE, LAKE, RIVER with an explicit code table |
+| `inlandWaterY`, `mappedWaterSurfaceY` | Applicable inland head and combined surface candidate |
+| `waterDataComplete` | Production snapshot's required water inputs were available, with disabled distinguished |
+| `biomeId` | Optional surface-source registry ID at the documented quart coordinate |
+
+Distinguish missing inputs, observed dry columns, disabled features and out-of-range coordinates. A fallback may have a valid model value and degraded source support simultaneously. Retain both facts. Keep source metres, mapped block Y, placed blocks and elapsed observations distinct.
+
+## Layers and results
+
+`--layers` accepts a comma-separated subset of `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality`, or `all` alone. Default to topography once available. Always retain base planes. Biomes require 04. Quality uses recorded evidence from 07. Even `all` excludes Minecraft probes, screenshots and extra provenance replays. Rendering a missing plane explains the missing requirement without launching a producer.
+
+Use `not-requested`, `complete`, `partial` and `failed` for new production components. Keep declared checks separate, following [existing diagnostics](../visualtest/diagnostics.md). A successful bounded batch can have pending tiles. Report planned, attempted, complete, failed, valid and missing counts with denominators. Reject incompatible or corrupt inputs and propagate failed jobs. Checks with missing support cannot pass. None of these features implicitly establishes geographic truth.

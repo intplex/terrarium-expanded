@@ -1,0 +1,62 @@
+# Visual testing expansion
+
+These are proposed implementation plans. The [current operator guide](../visualtest/README.md) describes what works today. Commands added by these plans are examples for their acceptance tests. Run commands from the repository root. The target checkout uses Minecraft 1.21.11 on Fabric.
+
+**Start with a preview to find interesting locations.** Java calls the mod's production methods directly, as the unit tests do. It loads Minecraft classes and registry data without opening a client, running a server or writing a world. Use a dedicated server for actual blocks and Squaremap. Reserve the graphical client for camera work.
+
+```mermaid
+flowchart TD
+    A[Scenario and resolved Earth preset] --> B[Shared production terrain code]
+    B --> C[Java preview worker]
+    C --> D[Numeric tiles and maps]
+    D --> E[Offline viewer and analysis]
+    D --> F[Before and after comparison]
+    E --> G[Selected coordinates]
+    F --> G
+    B --> H[Fabric dedicated server]
+    G -->|Explicit verify flags| H
+    H --> I[Squaremap and block evidence]
+    I --> J[Match coordinates and compare stages]
+    D --> J
+    G -->|Explicit screenshots or live review| K[Graphical client]
+```
+
+## Choose one feature
+
+The numbers identify documents. The dependency column gives the build order. A reader can develop against fixtures while waiting for a producer. Mark integration pending until it runs against that producer.
+
+| Plan | Deliverable | Depends on |
+| --- | --- | --- |
+| [01 · Headless Squaremap](01-headless-squaremap.md) | Real maps on Linux with no display, GPU or Xvfb | Existing harness |
+| [02 · Shared terrain sampling](02-shared-terrain-sampling.md) | One read-only interface to production surface decisions | Existing common code |
+| [03 · Java preview](03-java-preview.md) | One bounded numeric preview with the real preset and services | 02 |
+| [04 · Surface biomes](04-surface-biomes.md) | Registered biome IDs and a color key | 03 |
+| [05 · Shaded relief](05-relief-maps.md) | Height, slope, hillshade and a readable topographic map | 03 |
+| [06 · Water maps](06-water-maps.md) | Coastline, water type, head elevation and bathymetry | 03 |
+| [07 · Source quality](07-source-quality.md) | Coverage, recovery decisions and input identity | 03 |
+| [08 · Regional previews](08-regional-previews.md) | Bounded, resumable tiling and performance measurements | 03 |
+| [09 · Map viewer](09-map-viewer.md) | Local layer switching and coordinate inspection | 05, consumes other available layers |
+| [10 · Before and after](10-before-after.md) | Aligned numeric deltas, transition maps and changed regions | 03, 07 for strict input matching |
+| [11 · Agent analysis](11-agent-analysis.md) | Machine queries, ranked locations and explicit checks | 03, other readers as their formats ship |
+| [12 · Minecraft verification](12-minecraft-verification.md) | Opt-in runner for selected preview bounds | 01, 03 |
+| [13 · Cave drainage](13-cave-drainage.md) | Observed openings and bounded path evidence | 12 |
+| [14 · Aquifer behavior](14-aquifer-behavior.md) | Controlled comparison of two fresh worlds | 12 |
+| [15 · Vegetation](15-vegetation.md) | Placed cover and canopy observations | 12 |
+| [16 · Structures](16-structures.md) | Actual deduplicated structure starts | 12 |
+| [17 · Fluid updates](17-fluid-updates.md) | Time-separated fluid observations | 12 |
+| [18 · Water placement](18-water-placement.md) | Mapped water compared with placed blocks | 12 |
+| [19 · Preview parity](19-preview-parity.md) | Repeatable check against existing production reference samples | 03, 07 for strict matching |
+
+**Recommended first milestone.** Implement 02 and 03 alongside 01. Establish a small reference case with 19 before scaling up. Add readable maps, then regional previews, comparison and analysis. Implement 12 with 18 as its first real consumer. The remaining probes can follow independently. The [shared contract](contract.md) defines names and semantics across plans.
+
+## Handoff instructions
+
+1. Read [AGENTS.md](../../AGENTS.md), the [visual testing overview](../visualtest/README.md), [agent workflow](../visualtest/agent-workflow.md), [compatibility policy](../visualtest/compatibility.md), [script map](../../scripts/visualtest/README.md) and the selected plan. Read [surveys](../visualtest/surveys.md) for regional work. Check the worktree and actual prerequisites. Preserve unrelated changes.
+2. Discover current commands with `python scripts/visualtest/cli.py --help`. Check `gradle.properties` and `python scripts/visualtest/cli.py status` before a runtime test. Keep disabled profiles isolated. Never force a version mismatch. Use Java 21+ and Python 3.11+ with the existing build and CLI.
+3. Implement the chosen feature and its tests. Keep changes to shared interfaces small and update consumers together. Keep tools, fixtures and test mods out of distributed mod JARs. Preserve existing commands, old evidence readers and plan semantics. Document shipped behavior in the operator guides and CLI help.
+4. Run the relevant automated checks and the plan's acceptance cases. Use synthetic fixtures first. Plan one bounded pilot with a fresh ID before expanding. Keep evidence under `documentation/visualtest/evidence/`. Protect saves and prior results. Minecraft launches need an existing accepted EULA. No plan authorizes accepting it, publishing evidence or approving baselines.
+5. Return changed paths, commands, settings, counts, timings, evidence paths and failures. Distinguish measured results from pending environments and unsupported input. Report a missing prerequisite explicitly. Finish each plan with a short status update and links to the tests that establish it.
+
+### Example assignment
+
+> Implement only [03 · Java preview](03-java-preview.md) using the handoff index and shared contract. Check that plan 02 is present. Exercise the single-tile acceptance cases and show that the preview creates no world. Report any unsupported settings precisely. Leave the map viewer and server probes for their own plans.
