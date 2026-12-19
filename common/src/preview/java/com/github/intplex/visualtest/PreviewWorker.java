@@ -1,0 +1,250 @@
+package com.github.intplex.visualtest;
+
+import com.github.intplex.earth.EarthGenConfig;
+import com.github.intplex.earth.terrain.TerrainService;
+import com.github.intplex.earth.terrain.TerrainServices;
+import com.github.intplex.earth.terrain.TerrariumRuntimeConfig;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+
+/** One Earth profile per JVM, using Minecraft libraries without starting a game loop. */
+public final class PreviewWorker {
+    private PreviewWorker() { }
+
+    public static void main(String[] arguments) {
+        if (arguments.length != 2 || !arguments[0].equals("--request")) {
+            System.err.println("Usage: PreviewWorker --request ABSOLUTE_REQUEST_JSON");
+            System.exit(2);
+        }
+        System.setProperty("java.awt.headless", "true");
+        int status = run(Path.of(arguments[1]));
+        System.exit(status);
+    }
+
+    static int run(Path requestPath) {
+        long started = System.nanoTime();
+        Path output = null;
+        String id = "unavailable";
+        AtomicBoolean finished = new AtomicBoolean();
+        Thread shutdown = null;
+        try {
+            JsonObject request = JsonParser.parseString(Files.readString(requestPath, StandardCharsets.UTF_8)).getAsJsonObject();
+            require(PreviewPlanes.exactInt(request, "schemaVersion") == 1
+                && "preview-request".equals(request.get("kind").getAsString()), "Unsupported preview request schema");
+            id = request.get("id").getAsString();
+            require(!id.isBlank() && id.length() <= 160, "Preview request requires a stable nonblank ID");
+            Path requestedOutput = absolute(request, "output");
+            require(Files.isDirectory(requestedOutput, LinkOption.NOFOLLOW_LINKS) && requestedOutput.toRealPath().equals(requestedOutput),
+                "Preview output must be an existing owned directory without redirected parents");
+            output = requestedOutput;
+            require(!Files.exists(output.resolve("preview.json")) && !Files.exists(output.resolve("worker-result.json")),
+                "Preview output already contains a published result");
+            final Path owned = output;
+            final String workerId = id;
+            shutdown = new Thread(() -> {
+                TerrainServices.shutdown();
+                if (!finished.get()) writeFailure(owned, workerId, started, "Preview process was cancelled before completion");
+            }, "preview-shutdown");
+            Runtime.getRuntime().addShutdownHook(shutdown);
+            Path project = absolute(request, "projectRoot");
+            Path source = absolute(request, "scenario");
+            String scenarioHash = PreviewBundleWriter.sha256(source);
+            if (request.has("scenarioSha256")) require(scenarioHash.equals(request.get("scenarioSha256").getAsString()),
+                "Scenario bytes changed after the preview request was frozen");
+            Path inputs = output.resolve("inputs");
+            Files.createDirectories(inputs);
+            Path archivedScenario = inputs.resolve("scenario.json");
+            if (Files.exists(archivedScenario)) require(scenarioHash.equals(PreviewBundleWriter.sha256(archivedScenario)),
+                "Archived scenario does not match the original request");
+            else PreviewBundleWriter.writeBytes(archivedScenario, Files.readAllBytes(source));
+
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
+            PreviewScenario scenario = PreviewScenario.load(source, project);
+            require(scenarioHash.equals(PreviewBundleWriter.sha256(source)), "Scenario bytes changed during resolution");
+            PreviewPlanes.Bounds bounds = PreviewPlanes.Bounds.fromJson(request.has("blockBounds")
+                ? request.getAsJsonObject("blockBounds") : scenario.blockBounds());
+            int spacing = request.has("blocksPerPixel") ? PreviewPlanes.exactInt(request, "blocksPerPixel") : 1;
+            PreviewPlanes planes = new PreviewPlanes(bounds, spacing);
+            PreviewBundleWriter writer = new PreviewBundleWriter(output);
+            PreviewBundleWriter.writeBytes(inputs.resolve("resolved-preset.json"), scenario.resolvedPresetBytes());
+            JsonObject effective = PreviewBundleWriter.record("preview-effective-settings", id);
+            effective.add("settings", scenario.effectiveSettings());
+            effective.addProperty("capturedAt", Instant.now().toString());
+            effective.addProperty("captures", "not-requested");
+            effective.addProperty("minecraftExpectations", "not-requested");
+            PreviewBundleWriter.writeJson(inputs.resolve("effective-settings.json"), effective);
+
+            Path data = request.has("dataDirectory") ? absolute(request, "dataDirectory") : output.resolve("runtime-data");
+            require(output.equals(data.getParent()), "Preview dataDirectory must be a fresh direct child of its owned output");
+            require(!Files.exists(data, LinkOption.NOFOLLOW_LINKS), "Preview dataDirectory must be fresh; refusing existing runtime configuration/cache");
+            Files.createDirectory(data);
+            writeRuntimeConfiguration(data, scenario);
+            TerrainServices.bootstrap(data);
+            EarthGenConfig.setActiveMaxTerrainY(scenario.maxTerrainY());
+            TerrainServices.syncEarthProfile(scenario.profile());
+            verifyEffectiveProfile(scenario);
+            try {
+                planes.sample(TerrainService::chunkViewAt, scenario.seaLevel());
+            } finally {
+                TerrainServices.shutdown();
+            }
+            JsonObject tile = writer.writeTile(planes, elapsed(started));
+            JsonObject inventory = inventory(output, data, scenario, id, request);
+            PreviewBundleWriter.writeJson(inputs.resolve("input-inventory.json"), inventory);
+            JsonObject inputReferences = new JsonObject();
+            inputReferences.add("scenario", writer.reference(archivedScenario));
+            inputReferences.add("preset", writer.reference(inputs.resolve("resolved-preset.json")));
+            inputReferences.add("effectiveSettings", writer.reference(inputs.resolve("effective-settings.json")));
+            inputReferences.add("inventory", writer.reference(inputs.resolve("input-inventory.json")));
+            JsonObject result = PreviewBundleWriter.record("preview-worker-result", id);
+            result.addProperty("status", "complete");
+            result.add("tile", tile);
+            result.add("inputs", inputReferences);
+            result.add("statistics", planes.statistics());
+            result.addProperty("wallTimeSeconds", elapsed(started));
+            result.addProperty("retainedBytes", retainedBytes(output));
+            result.addProperty("worldCreated", false);
+            PreviewBundleWriter.writeJson(output.resolve("worker-result.json"), result);
+            finished.set(true);
+            return 0;
+        } catch (Throwable failure) {
+            System.err.println("Preview failed: " + failure);
+            failure.printStackTrace(System.err);
+            if (output != null) writeFailure(output, id, started, failure.toString());
+            finished.set(true);
+            return 1;
+        } finally {
+            TerrainServices.shutdown();
+            if (shutdown != null) {
+                try {
+                    Runtime.getRuntime().removeShutdownHook(shutdown);
+                } catch (IllegalStateException stopping) {
+                    // The hook performs the same shutdown and failure publication during cancellation.
+                }
+            }
+        }
+    }
+
+    private static void verifyEffectiveProfile(PreviewScenario scenario) {
+        var profile = scenario.profile();
+        require(EarthGenConfig.activeZoom() == profile.zoom()
+                && EarthGenConfig.activeSeaLevel() == profile.seaLevel()
+                && EarthGenConfig.activeMaxTerrainY() == scenario.maxTerrainY()
+                && EarthGenConfig.activeMaxMountainY() == Math.min(profile.maxMountainY(), scenario.maxTerrainY())
+                && EarthGenConfig.activeOceanFloorY() == profile.oceanFloorY()
+                && EarthGenConfig.activeBelowSeaHeightMode() == profile.belowSeaHeightMode()
+                && EarthGenConfig.activeAboveSeaHeightMode() == profile.aboveSeaHeightMode(),
+            "Production terrain runtime did not retain the resolved effective profile");
+    }
+
+    private static void writeRuntimeConfiguration(Path data, PreviewScenario scenario) throws IOException {
+        Properties configuration = new Properties();
+        configuration.setProperty(TerrariumRuntimeConfig.KEY_TOTAL_BUDGET_MB, "96");
+        configuration.setProperty(TerrariumRuntimeConfig.KEY_SHARED_TILE_THREADS, "4");
+        configuration.setProperty(TerrariumRuntimeConfig.KEY_TERRAIN_PREFETCH_RADIUS, "0");
+        configuration.setProperty(TerrariumRuntimeConfig.KEY_RECOVERY_PREFETCH_RADIUS, "0");
+        configuration.setProperty(TerrariumRuntimeConfig.KEY_SURFACE_WATER_PREFETCH_RADIUS, "0");
+        configuration.setProperty(TerrariumRuntimeConfig.KEY_ECOREGION_PREFETCH_RADIUS, "0");
+        // Freeze the profile URL explicitly rather than inheriting an environment override.
+        configuration.setProperty(TerrariumRuntimeConfig.KEY_COASTLINE_BASE_URL, scenario.profile().coastlineBaseUrl());
+        Path path = data.resolve("config").resolve(TerrariumRuntimeConfig.FILE_NAME);
+        Files.createDirectories(path.getParent());
+        try (var stream = Files.newOutputStream(path)) {
+            configuration.store(stream, "Tool-owned bounded Java preview runtime; production tile retries/recovery remain active");
+        }
+    }
+
+    private static JsonObject inventory(Path output, Path data, PreviewScenario scenario, String id, JsonObject request) throws IOException {
+        PreviewBundleWriter writer = new PreviewBundleWriter(output);
+        JsonObject inventory = PreviewBundleWriter.record("preview-input-inventory", id);
+        inventory.addProperty("javaVersion", System.getProperty("java.version"));
+        inventory.addProperty("javaVendor", System.getProperty("java.vendor"));
+        inventory.addProperty("minecraftVersion", SharedConstants.getCurrentVersion().name());
+        inventory.addProperty("awtHeadless", System.getProperty("java.awt.headless"));
+        inventory.addProperty("requestedIntegration", scenario.requestedIntegration());
+        inventory.addProperty("effectiveIntegration", scenario.effectiveIntegration());
+        if (request.has("codeIdentity")) inventory.add("codeIdentity", request.get("codeIdentity").deepCopy());
+        else inventory.addProperty("codeIdentity", "unavailable: caller did not provide checkout identity");
+        JsonArray packs = new JsonArray();
+        for (String packId : scenario.scenario().datapackOrder()) {
+            ScenarioDefinition.Pack pack = scenario.scenario().datapacks().stream().filter(value -> value.id().equals(packId)).findFirst().orElseThrow();
+            JsonObject value = new JsonObject();
+            value.addProperty("id", packId);
+            value.addProperty("sha256", pack.sha256());
+            value.addProperty("origin", pack.origin());
+            packs.add(value);
+        }
+        inventory.add("packOrder", packs);
+        JsonArray resources = new JsonArray();
+        for (String resource : Set.of(PreviewScenario.DIMENSION_RESOURCE, PreviewScenario.NOISE_RESOURCE)) {
+            try (var stream = PreviewWorker.class.getResourceAsStream(resource)) {
+                if (stream == null) throw new IOException("Missing runtime resource " + resource);
+                Path archived = output.resolve("inputs/resources").resolve(resource.substring(1));
+                PreviewBundleWriter.writeBytes(archived, stream.readAllBytes());
+                JsonObject value = writer.reference(archived);
+                value.addProperty("resource", resource);
+                resources.add(value);
+            }
+        }
+        inventory.add("resources", resources);
+        JsonArray files = new JsonArray();
+        try (var paths = Files.walk(data)) {
+            for (Path path : paths.filter(Files::isRegularFile).sorted().toList()) {
+                require(path.toRealPath().equals(path.toAbsolutePath().normalize()), "Runtime data contains a redirected input");
+                JsonObject value = writer.reference(path);
+                value.addProperty("bytes", Files.size(path));
+                files.add(value);
+            }
+        }
+        inventory.add("retainedRuntimeInputs", files);
+        inventory.addProperty("sourceIdentityScope", "Fresh isolated production cache after sampling; includes downloaded dependencies. Exact per-column read/recovery provenance is unavailable until plan 07");
+        return inventory;
+    }
+
+    private static long retainedBytes(Path output) throws IOException {
+        try (var paths = Files.walk(output)) {
+            long total = 0;
+            for (Path path : paths.filter(Files::isRegularFile).toList()) total += Files.size(path);
+            return total;
+        }
+    }
+
+    private static void writeFailure(Path output, String id, long started, String error) {
+        try {
+            JsonObject result = PreviewBundleWriter.record("preview-worker-result", id);
+            result.addProperty("status", "failed");
+            result.addProperty("error", error);
+            result.addProperty("wallTimeSeconds", elapsed(started));
+            PreviewBundleWriter.writeJson(output.resolve("worker-result.json"), result);
+        } catch (IOException unable) {
+            System.err.println("Could not publish preview failure receipt: " + unable);
+        }
+    }
+
+    private static Path absolute(JsonObject request, String key) {
+        Path path = Path.of(request.get(key).getAsString());
+        require(path.isAbsolute(), key + " must be an absolute path");
+        return path.normalize();
+    }
+
+    private static double elapsed(long started) {
+        return (System.nanoTime() - started) / 1_000_000_000.0;
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new IllegalArgumentException(message);
+    }
+}

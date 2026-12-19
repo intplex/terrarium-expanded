@@ -1,6 +1,6 @@
 # Generate worlds and select regions
 
-Check [backend compatibility](compatibility.md) and the [prerequisites](README.md) first. All examples run from the repository root. Catalogue scenarios live in [fabric/src/gametest/resources/scenarios](../../fabric/src/gametest/resources/scenarios/); the full input contract is [scenario.schema.json](../../fabric/src/gametest/resources/scenario.schema.json), with cross-field validation in [ScenarioDefinition](../../fabric/src/gametest/java/com/github/intplex/visualtest/ScenarioDefinition.java).
+Check [backend compatibility](compatibility.md) and the [prerequisites](README.md) first. All examples run from the repository root. Catalogue scenarios live in [fabric/src/gametest/resources/scenarios](../../fabric/src/gametest/resources/scenarios/); the full input contract is [scenario.schema.json](../../fabric/src/gametest/resources/scenario.schema.json), with cross-field validation in [ScenarioDefinition](../../scripts/visualtest/java/com/github/intplex/visualtest/ScenarioDefinition.java).
 
 ## Launch one case
 

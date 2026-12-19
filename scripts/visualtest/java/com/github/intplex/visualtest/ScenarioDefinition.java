@@ -1,6 +1,7 @@
 package com.github.intplex.visualtest;
 
 import com.google.gson.JsonArray;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonNull;
@@ -59,6 +60,16 @@ final class ScenarioDefinition {
     }
 
     static ScenarioDefinition load(Path source, Path projectRoot, String structuresSetting) throws IOException {
+        return load(source, projectRoot, structuresSetting, true);
+    }
+
+    /** Resolve the same player preset without executing a template's Minecraft evidence requests. */
+    static ScenarioDefinition loadPreview(Path source, Path projectRoot) throws IOException {
+        return load(source, projectRoot, null, false);
+    }
+
+    private static ScenarioDefinition load(Path source, Path projectRoot, String structuresSetting,
+                                           boolean validateEvidence) throws IOException {
         Path scenario = source.toAbsolutePath().normalize();
         Path project = projectRoot.toAbsolutePath().normalize();
         JsonObject request = readObject(scenario, "scenario-schema");
@@ -71,8 +82,15 @@ final class ScenarioDefinition {
             structuresOverride = Boolean.valueOf(structuresSetting);
             request.getAsJsonObject("serverProperties").addProperty("generate-structures", structuresOverride);
         }
-        validateEvidenceRequest(request, Boolean.getBoolean("terrarium.visualTest.mapOnly"),
-            Boolean.getBoolean("terrarium.visualTest.liveReview"), Boolean.getBoolean("terrarium.visualTest.sourceProvenance"));
+        if (validateEvidence) {
+            validateEvidenceRequest(request, Boolean.getBoolean("terrarium.visualTest.mapOnly"),
+                Boolean.getBoolean("terrarium.visualTest.liveReview"), Boolean.getBoolean("terrarium.visualTest.sourceProvenance"));
+        } else {
+            if (request.has("expectedStartupFailure"))
+                throw error("preview-unsupported", "Preview cannot execute expected-startup-failure scenarios");
+            if (!request.getAsJsonArray("additionalDatapacks").isEmpty())
+                throw error("preview-unsupported", "Preview does not support additional datapacks or registry overrides");
+        }
         String seed = request.get("seed").getAsString();
         try {
             Long.parseLong(seed);
@@ -232,6 +250,12 @@ final class ScenarioDefinition {
     long seedLong() { return Long.parseLong(seed()); }
     JsonObject request() { return request.deepCopy(); }
     JsonObject resolvedPreset() { return preset.deepCopy(); }
+    byte[] resolvedPresetBytes() {
+        return resolvedBytes == null
+            ? (new GsonBuilder().setPrettyPrinting().create().toJson(preset) + "\n").getBytes(StandardCharsets.UTF_8)
+            : resolvedBytes.clone();
+    }
+    String effectivePresetSource() { return effectivePresetSource; }
     boolean bundled() { return request.getAsJsonObject("settings").has("base") && "bundled".equals(request.getAsJsonObject("settings").get("base").getAsString()); }
     JsonObject region() { return request.getAsJsonObject("region").deepCopy(); }
     JsonArray captures() { return request.getAsJsonArray("captures").deepCopy(); }

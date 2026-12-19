@@ -29,10 +29,17 @@ This does not launch Minecraft. It prints JSON and writes `fabric/build/reports/
 | `gametestSourceSetPresent` | Whether the GameTest source set was configured |
 | `serverVisualTestSourceSetPresent` | Whether the server-only test source set was configured |
 | `backends` | Configured execution backends; empty when disabled |
+| `preview` | Separate numeric Java worker support, source-set presence and display/world requirements |
 
 Gradle still configures the surrounding project and can require ordinary project dependencies. This status task does not certify an unrelated production-version migration.
 
 The Fabric Gradle project also exposes `visualTestsSupported`, `visualTestsEnabled` and the complete `visualTestSupport` map for build logic. Read the JSON from the current successful status command; a file left by an older checkout is not a fresh compatibility result.
+
+The standalone [Java preview](java-preview.md) follows the same version policy.
+Its support is reported separately in `preview` and by `:common:javaPreviewStatus`.
+Disabled builds omit common's `preview` source set and preview tests; explicit
+preview compilation/execution requests fail, including dry runs and transitive
+requests. Preview does not require an EULA or graphical runtime.
 
 ## Select the policy
 

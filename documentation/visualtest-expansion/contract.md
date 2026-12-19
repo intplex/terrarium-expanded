@@ -1,6 +1,6 @@
 # Shared contract for the expansion
 
-**Status** — Proposed design, shared by the [feature plans](README.md). These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
+**Status** — The single-tile numeric preview is implemented by plan 03. Other operations and map layers below remain proposals until their feature plans ship. The [operator guide](../visualtest/java-preview.md) describes the current format and limits. These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
 
 ## Command boundaries
 

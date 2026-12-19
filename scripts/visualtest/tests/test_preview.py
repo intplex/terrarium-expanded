@@ -1,0 +1,486 @@
+"""Preview protocol checks use numeric fixtures without Minecraft."""
+
+import contextlib
+import gzip
+import importlib.util
+import io
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+SCRIPT_ROOT = Path(__file__).parents[1]
+sys.path.insert(0, str(SCRIPT_ROOT / "lib"))
+import preview  # noqa: E402
+import preview_bundle as bundle  # noqa: E402
+import preview_layers  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("preview_cli", SCRIPT_ROOT / "cli.py")
+cli = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(cli)
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, allow_nan=False), encoding="utf-8")
+
+
+def reference(root, path):
+    return {"path": path.relative_to(root).as_posix(), "sha256": bundle.digest(path)}
+
+
+def effective_fixture():
+    return {
+        "seed": "9007199254740993",
+        "zoom": 10,
+        "sea_level": 63,
+        "ocean_floor_y": 0,
+        "requested_max_mountain_y": 2031,
+        "max_mountain_y": 319,
+        "min_y": -64,
+        "height": 384,
+        "max_terrain_y": 319,
+        "noise_settings": "terrarium_expanded:earth_overworld",
+        "dimension_type": "minecraft:overworld",
+        "requested_biome_integration": "vanilla",
+        "biome_integration": "vanilla",
+        "below_sea_height_mode": "even_scale",
+        "above_sea_height_mode": "even_scale",
+        "terrain_base_url": "https://example.test/terrain",
+        "biomes_base_url": "https://example.test/biomes",
+        "surface_water_base_url": "https://example.test/water",
+        "coastline_base_url": "https://example.test/coastline",
+        "terrain_fixes": "isolated_columns",
+        "world_border": False,
+        "spawn_latitude": 0,
+        "spawn_longitude": 0,
+        "generate_structures": True,
+        "generation": {
+            name: True
+            for name in (
+                "caves",
+                "canyons",
+                "extra_underground",
+                "aquifers",
+                "lava_aquifers",
+                "villages",
+            )
+        },
+        "inland_water": {
+            "enabled": True,
+            "min_water_months": 10,
+            "water_suppression": True,
+            "water_infill": True,
+        },
+    }
+
+
+def make_fixture(root, request=None):
+    fixture = bundle.read_json(SCRIPT_ROOT / "tests/fixtures/preview-v1/fixture.json")
+    receipt = fixture["receipt"]
+    directory = root / "tiles/0000/attempt-1"
+    directory.mkdir(parents=True)
+    for name, values in fixture["planes"].items():
+        field = receipt["fields"][name]
+        size, format_string = bundle.TYPES[field["type"]]
+        decoded = b"".join(struct.pack(format_string, value) for value in values)
+        path = directory / (name + ".bin.gz")
+        path.write_bytes(gzip.compress(decoded, mtime=0))
+        field.update(reference(root, path))
+        field.update(shape=[2, 3], decodedLength=6 * size)
+    tile_path = directory / "tile.json"
+    write_json(tile_path, receipt)
+    if request is not None:
+        inputs = root / "inputs"
+        inputs.mkdir(exist_ok=True)
+        preset = inputs / "resolved-preset.json"
+        settings = inputs / "effective-settings.json"
+        write_json(preset, {"profile": "fixture"})
+        write_json(
+            settings,
+            {
+                "schemaVersion": 1,
+                "kind": "preview-effective-settings",
+                "id": request["id"],
+                "settings": effective_fixture(),
+            },
+        )
+        inventory = inputs / "inventory.json"
+        write_json(
+            inventory,
+            {
+                "schemaVersion": 1,
+                "kind": "preview-input-inventory",
+                "id": request["id"],
+                "codeIdentity": request["codeIdentity"],
+                "resources": [],
+                "retainedRuntimeInputs": [],
+            },
+        )
+        result = {
+            "schemaVersion": 1,
+            "kind": "preview-worker-result",
+            "id": request["id"],
+            "status": "complete",
+            "tile": reference(root, tile_path),
+            "inputs": {
+                "scenario": reference(root, inputs / "scenario.json"),
+                "preset": reference(root, preset),
+                "effectiveSettings": reference(root, settings),
+                "inventory": reference(root, inventory),
+            },
+            "wallTimeSeconds": 0.25,
+        }
+        write_json(root / "worker-result.json", result)
+    return receipt, reference(root, tile_path)
+
+
+class PreviewBundleTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.receipt, self.reference = make_fixture(self.root)
+
+    def rewrite(self):
+        path = self.root / self.reference["path"]
+        write_json(path, self.receipt)
+        self.reference = reference(self.root, path)
+
+    def test_asymmetric_little_endian_fixture_retains_negative_zero_and_dry(self):
+        tile = bundle.verify_tile(self.root, self.reference)
+        self.assertEqual(
+            [-3, 0, 12, 40, -100, 999], list(tile.planes["terrainY"].iter_values())
+        )
+        self.assertEqual(
+            [(-3, -1), (1, -1), (4, -1), (-3, 3), (1, 3), (4, 3)],
+            list(tile.sample_coordinates()),
+        )
+        self.assertEqual(
+            2, list(tile.planes["mappedWaterSurfaceYValid"].iter_values())[1]
+        )
+
+    def test_checked_in_cross_language_fixture(self):
+        root = SCRIPT_ROOT / "tests/fixtures/preview-v1"
+        fixture = bundle.read_json(root / "fixture.json")
+        tile = bundle.verify_tile(
+            root, reference(root, root / "tiles/0000/attempt-1/tile.json")
+        )
+        self.assertEqual("9007199254740993", fixture["seed"])
+        for name, expected in fixture["planes"].items():
+            self.assertEqual(expected, list(tile.planes[name].iter_values()))
+
+    def test_wrong_hash_is_rejected(self):
+        self.receipt["fields"]["terrainY"]["sha256"] = "0" * 64
+        self.rewrite()
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            bundle.verify_tile(self.root, self.reference)
+
+    def test_truncated_stream_is_rejected_even_with_matching_compressed_hash(self):
+        field = self.receipt["fields"]["terrainY"]
+        path = self.root / field["path"]
+        path.write_bytes(path.read_bytes()[:-4])
+        field["sha256"] = bundle.digest(path)
+        self.rewrite()
+        with self.assertRaisesRegex(ValueError, "Truncated"):
+            bundle.verify_tile(self.root, self.reference)
+
+    def test_oversized_decoding_and_concatenated_streams_are_rejected(self):
+        field = self.receipt["fields"]["terrainY"]
+        path = self.root / field["path"]
+        for payload in (
+            gzip.compress(bytes(25)),
+            gzip.compress(bytes(24)) + gzip.compress(b""),
+        ):
+            with self.subTest(payload=payload):
+                path.write_bytes(payload)
+                field["sha256"] = bundle.digest(path)
+                self.rewrite()
+                with self.assertRaises(ValueError):
+                    bundle.verify_tile(self.root, self.reference)
+
+    def test_unsafe_receipt_path_and_incorrect_counts_are_rejected(self):
+        for path in (
+            "../outside",
+            "/absolute",
+            "C:/absolute",
+            "tiles\\bad",
+            "tiles//bad",
+        ):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                bundle.bundle_path(self.root, path)
+        self.receipt["statistics"]["validSamples"] = 6
+        self.rewrite()
+        with self.assertRaisesRegex(ValueError, "count"):
+            bundle.verify_tile(self.root, self.reference)
+
+    def test_invalid_observed_enum_is_rejected(self):
+        field = self.receipt["fields"]["waterBodyKind"]
+        path = self.root / field["path"]
+        path.write_bytes(gzip.compress(bytes([7, 0, 1, 0, 0, 255])))
+        field["sha256"] = bundle.digest(path)
+        self.rewrite()
+        with self.assertRaisesRegex(ValueError, "enum"):
+            bundle.verify_tile(self.root, self.reference)
+
+    def test_coordinate_metadata_and_source_statistics_are_checked(self):
+        for key, value in (
+            ("anchorX", 0),
+            ("sampleRule", "corner"),
+            ("rowOrder", "x-major"),
+        ):
+            previous = self.receipt["grid"][key]
+            self.receipt["grid"][key] = value
+            self.rewrite()
+            with (
+                self.subTest(key=key),
+                self.assertRaisesRegex(ValueError, "coordinate"),
+            ):
+                bundle.verify_tile(self.root, self.reference)
+            self.receipt["grid"][key] = previous
+        self.receipt["statistics"]["degradedSamples"] = 0
+        self.rewrite()
+        with self.assertRaisesRegex(ValueError, "completeness"):
+            bundle.verify_tile(self.root, self.reference)
+
+    def test_duplicate_keys_and_nonfinite_json_are_rejected(self):
+        path = self.root / "invalid.json"
+        for content in ('{"id":"a","id":"b"}', '{"number":1e999}'):
+            path.write_text(content)
+            with self.subTest(content=content), self.assertRaises(ValueError):
+                bundle.read_json(path)
+
+    def test_missing_effective_defaults_and_invalid_core_settings_are_rejected(self):
+        for key in (
+            "sea_level",
+            "ocean_floor_y",
+            "max_terrain_y",
+            "noise_settings",
+            "generation",
+            "inland_water",
+            "requested_biome_integration",
+        ):
+            settings = effective_fixture()
+            del settings[key]
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                bundle._verify_effective_settings(settings, {})
+        for key, value in (
+            ("zoom", 13),
+            ("sea_level", 319),
+            ("min_y", 0),
+            ("height", 256),
+            ("biome_integration", "auto"),
+        ):
+            settings = effective_fixture()
+            settings[key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                bundle._verify_effective_settings(settings, {})
+        for key, value in (
+            ("enabled", 1),
+            ("min_water_months", 13),
+            ("water_infill", None),
+        ):
+            settings = effective_fixture()
+            settings["inland_water"][key] = value
+            with self.subTest(water=key), self.assertRaises(ValueError):
+                bundle._verify_effective_settings(settings, {})
+
+
+class PreviewCliTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.scenario = self.root / "scenario with spaces.json"
+        write_json(self.scenario, {"schemaVersion": 1, "seed": "9007199254740993"})
+        self.output = self.root / "new preview"
+        self.arguments = [
+            "preview",
+            "--scenario",
+            str(self.scenario),
+            "--block-bounds",
+            "-5",
+            "-3",
+            "5",
+            "4",
+            "--blocks-per-pixel",
+            "4",
+            "--output",
+            str(self.output),
+        ]
+        self.identity = patch.object(
+            preview,
+            "code_identity",
+            return_value={"status": "unavailable", "reason": "fixture"},
+        )
+        self.identity.start()
+        self.addCleanup(self.identity.stop)
+
+    def complete_worker(self, args, tasks, properties):
+        self.assertEqual([":common:javaPreview"], tasks)
+        self.assertEqual({"previewRequest"}, set(properties))
+        request = bundle.read_json(Path(properties["previewRequest"]))
+        make_fixture(self.output, request)
+        return 0
+
+    def test_success_publishes_only_after_independent_receipt_verification(self):
+        with (
+            patch.object(cli, "gradle", side_effect=self.complete_worker),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(0, cli.main(self.arguments))
+        index, tile = bundle.read_preview(self.output)
+        self.assertEqual("9007199254740993", index["seed"])
+        self.assertEqual(5, index["statistics"]["validSamples"])
+        self.assertEqual("not-requested", index["components"]["captures"])
+        self.assertFalse(
+            any(path.name == "level.dat" for path in self.output.rglob("*"))
+        )
+
+    def test_failed_child_propagates_exit_and_keeps_inspectable_request(self):
+        with patch.object(cli, "gradle", return_value=17) as child:
+            self.assertEqual(17, cli.main(self.arguments))
+            self.assertEqual(1, child.call_count)
+        self.assertTrue((self.output / "request.json").is_file())
+        self.assertFalse((self.output / "preview.json").exists())
+        self.assertEqual(17, bundle.read_json(self.output / "status.json")["exitCode"])
+
+    def test_zero_exit_without_receipts_is_failed_not_complete(self):
+        with (
+            patch.object(cli, "gradle", return_value=0),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(1, cli.main(self.arguments))
+        self.assertFalse((self.output / "preview.json").exists())
+        self.assertEqual(
+            "failed", bundle.read_json(self.output / "status.json")["status"]
+        )
+
+    def test_output_collision_and_oversized_bounds_reject_before_launch(self):
+        self.output.mkdir()
+        with (
+            patch.object(cli, "gradle") as child,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(1, cli.main(self.arguments))
+            child.assert_not_called()
+        self.output.rmdir()
+        oversized = self.arguments.copy()
+        oversized[oversized.index("5")] = "600"
+        with (
+            patch.object(cli, "gradle") as child,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(1, cli.main(oversized))
+            child.assert_not_called()
+        self.assertFalse(self.output.exists())
+
+    def test_unavailable_layers_explain_requirement_before_launch(self):
+        for names in ("height", "all", "all,height", "height,height"):
+            with (
+                self.subTest(names=names),
+                patch.object(cli, "gradle") as child,
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                self.assertEqual(1, cli.main([*self.arguments, "--layers", names]))
+                child.assert_not_called()
+        self.assertFalse(self.output.exists())
+
+    def test_layer_protocol_accepts_verified_tile_and_returns_coverage(self):
+        fixture = self.root / "fixture"
+        fixture.mkdir()
+        _, ref = make_fixture(fixture)
+        tile = bundle.verify_tile(fixture, ref)
+
+        class Layer:
+            def render(self, verified, output):
+                self.asserted = verified is tile
+                return preview_layers.LayerResult(
+                    output / "height.png", {"units": "block-y"}, {"validSamples": 5}
+                )
+
+        layer = Layer()
+        with patch.dict(preview_layers._RENDERERS, {"height": layer}, clear=True):
+            names = preview_layers.select_layers("all")
+            result = preview_layers.render_layers(tile, self.root, names)
+        self.assertTrue(layer.asserted)
+        self.assertEqual(5, result["height"].coverage["validSamples"])
+
+    def test_published_index_cannot_change_seed_grid_or_statistics(self):
+        with (
+            patch.object(cli, "gradle", side_effect=self.complete_worker),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(0, cli.main(self.arguments))
+        path = self.output / "preview.json"
+        original = path.read_bytes()
+        for key, value in (
+            ("seed", "9007199254740992"),
+            ("grid", {}),
+            ("statistics", {}),
+        ):
+            index = json.loads(original)
+            index[key] = value
+            write_json(path, index)
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                bundle.read_preview(self.output)
+        path.write_bytes(original)
+
+    def test_frozen_request_mutation_prevents_publication(self):
+        def mutated_worker(args, tasks, properties):
+            self.complete_worker(args, tasks, properties)
+            request_path = Path(properties["previewRequest"])
+            request = bundle.read_json(request_path)
+            request["blocksPerPixel"] = 8
+            write_json(request_path, request)
+            return 0
+
+        with (
+            patch.object(cli, "gradle", side_effect=mutated_worker),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(1, cli.main(self.arguments))
+        self.assertFalse((self.output / "preview.json").exists())
+
+    def test_missing_effective_default_prevents_publication(self):
+        def incomplete_worker(args, tasks, properties):
+            self.complete_worker(args, tasks, properties)
+            result_path = self.output / "worker-result.json"
+            result = bundle.read_json(result_path)
+            settings_path = self.output / result["inputs"]["effectiveSettings"]["path"]
+            effective = bundle.read_json(settings_path)
+            del effective["settings"]["sea_level"]
+            write_json(settings_path, effective)
+            result["inputs"]["effectiveSettings"] = reference(
+                self.output, settings_path
+            )
+            write_json(result_path, result)
+            return 0
+
+        with (
+            patch.object(cli, "gradle", side_effect=incomplete_worker),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(1, cli.main(self.arguments))
+        self.assertFalse((self.output / "preview.json").exists())
+
+    def test_source_changes_during_the_worker_prevent_publication(self):
+        before = {"status": "complete", "sourceTreeSha256": "a" * 64}
+        after = {"status": "complete", "sourceTreeSha256": "b" * 64}
+        with (
+            patch.object(preview, "code_identity", side_effect=[before, after]),
+            patch.object(cli, "gradle", side_effect=self.complete_worker),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(1, cli.main(self.arguments))
+        self.assertFalse((self.output / "preview.json").exists())
+        status = bundle.read_json(self.output / "status.json")
+        self.assertEqual("failed", status["status"])
+        self.assertIn("Source checkout changed", status["error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

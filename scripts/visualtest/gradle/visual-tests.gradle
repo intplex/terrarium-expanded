@@ -36,6 +36,9 @@ tasks.register('visualTestStatus') {
     doLast {
         def status = support + [gametestSourceSetPresent: sourceSets.findByName('gametest') != null,
             serverVisualTestSourceSetPresent: sourceSets.findByName('serverVisualTest') != null,
+            preview: project(':common').javaPreviewSupport + [
+                previewSourceSetPresent: project(':common').sourceSets.findByName('preview') != null,
+                createsWorld: false, requiresDisplay: false],
             backends: support.enabled ? ['server', 'client'] : []]
         def target = layout.buildDirectory.file('reports/visualtest/support.json').get().asFile
         target.parentFile.mkdirs()
@@ -136,6 +139,8 @@ fabricApi.configureTests {
     eula = false
 }
 
+sourceSets.gametest.java.srcDir rootProject.file('scripts/visualtest/java')
+
 sourceSets.test {
     compileClasspath += sourceSets.gametest.output
     compileClasspath += sourceSets.gametest.compileClasspath
@@ -188,6 +193,7 @@ def sharedServerClasses = ['AtomicFiles', 'EarthWorldEvidence', 'FoundationFiles
 sourceSets {
     serverVisualTest {
         java.srcDir 'src/gametest/java'
+        java.srcDir rootProject.file('scripts/visualtest/java')
         java.include sharedServerClasses.collect { "com/github/intplex/visualtest/${it}.java" }
         java.include 'com/github/intplex/visualtest/mixin/ChunkMapAccess.java'
         java.include 'com/github/intplex/visualtest/HeadlessVisualTest.java'

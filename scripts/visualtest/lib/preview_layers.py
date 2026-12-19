@@ -1,0 +1,76 @@
+"""Registration boundary for optional offline preview layers.
+
+Plan 03 ships numeric planes. Renderers register as their feature plans ship;
+layer selection never downloads inputs or launches a Minecraft producer.
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from preview_bundle import VerifiedTile
+
+LAYER_NAMES = (
+    "topography",
+    "height",
+    "hillshade",
+    "slope",
+    "water",
+    "water-height",
+    "coastline",
+    "bathymetry",
+    "biomes",
+    "quality",
+)
+
+
+@dataclass(frozen=True)
+class LayerResult:
+    image: Path
+    legend: dict
+    coverage: dict
+
+
+class LayerRenderer(Protocol):
+    def render(self, tile: VerifiedTile, output: Path) -> LayerResult: ...
+
+
+_RENDERERS: dict[str, LayerRenderer] = {}
+
+
+def register_layer(name: str, renderer: LayerRenderer) -> None:
+    if name not in LAYER_NAMES or name in _RENDERERS:
+        raise ValueError(f"Unknown or already registered preview layer: {name}")
+    _RENDERERS[name] = renderer
+
+
+def select_layers(value: str | None) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    names = tuple(value.split(","))
+    if names == ("all",):
+        names = tuple(name for name in LAYER_NAMES if name in _RENDERERS)
+        if not names:
+            raise ValueError(
+                "No preview renderers are installed; omit --layers for numeric planes. Map layers ship in plans 04–07."
+            )
+    elif (
+        "all" in names
+        or len(set(names)) != len(names)
+        or any(name not in LAYER_NAMES for name in names)
+    ):
+        raise ValueError(
+            "--layers requires distinct comma-separated preview layer names, or all alone"
+        )
+    unavailable = [name for name in names if name not in _RENDERERS]
+    if unavailable:
+        raise ValueError(
+            f"Preview layers are not implemented: {', '.join(unavailable)}. Omit --layers for numeric planes; see plans 04–07."
+        )
+    return names
+
+
+def render_layers(
+    tile: VerifiedTile, output: Path, names: tuple[str, ...]
+) -> dict[str, LayerResult]:
+    return {name: _RENDERERS[name].render(tile, output) for name in names}

@@ -13,6 +13,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | --- | --- |
 | `status` | Check version support; `status --run PATH` reads a run/session instead |
 | `run SCENARIO` | Generate a fresh world and overhead maps; `--screenshots` opts into initial camera views, `--live` keeps it open |
+| `preview --scenario ID-OR-PATH --output DIR` | Sample a bounded numeric terrain bundle in plain Java, without creating a world |
 | `capture --run PATH --request JSON` | Request a real screenshot in an active review |
 | `finish --run PATH` | Save and close an active review normally |
 | `analyze --run PATH --finding-id ...` | Explain retained terrain by component; optional `--case`, `--geography` and `--expectations` add focused analysis |
@@ -32,6 +33,8 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `lib/survey_plan.py`, `lib/survey_run.py`, `lib/survey_report.py` | Survey tiling, resumable execution and offline atlas reporting |
 | `lib/survey_png.py` | Bounded, validated PNG previews for large atlases; original maps remain intact |
 | `lib/map_retention.py` | Verified compact map publication and cleanup of newly owned closed map runtimes |
+| `lib/preview.py`, `lib/preview_bundle.py`, `lib/preview_layers.py` | Single-tile preview orchestration, streaming verification and optional renderer interface |
+| `java/`, `common/src/preview/java/` | Shared test-tool scenario resolution and standalone worker; excluded from production JARs |
 | `lib/outcomes.py` | Separate component explanations, supported metrics and explicit expectation evaluation |
 | `lib/geography.py` | Opt-in structure-masked discontinuities, mapped plateaus, documented shoreline classification and derived figures |
 | `gradle/` | Version guard, GameTest setup, reports, atomic publication and shutdown finalization |

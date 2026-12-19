@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 from pathlib import Path
 import shutil
@@ -227,6 +228,41 @@ def status(args: argparse.Namespace) -> int:
     if args.run is not None:
         return powershell("commands/status.ps1", ["-RunDirectory", str(args.run)])
     return gradle(args, [":fabric:visualTestStatus"])
+
+
+def preview(args: argparse.Namespace) -> int:
+    """Sample production terrain without a server, client or world directory."""
+    from preview import execute_preview
+    from preview_bundle import BOUND_KEYS
+
+    scenario = input_path(args.scenario)
+    if not scenario.is_file():
+        filename = (
+            args.scenario
+            if args.scenario.endswith(".json")
+            else args.scenario + ".json"
+        )
+        scenario = PROJECT_ROOT / "fabric/src/gametest/resources/scenarios" / filename
+    if not scenario.is_file():
+        raise CommandError(f"Scenario not found: {args.scenario}")
+    bounds = dict(zip(BOUND_KEYS, args.block_bounds)) if args.block_bounds else None
+
+    def launch(request):
+        # Keep stdout available for the final JSON outcome.
+        with contextlib.redirect_stdout(sys.stderr):
+            return gradle(
+                args, [":common:javaPreview"], {"previewRequest": str(request)}
+            )
+
+    return execute_preview(
+        args.output,
+        scenario=scenario.resolve(),
+        project=PROJECT_ROOT,
+        bounds=bounds,
+        spacing=args.blocks_per_pixel,
+        layers=args.layers,
+        runner=launch,
+    )
 
 
 def check(args: argparse.Namespace) -> int:
@@ -473,6 +509,37 @@ def parser() -> argparse.ArgumentParser:
     )
     build_options(command)
     command.set_defaults(handler=status)
+
+    command = commands.add_parser(
+        "preview",
+        help="Sample production Earth terrain without a client, server or world",
+    )
+    command.add_argument(
+        "--scenario", required=True, help="Catalogue ID or scenario JSON file"
+    )
+    command.add_argument(
+        "--block-bounds",
+        nargs=4,
+        type=int,
+        metavar=("X0", "Z0", "X1", "Z1"),
+        help="Override only scored half-open bounds; at most 512 blocks per axis",
+    )
+    command.add_argument(
+        "--blocks-per-pixel",
+        type=int,
+        choices=(1, 2, 4, 8, 16, 32, 64),
+        default=1,
+        help="Retained sample spacing (default: 1); larger values leave unsampled columns",
+    )
+    command.add_argument(
+        "--output", type=input_path, required=True, help="New preview bundle directory"
+    )
+    command.add_argument(
+        "--layers",
+        help="Optional registered map layers; plan 03 currently ships numeric planes only",
+    )
+    build_options(command)
+    command.set_defaults(handler=preview)
 
     command = commands.add_parser(
         "run", help="Generate a fresh world and overhead maps; screenshots are opt-in"
