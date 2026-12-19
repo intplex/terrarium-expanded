@@ -53,6 +53,30 @@ class PreviewPlanesTest {
     }
 
     @Test
+    void biomeDictionaryIsSortedAndUnsignedPlaneRetainsIdsAndMissingSamples() throws Exception {
+        PreviewPlanes planes = new PreviewPlanes(new PreviewPlanes.Bounds(-5, -3, 5, 4), 4);
+        planes.sample((x, z) -> new FixtureSnapshot(Math.floorDiv(x, 16) * 16, Math.floorDiv(z, 16) * 16), 63);
+        planes.sampleBiomes((x, z) -> x < 0 ? "minecraft:river" : "minecraft:forest");
+        assertEquals(java.util.List.of("minecraft:forest", "minecraft:river"), planes.biomeDictionary);
+        assertArrayEquals(new int[] {1, 0, 0, 1, 0, 0}, planes.integers.get("biomeId"));
+        assertArrayEquals(new byte[] {1, 1, 1, 1, 1, 0}, planes.bytes.get("biomeIdValid"));
+        JsonObject reference = new PreviewBundleWriter(output).writeTile(planes, 0.25);
+        JsonObject tile = JsonParser.parseString(Files.readString(output.resolve(reference.get("path").getAsString()))).getAsJsonObject();
+        JsonObject field = tile.getAsJsonObject("fields").getAsJsonObject("biomeId");
+        assertEquals("uint32", field.get("type").getAsString());
+        assertEquals("registry-id-index", field.get("units").getAsString());
+        assertEquals("biomeIdValid", field.get("validity").getAsString());
+        assertEquals("minecraft:forest", field.getAsJsonArray("dictionary").get(0).getAsString());
+        assertEquals(5, tile.getAsJsonObject("statistics").get("biomeValidSamples").getAsInt());
+        assertEquals(2, tile.getAsJsonObject("statistics").getAsJsonObject("biomeSampleCounts").get("minecraft:river").getAsInt());
+        assertEquals("surface-only-quart-v1", tile.getAsJsonObject("biomeSampling").get("policy").getAsString());
+        try (var stream = new GZIPInputStream(Files.newInputStream(output.resolve(field.get("path").getAsString())))) {
+            ByteBuffer values = ByteBuffer.wrap(stream.readAllBytes()).order(ByteOrder.LITTLE_ENDIAN);
+            for (int expected : planes.integers.get("biomeId")) assertEquals(expected, values.getInt());
+        }
+    }
+
+    @Test
     void samplingExceptionsNeverProduceATileReceipt() {
         PreviewPlanes planes = new PreviewPlanes(new PreviewPlanes.Bounds(0, 0, 1, 1), 1);
         assertThrows(IllegalStateException.class, () -> planes.sample((x, z) -> {

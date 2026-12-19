@@ -45,8 +45,14 @@ final class PreviewBundleWriter {
                     }
                 }
             });
-            JsonObject metadata = metadata(path, "int32", "block-y", planes, plane.getValue().length * 4);
-            metadata.addProperty("validity", name.equals("inlandWaterY") || name.equals("mappedWaterSurfaceY") ? name + "Valid" : "columnValid");
+            boolean biome = name.equals("biomeId");
+            JsonObject metadata = metadata(path, biome ? "uint32" : "int32", biome ? "registry-id-index" : "block-y", planes, plane.getValue().length * 4);
+            metadata.addProperty("validity", biome || name.equals("inlandWaterY") || name.equals("mappedWaterSurfaceY") ? name + "Valid" : "columnValid");
+            if (biome) {
+                JsonArray dictionary = new JsonArray();
+                planes.biomeDictionary.forEach(dictionary::add);
+                metadata.add("dictionary", dictionary);
+            }
             fields.add(name, metadata);
         }
         for (var plane : planes.bytes.entrySet()) {
@@ -91,6 +97,17 @@ final class PreviewBundleWriter {
         receipt.add("grid", grid);
         receipt.add("fields", fields);
         receipt.add("statistics", planes.statistics());
+        if (planes.biomeDictionary != null) {
+            JsonObject policy = new JsonObject();
+            policy.addProperty("label", "Surface biome source");
+            policy.addProperty("policy", "surface-only-quart-v1");
+            policy.addProperty("quartCoordinates", "floorDiv(sampleX,4), floorDiv(sampleZ,4)");
+            policy.addProperty("sourceBlockCoordinates", "QuartPos.toBlock(quartX), QuartPos.toBlock(quartZ)");
+            policy.addProperty("quartY", 0);
+            policy.addProperty("undergroundDelegate", false);
+            policy.addProperty("limitations", "Surface source only; generated chunks can differ at observed sampleY, underground heights or blended boundaries");
+            receipt.add("biomeSampling", policy);
+        }
         receipt.addProperty("wallTimeSeconds", wallTimeSeconds);
         JsonObject support = new JsonObject();
         support.addProperty("waterDisabled", "inlandWaterEnabled=0 has no required water inputs; source availability defaults do not certify a tile read");

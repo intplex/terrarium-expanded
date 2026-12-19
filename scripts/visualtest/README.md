@@ -13,7 +13,8 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | --- | --- |
 | `status` | Check version support; `status --run PATH` reads a run/session instead |
 | `run SCENARIO` | Generate a fresh world and overhead maps; `--screenshots` opts into initial camera views, `--live` keeps it open |
-| `preview --scenario ID-OR-PATH --output DIR` | Sample a bounded numeric terrain bundle in plain Java, without creating a world |
+| `preview --scenario ID-OR-PATH --output DIR` | Sample bounded numeric terrain in plain Java; `--layers biomes` adds surface biome IDs and a map, without creating a world |
+| `render PREVIEW --layers biomes --output DIR` | Verify stored biome planes and redraw a local report using Python only |
 | `capture --run PATH --request JSON` | Request a real screenshot in an active review |
 | `finish --run PATH` | Save and close an active review normally |
 | `analyze --run PATH --finding-id ...` | Explain retained terrain by component; optional `--case`, `--geography` and `--expectations` add focused analysis |
@@ -34,6 +35,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `lib/survey_png.py` | Bounded, validated PNG previews for large atlases; original maps remain intact |
 | `lib/map_retention.py` | Verified compact map publication and cleanup of newly owned closed map runtimes |
 | `lib/preview.py`, `lib/preview_bundle.py`, `lib/preview_layers.py` | Single-tile preview orchestration, streaming verification and optional renderer interface |
+| `lib/biome_renderer.py`, `lib/biome_palette.py` | Surface-source biome PNG, searchable ID legend and coordinate inspection; versioned palette matched to shared Java fixtures |
 | `java/`, `common/src/preview/java/` | Shared test-tool scenario resolution and standalone worker; excluded from production JARs |
 | `lib/outcomes.py` | Separate component explanations, supported metrics and explicit expectation evaluation |
 | `lib/geography.py` | Opt-in structure-masked discontinuities, mapped plateaus, documented shoreline classification and derived figures |
@@ -43,6 +45,18 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 Call the CLI rather than guessing a private backend filename. Adding a user operation requires one named command and help text; keep shared protocol behavior in its existing library. The run/status/check commands share one Gradle launcher. Python subprocesses use argument lists and the repository working directory; user paths are resolved from the caller's directory first.
 
 The [optional diagnostics guide](../../documentation/visualtest/diagnostics.md) describes source replay, geographic reference inputs, clear component outcomes and declared numeric checks. Extra diagnostics are disabled until requested; default analysis retains observations without approving terrain or historical issue reproduction.
+
+The [preview guide](../../documentation/visualtest/java-preview.md) describes the
+surface biome layer. `--layers biomes` loads real vanilla biome holders and
+records their registry and mapping identities; omitting layers keeps the
+numeric-only mode. `--layers all` currently selects `biomes`. Biome IDs are
+optional uint32 dictionary indexes with a separate validity plane. The source
+uses the containing quart cell's block origin, with no underground delegate;
+generated chunk observations retain a separate sampling height. `render` reads
+existing planes and preserves their decoded registry IDs without invoking a
+producer. Open `report.html` and select the biome map for searchable swatches,
+sample coverage and click-to-inspect coordinates. Preview and render outputs
+must be new directories.
 
 Python 3.11+ and its standard library run the CLI and analyzer. Java 21+ is needed for Gradle commands. PowerShell 7 is needed for protocol commands, probes and PowerShell checks. The version flag remains `visualTests=auto|true|false`; run `status` before generating a world on another branch.
 

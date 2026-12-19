@@ -1,6 +1,7 @@
 package com.github.intplex.visualtest;
 
 import com.github.intplex.earth.EarthGenConfig;
+import com.github.intplex.earth.biome.BiomeIntegrationMode;
 import com.github.intplex.earth.terrain.TerrainService;
 import com.github.intplex.earth.terrain.TerrainServices;
 import com.github.intplex.earth.terrain.TerrariumRuntimeConfig;
@@ -38,6 +39,9 @@ public final class PreviewWorker {
         Path output = null;
         String id = "unavailable";
         AtomicBoolean finished = new AtomicBoolean();
+        JsonObject components = new JsonObject();
+        components.addProperty("sampling", "not-requested");
+        components.addProperty("surfaceBiomes", "not-requested");
         Thread shutdown = null;
         try {
             JsonObject request = JsonParser.parseString(Files.readString(requestPath, StandardCharsets.UTF_8)).getAsJsonObject();
@@ -55,7 +59,7 @@ public final class PreviewWorker {
             final String workerId = id;
             shutdown = new Thread(() -> {
                 TerrainServices.shutdown();
-                if (!finished.get()) writeFailure(owned, workerId, started, "Preview process was cancelled before completion");
+                if (!finished.get()) writeFailure(owned, workerId, started, "Preview process was cancelled before completion", components);
             }, "preview-shutdown");
             Runtime.getRuntime().addShutdownHook(shutdown);
             Path project = absolute(request, "projectRoot");
@@ -96,13 +100,34 @@ public final class PreviewWorker {
             EarthGenConfig.setActiveMaxTerrainY(scenario.maxTerrainY());
             TerrainServices.syncEarthProfile(scenario.profile());
             verifyEffectiveProfile(scenario);
+            PreviewBiomes biomes = null;
             try {
+                if (biomesRequested(request)) {
+                    components.addProperty("surfaceBiomes", "failed");
+                    try {
+                        biomes = PreviewBiomes.load(scenario.profile(), scenario.requestedIntegration().equals("auto")
+                            ? BiomeIntegrationMode.AUTO : BiomeIntegrationMode.VANILLA);
+                        verifyEffectiveProfile(scenario);
+                    } catch (RuntimeException failure) {
+                        throw new IllegalStateException("Surface biome component initialization failed for bounds "
+                            + bounds.toJson() + " (first sample x=" + planes.sampleX(0) + " z=" + planes.sampleZ(0) + ")", failure);
+                    }
+                }
+                components.addProperty("sampling", "failed");
                 planes.sample(TerrainService::chunkViewAt, scenario.seaLevel());
+                components.addProperty("sampling", "complete");
+                if (biomes != null) {
+                    planes.sampleBiomes(biomes::idAt);
+                    planes.biomeQuartCellsSampled = biomes.quartCellsSampled();
+                    verifyEffectiveProfile(scenario);
+                    components.addProperty("surfaceBiomes", "complete");
+                }
             } finally {
                 TerrainServices.shutdown();
             }
             JsonObject tile = writer.writeTile(planes, elapsed(started));
             JsonObject inventory = inventory(output, data, scenario, id, request);
+            if (biomes != null) inventory.add("surfaceBiomes", biomes.identity());
             PreviewBundleWriter.writeJson(inputs.resolve("input-inventory.json"), inventory);
             JsonObject inputReferences = new JsonObject();
             inputReferences.add("scenario", writer.reference(archivedScenario));
@@ -117,13 +142,20 @@ public final class PreviewWorker {
             result.addProperty("wallTimeSeconds", elapsed(started));
             result.addProperty("retainedBytes", retainedBytes(output));
             result.addProperty("worldCreated", false);
+            result.add("components", components);
             PreviewBundleWriter.writeJson(output.resolve("worker-result.json"), result);
             finished.set(true);
             return 0;
         } catch (Throwable failure) {
             System.err.println("Preview failed: " + failure);
             failure.printStackTrace(System.err);
-            if (output != null) writeFailure(output, id, started, failure.toString());
+            if (output != null) {
+                StringBuilder error = new StringBuilder(failure.toString());
+                for (Throwable cause = failure.getCause(); cause != null; cause = cause.getCause()) {
+                    error.append("; caused by: ").append(cause);
+                }
+                writeFailure(output, id, started, error.toString(), components);
+            }
             finished.set(true);
             return 1;
         } finally {
@@ -136,6 +168,18 @@ public final class PreviewWorker {
                 }
             }
         }
+    }
+
+    private static boolean biomesRequested(JsonObject request) {
+        if (!request.has("layers")) return false;
+        require(request.get("layers").isJsonArray(), "Preview layers must be an array");
+        boolean biomes = false;
+        for (var layer : request.getAsJsonArray("layers")) {
+            String name = layer.getAsString();
+            require(name.equals("biomes"), "Unsupported Java preview layer: " + name);
+            biomes = true;
+        }
+        return biomes;
     }
 
     private static void verifyEffectiveProfile(PreviewScenario scenario) {
@@ -222,11 +266,12 @@ public final class PreviewWorker {
         }
     }
 
-    private static void writeFailure(Path output, String id, long started, String error) {
+    private static void writeFailure(Path output, String id, long started, String error, JsonObject components) {
         try {
             JsonObject result = PreviewBundleWriter.record("preview-worker-result", id);
             result.addProperty("status", "failed");
             result.addProperty("error", error);
+            result.add("components", components.deepCopy());
             result.addProperty("wallTimeSeconds", elapsed(started));
             PreviewBundleWriter.writeJson(output.resolve("worker-result.json"), result);
         } catch (IOException unable) {

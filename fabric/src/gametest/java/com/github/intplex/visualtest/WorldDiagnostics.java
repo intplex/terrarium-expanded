@@ -13,8 +13,6 @@ import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -40,7 +38,7 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 /** Generated-state observations. Only snapshot touches Minecraft; write consumes owned immutable values. */
 final class WorldDiagnostics {
     static final String EXTRACTION_VERSION = "generated-columns-v2";
-    static final String PALETTE_VERSION = "vanilla-biome-id-sha256-hsv-v1";
+    static final String PALETTE_VERSION = BiomePalette.VERSION;
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
     static final int AIR = 0, SOLID = 1, WATER = 2, LAVA = 3, OTHER_FLUID = 4, COVER = 5;
     private static final int[] MASK_COLORS = {0xffeeeeee, 0xff373737, 0xff2379dc, 0xffff7020, 0xffb44fd3, 0xff6a9c48};
@@ -384,11 +382,7 @@ final class WorldDiagnostics {
         item.addProperty("evidence", path); a.add(item);
     }
     static String biomeColor(String id) {
-        try {
-            byte[] hash = MessageDigest.getInstance("SHA-256").digest(id.getBytes(StandardCharsets.UTF_8));
-            int rgb = Color.HSBtoRGB(((hash[0] & 255) * 256 + (hash[1] & 255)) / 65536f, .45f + (hash[2] & 255) / 255f * .25f, .7f + (hash[3] & 255) / 255f * .2f);
-            return String.format("#%06x", rgb & 0xffffff);
-        } catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
+        return BiomePalette.color(id);
     }
     private static int heightColor(Integer y, int min, int max) {
         if (y == null) return 0;

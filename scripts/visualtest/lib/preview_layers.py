@@ -1,13 +1,14 @@
 """Registration boundary for optional offline preview layers.
 
-Plan 03 ships numeric planes. Renderers register as their feature plans ship;
-layer selection never downloads inputs or launches a Minecraft producer.
+Renderers register as their feature plans ship; layer selection never downloads
+inputs or launches a Minecraft producer. Biomes use the stored surface-source IDs.
 """
 
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from biome_renderer import SurfaceBiomeRenderer
 from preview_bundle import VerifiedTile
 
 LAYER_NAMES = (
@@ -35,7 +36,7 @@ class LayerRenderer(Protocol):
     def render(self, tile: VerifiedTile, output: Path) -> LayerResult: ...
 
 
-_RENDERERS: dict[str, LayerRenderer] = {}
+_RENDERERS: dict[str, LayerRenderer] = {"biomes": SurfaceBiomeRenderer()}
 
 
 def register_layer(name: str, renderer: LayerRenderer) -> None:

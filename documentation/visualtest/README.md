@@ -16,7 +16,7 @@ The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibi
 | Delegate an investigation to an AI agent | [Agent workflow](agent-workflow.md) |
 | Check or disable the version-specific backend | [Compatibility](compatibility.md) |
 | Develop a consumer of production terrain decisions | [Shared terrain sampling](shared-terrain-sampling.md) |
-| Sample production terrain without a game or world | [Standalone Java preview](java-preview.md) |
+| Sample production terrain or map surface biomes without a game or world | [Standalone Java preview](java-preview.md) |
 
 Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/visualtest/cli.py), from the repository root:
 
@@ -25,6 +25,15 @@ python scripts/visualtest/cli.py --help
 python scripts/visualtest/cli.py run --help
 python scripts/visualtest/cli.py survey plan --help
 ```
+
+Use `preview --scenario ID --layers biomes --output DIR` for a bounded
+**Surface biome source** map without a client, server or save. Its report provides
+searchable registry IDs, swatches, retained sample counts and coordinate
+inspection. Omitting `--layers` retains numeric terrain and water data only.
+Use `render PREVIEW --layers biomes --output DIR` to redraw retained biome data
+with Python alone. Both require a new output directory. See the
+[preview guide](java-preview.md) for bounds, supported presets and the distinction
+between a surface source decision and the biome observed in a generated chunk.
 
 For a regional map, plan the geographic bounds and output resolution, execute a bounded batch, then open its report. See the [survey guide](surveys.md) for complete examples, resume behavior and storage policies. New surveys use map evidence; `--evidence diagnostics` opts into full block diagnostics. `run` and diagnostic surveys take no initial in-game screenshots unless `--screenshots` is supplied.
 
@@ -37,13 +46,13 @@ Console output defaults to `--output-level normal`: outcomes, evidence locations
 | Requirement | Commands that need it |
 | --- | --- |
 | Python 3.11+ and its standard library | Every CLI command |
-| Java 21+ and normal Gradle dependencies | `run`, backend `status`, and the Gradle check group |
+| Java 21+ and normal Gradle dependencies | `preview`, `run`, backend `status`, and the Gradle check group |
 | PowerShell 7 (`pwsh`) | `capture`, `finish`, `export`, run/session `status`, PowerShell checks and probes |
 | A graphical desktop capable of rendering Minecraft | Client backend, screenshots and live review |
 
 Normal geographic tile access uses online services and valid cached bytes. The [script map](../../scripts/visualtest/README.md) identifies private backends and maintenance checks when changing the framework; routine use goes through the CLI.
 
-Provide an **already accepted** Minecraft EULA file. The CLI uses root `eula.txt` when present, otherwise `build/visual-test-config/eula.txt`; use `--eula` to supply another existing file. Root `eula.txt` is gitignored and survives Gradle clean. The framework copies acceptance state and does not accept the EULA for you.
+World-generating commands require an **already accepted** Minecraft EULA file. The CLI uses root `eula.txt` when present, otherwise `build/visual-test-config/eula.txt`; use `--eula` to supply another existing file. Root `eula.txt` is gitignored and survives Gradle clean. The framework copies acceptance state and does not accept the EULA for you. Preview and render do not require an EULA.
 
 ```powershell
 python scripts/visualtest/cli.py status

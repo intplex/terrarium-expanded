@@ -1,9 +1,9 @@
-# Standalone numeric terrain preview
+# Standalone terrain preview
 
 Use `preview` to sample production Earth terrain without a Minecraft client,
 server, game loop or saved world. Java loads Minecraft libraries and bootstrap
 registries, then calls the same read-only terrain snapshots as generation.
-This produces model values for terrain and mapped water. It does not observe
+This produces model values for terrain, mapped water and optional surface biomes. It does not observe
 placed blocks, caves, decoration, structures or fluid ticks.
 
 ```console
@@ -55,10 +55,51 @@ support remain distinct. Required elevation download failures propagate instead
 of producing invented samples. A valid fallback model value can still have
 degraded source support.
 
-This milestone provides numeric bundles and a renderer extension interface.
-Map images, layer implementations, regional resume and strict source identity
-comparison are delivered by the later expansion plans. An unavailable requested
-layer fails before sampling; it never starts another producer.
+The default retains numeric terrain and water planes. Add `--layers biomes` to
+retain surface biome IDs and render their map. `--layers all` selects every
+installed renderer; currently this is `biomes`. Other map layers, regional resume
+and strict source identity comparison remain later expansion plans. An
+unavailable requested layer fails before sampling.
+
+## Surface biome source
+
+```console
+python scripts/visualtest/cli.py preview --scenario gibraltar-z10-vanilla --block-bounds -32 -32 32 32 --layers biomes --output documentation/visualtest/evidence/preview-biomes-a
+python scripts/visualtest/cli.py render documentation/visualtest/evidence/preview-biomes-a --layers biomes --output documentation/visualtest/evidence/preview-biomes-render-a
+```
+
+Open `report.html`, then select the map to inspect `images/biomes.html`. The
+**Surface biome source** layer includes a north-up PNG, labelled colour swatches,
+sample counts, coverage and a searchable list of fully qualified registry IDs.
+Click a retained sample to read its ID, world X/Z, quart coordinates and source
+block origin. Similar colours can represent different IDs. Unobserved or
+inapplicable samples remain transparent.
+
+The worker loads real vanilla worldgen biome holders through the mapped
+Minecraft registry bootstrap only when biome sampling is requested. It checks
+the production ecoregion mappings and required temperature resource, records
+registry value identities, resolved mappings and resource hashes in
+`inputs/input-inventory.json`, and rejects unsupported biome integrations or
+missing resources explicitly. Numeric-only previews still use the production
+ecoregion hints needed by elevation and water sampling.
+
+Biome sampling calls the production `EcoregionBiomeSource` without an
+underground delegate. It queries `floorDiv(x,4)` and `floorDiv(z,4)` once per
+horizontal quart cell, so the source sees that cell's block origin. Quart Y is
+zero and is ignored by this surface-only policy. Ocean depth and temperature,
+ecoregion fallbacks and frozen river selection follow production code. A player
+can observe another biome at a particular height or a blended boundary. Compare
+generated diagnostics using their separate `sampleY` and quart Y; direct source
+agreement does not establish final chunk agreement.
+
+`render` verifies the stored preview and redraws into a new output directory.
+It uses Python's standard library and never starts Java, downloads inputs or
+creates a game or save. It requires a retained `biomeId` plane; a numeric-only
+preview cannot acquire biome data during rendering. The derived `render.json`
+records its parent preview ID and index digest. Both commands preserve previous
+outputs. The palette version is `vanilla-biome-id-sha256-hsv-v1`, matching the
+existing generated-world diagnostic palette; colours depend on IDs rather than
+dictionary order.
 
 See the [bundle contract](../visualtest-expansion/contract.md) and
 [shared sampling boundary](shared-terrain-sampling.md) for field semantics.
@@ -74,7 +115,7 @@ integers with bounded gzip decompression, exact length, CRC and hash checks.
 
 | File | Kind and required content |
 | --- | --- |
-| `request.json` | `preview-request`: absolute worker arguments, scenario digest, spacing, optional bounds and source identity |
+| `request.json` | `preview-request`: absolute worker arguments, scenario digest, spacing, selected layers, optional bounds and source identity |
 | `plan.json` | `preview-plan`: frozen request/scenario references, seed, requested bounds, grid policy, tile ID, layers and code identity |
 | `inputs/scenario.json` | Exact original scenario bytes, retaining its existing scenario schema |
 | `inputs/resolved-preset.json` | Exact supplied preset bytes, or recursively resolved server-earth JSON, retaining the player schema |
@@ -84,10 +125,12 @@ integers with bounded gzip decompression, exact length, CRC and hash checks.
 | `worker-result.json` | `preview-worker-result`: complete/failed status, verified tile/input references, counts, timing and retained bytes; failure includes its error |
 | `preview.json` | `preview`: independently verified index, parent references, seed, effective bounds/grid/statistics, component outcomes and measured clocks |
 | `status.json` | `preview-status`: CLI outcome, child exit status and wall time; a failed attempt has no published index |
+| `images/biomes.png`, `images/biomes.html`, `images/biomes.json` | Optional surface-source image, searchable legend/coordinate inspector and decoded IDs with grid, bounds, palette and coverage |
+| `report.html` | Optional local map entry point, linking the ID inspector |
 
 Tile `grid` records width, height, `blocksPerPixel`, `anchorX`, `anchorZ`,
 `sampleRule: clamped-cell-centre-v1` and `rowOrder: z-south-x-east`. Each field
-records `type` (`int32` or `uint8`), `units`, `[height,width]` shape,
+records `type` (`int32`, `uint8`, or `uint32` for biome dictionary indexes), `units`, `[height,width]` shape,
 `decodedLength`, compressed digest/path and its validity field name. Validity
 planes instead have `role: validity` and their explicit code table. Water kind
 codes are `0: NONE`, `1: LAKE`, `2: RIVER`.
@@ -99,6 +142,15 @@ Statistics record planned/valid/missing/degraded samples, complete-water and
 enabled-water counts, snapshots visited and valid terrain/bed ranges. Disabled
 water is complete with no required inputs. Degraded counts apply only to enabled
 water with incomplete halo support, unavailable input or an unknown pixel.
+
+Requested biomes add two planes. `biomeId` is a little-endian unsigned 32-bit
+index with `units: registry-id-index` and a per-tile `dictionary` of fully
+qualified IDs. The producer sorts its dictionary; readers accept other
+orderings and compare decoded names. `biomeIdValid` uses the same validity codes
+as the base planes. Payload indexes under codes 0 and 2 are ignored. Readers
+verify observed dictionary indexes, ID syntax, duplicate IDs, sample counts and
+the explicit surface-only sampling policy. Biome statistics include valid,
+missing and unique quart-cell counts plus sample counts by registry ID.
 
 Source identity includes Git commit, dirty state and a digest of actual tracked
 and nonignored source bytes, including local changes. Missing Git identity is

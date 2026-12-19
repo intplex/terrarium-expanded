@@ -19,7 +19,8 @@ import zlib
 BOUND_KEYS = ("minX", "minZ", "maxXExclusive", "maxZExclusive")
 SPACINGS = (1, 2, 4, 8, 16, 32, 64)
 SHA256 = re.compile(r"[0-9a-f]{64}\Z")
-TYPES = {"int32": (4, "<i"), "uint8": (1, "<B")}
+TYPES = {"int32": (4, "<i"), "uint32": (4, "<I"), "uint8": (1, "<B")}
+REGISTRY_ID = re.compile(r"[a-z0-9_.-]+:[a-z0-9/._-]+\Z")
 BASE_FIELDS = {
     "terrainY": "int32",
     "effectiveSolidTopY": "int32",
@@ -244,6 +245,30 @@ def verify_tile(root: Path, reference: dict) -> VerifiedTile:
     fields = receipt.get("fields")
     if not isinstance(fields, dict) or not BASE_FIELDS.keys() <= fields.keys():
         raise ValueError("Preview tile is missing required base fields")
+    if ("biomeId" in fields) != ("biomeIdValid" in fields):
+        raise ValueError("Surface biome IDs require biomeId and biomeIdValid together")
+    if "biomeId" in fields:
+        _verify_biome_metadata(fields)
+        policy = receipt.get("biomeSampling")
+        if (
+            not isinstance(policy, dict)
+            or any(
+                policy.get(key) != expected
+                for key, expected in (
+                    ("label", "Surface biome source"),
+                    ("policy", "surface-only-quart-v1"),
+                    ("quartCoordinates", "floorDiv(sampleX,4), floorDiv(sampleZ,4)"),
+                    (
+                        "sourceBlockCoordinates",
+                        "QuartPos.toBlock(quartX), QuartPos.toBlock(quartZ)",
+                    ),
+                )
+            )
+            or type(policy.get("quartY")) is not int
+            or policy["quartY"] != 0
+            or policy.get("undergroundDelegate") is not False
+        ):
+            raise ValueError("Unsupported surface biome sampling policy")
     planes = {}
     used_paths = set()
     for name, metadata in fields.items():
@@ -294,7 +319,9 @@ def verify_tile(root: Path, reference: dict) -> VerifiedTile:
                 else None
             )
             expected_units = (
-                "block-y"
+                "registry-id-index"
+                if name == "biomeId"
+                else "block-y"
                 if metadata["type"] == "int32"
                 else "enum"
                 if name == "waterBodyKind"
@@ -317,9 +344,39 @@ def verify_tile(root: Path, reference: dict) -> VerifiedTile:
         for value, code in zip(values, codes, strict=True):
             if code == 1 and allowed is not None and value not in allowed:
                 raise ValueError(f"Invalid enum or mask value in {name}")
+            if name == "biomeId" and code == 1 and value >= len(metadata["dictionary"]):
+                raise ValueError("Surface biome dictionary index is out of range")
     tile = VerifiedTile(receipt, planes)
     _verify_statistics(tile)
     return tile
+
+
+def _verify_biome_metadata(fields: dict) -> None:
+    metadata = fields["biomeId"]
+    validity = fields["biomeIdValid"]
+    if (
+        not isinstance(metadata, dict)
+        or metadata.get("type") != "uint32"
+        or metadata.get("validity") != "biomeIdValid"
+        or metadata.get("role") is not None
+        or not isinstance(validity, dict)
+        or validity.get("type") != "uint8"
+        or validity.get("role") != "validity"
+    ):
+        raise ValueError("Surface biome IDs require uint32 indexes and biomeIdValid")
+    dictionary = metadata.get("dictionary")
+    if (
+        not isinstance(dictionary, list)
+        or len(dictionary) > 512 * 512
+        or any(
+            not isinstance(value, str) or not REGISTRY_ID.fullmatch(value)
+            for value in dictionary
+        )
+        or len(set(dictionary)) != len(dictionary)
+    ):
+        raise ValueError(
+            "Surface biome dictionary must contain unique fully qualified registry IDs"
+        )
 
 
 def _verify_statistics(tile: VerifiedTile) -> None:
@@ -336,6 +393,38 @@ def _verify_statistics(tile: VerifiedTile) -> None:
     ):
         if type(statistics.get(key)) is not int or statistics[key] != expected:
             raise ValueError(f"Incorrect preview sample count: {key}")
+    if "biomeId" in tile.planes:
+        plane = tile.planes["biomeId"]
+        counts = {}
+        quart_cells = set()
+        for value, code, (x, z) in zip(
+            plane.iter_values(),
+            tile.planes[plane.metadata["validity"]].iter_values(),
+            tile.sample_coordinates(),
+            strict=True,
+        ):
+            if code == 1:
+                identifier = plane.metadata["dictionary"][value]
+                counts[identifier] = counts.get(identifier, 0) + 1
+                quart_cells.add((x // 4, z // 4))
+        biome_valid = sum(counts.values())
+        for key, expected in (
+            ("biomeValidSamples", biome_valid),
+            ("biomeMissingSamples", plane.samples - biome_valid),
+            ("biomeQuartCellsSampled", len(quart_cells)),
+        ):
+            if key in statistics and (
+                type(statistics[key]) is not int or statistics[key] != expected
+            ):
+                raise ValueError(f"Incorrect surface biome sample count: {key}")
+        if "biomeSampleCounts" in statistics:
+            recorded = statistics["biomeSampleCounts"]
+            if (
+                not isinstance(recorded, dict)
+                or any(type(value) is not int for value in recorded.values())
+                or recorded != counts
+            ):
+                raise ValueError("Incorrect surface biome ID sample counts")
     for name in ("terrainY", "effectiveSolidTopY"):
         plane = tile.planes[name]
         observed = (
@@ -485,6 +574,13 @@ def verify_worker_result(root: Path, request: dict) -> tuple[dict, VerifiedTile]
         or not isinstance(request.get("codeIdentity"), dict)
     ):
         raise ValueError("Malformed frozen preview request")
+    layers = request.get("layers")
+    if "layers" in request and (
+        not isinstance(layers, list)
+        or any(not isinstance(layer, str) or not layer for layer in layers)
+        or len(set(layers)) != len(layers)
+    ):
+        raise ValueError("Frozen preview layers must be distinct nonempty names")
     if request.get("blockBounds") is not None:
         block_bounds(request["blockBounds"])
     result = read_json(bundle_path(root, "worker-result.json"))
@@ -494,6 +590,15 @@ def verify_worker_result(root: Path, request: dict) -> tuple[dict, VerifiedTile]
             f"Preview worker did not complete: {result.get('error', result.get('status'))}"
         )
     tile = verify_tile(root, result.get("tile"))
+    if layers is not None and ("biomeId" in tile.planes) != ("biomes" in layers):
+        raise ValueError("Worker surface biome fields differ from the frozen layers")
+    if layers is not None and "biomes" in layers:
+        components = result.get("components")
+        if (
+            not isinstance(components, dict)
+            or components.get("surfaceBiomes") != "complete"
+        ):
+            raise ValueError("Requested surface biome component did not complete")
     if tile.receipt["grid"]["blocksPerPixel"] != request["blocksPerPixel"]:
         raise ValueError("Worker sampling differs from the frozen request")
     if (
@@ -528,6 +633,14 @@ def verify_worker_result(root: Path, request: dict) -> tuple[dict, VerifiedTile]
             "codeIdentity"
         ) != request.get("codeIdentity"):
             raise ValueError("Worker inventory differs from the frozen request")
+        if layers is not None and "biomes" in layers:
+            identity = inventory.get("surfaceBiomes")
+            if not isinstance(identity, dict) or any(
+                not isinstance(identity.get(key), str)
+                or not SHA256.fullmatch(identity[key])
+                for key in ("registrySha256", "resolvedMappingsSha256")
+            ):
+                raise ValueError("Missing surface biome registry and mapping identity")
         for key in ("resources", "retainedRuntimeInputs"):
             if not isinstance(inventory.get(key), list):
                 raise ValueError(f"Missing worker input inventory: {key}")
@@ -594,6 +707,7 @@ def read_preview(root: Path) -> tuple[dict, VerifiedTile]:
         plan.get("blocksPerPixel") != request["blocksPerPixel"]
         or plan.get("requestedBounds") != request.get("blockBounds")
         or plan.get("codeIdentity") != request.get("codeIdentity")
+        or ("layers" in request and plan.get("layers") != request["layers"])
     ):
         raise ValueError("Preview plan differs from the frozen request")
     return index, tile

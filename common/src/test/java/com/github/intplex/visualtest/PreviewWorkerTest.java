@@ -1,14 +1,30 @@
 package com.github.intplex.visualtest;
 
 import com.github.intplex.earth.EarthGenConfig;
+import com.github.intplex.earth.biome.BiomeIntegrationMode;
+import com.github.intplex.earth.biome.EcoregionBiomeMappings;
+import com.github.intplex.earth.biome.EcoregionBiomeSource;
 import com.github.intplex.earth.terrain.TerrainServices;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpServer;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.net.InetSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.GZIPInputStream;
+import javax.imageio.ImageIO;
+import net.minecraft.core.QuartPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.data.registries.VanillaRegistries;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -89,5 +105,136 @@ class PreviewWorkerTest {
             EarthGenConfig.setActiveMaxTerrainY(EarthGenConfig.DEFAULT_MAX_MOUNTAIN_Y);
             EarthGenConfig.setActiveZoom(EarthGenConfig.DEFAULT_ZOOM);
         }
+    }
+
+    @Test
+    void offlineHttpFixtureProducesSurfaceBiomePlanesMatchingDirectProductionWithWaterDisabled() throws Exception {
+        Path project = Path.of(System.getProperty("terrarium.serverPackDir")).getParent().getParent();
+        byte[] terrain = solidPng(EarthGenConfig.TILE_SIZE, 0x81f400); // Terrarium 500 metres.
+        byte[] plains = solidPng(EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE, colorForBiome("minecraft:plains"));
+        byte[] snowy = solidPng(EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE, colorForBiome("minecraft:snowy_plains"));
+        AtomicInteger terrainRequests = new AtomicInteger();
+        AtomicInteger biomeRequests = new AtomicInteger();
+        AtomicInteger unexpectedRequests = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            byte[] bytes;
+            if (path.startsWith("/terrain/")) {
+                terrainRequests.incrementAndGet();
+                bytes = terrain;
+            } else if (path.startsWith("/biomes/")) {
+                biomeRequests.incrementAndGet();
+                String[] parts = path.split("/");
+                int tileX = Integer.parseInt(parts[parts.length - 2]);
+                bytes = (tileX & 1) == 0 ? plains : snowy;
+            } else {
+                unexpectedRequests.incrementAndGet();
+                exchange.sendResponseHeaders(404, -1);
+                exchange.close();
+                return;
+            }
+            exchange.getResponseHeaders().add("Content-Type", "image/png");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (var stream = exchange.getResponseBody()) { stream.write(bytes); }
+        });
+        server.start();
+        try {
+            JsonObject scenario = JsonParser.parseString(Files.readString(project.resolve(
+                "fabric/src/gametest/resources/scenarios/gibraltar-z10-vanilla.json"))).getAsJsonObject();
+            JsonObject overrides = scenario.getAsJsonObject("settings").getAsJsonObject("presetOverrides");
+            String endpoint = "http://127.0.0.1:" + server.getAddress().getPort();
+            overrides.addProperty("terrain_base_url", endpoint + "/terrain");
+            overrides.addProperty("biomes_base_url", endpoint + "/biomes");
+            overrides.addProperty("surface_water_base_url", endpoint + "/water");
+            overrides.addProperty("coastline_base_url", endpoint + "/coastline");
+            overrides.addProperty("biome_integration", "vanilla");
+            overrides.getAsJsonObject("inland_water").addProperty("enabled", false);
+            Path source = temporary.resolve("biome-scenario.json");
+            PreviewBundleWriter.writeJson(source, scenario);
+            Path output = Files.createDirectory(temporary.resolve("successful-biome-preview"));
+            JsonObject request = PreviewBundleWriter.record("preview-request", "offline-biome-fixture");
+            request.addProperty("projectRoot", project.toString());
+            request.addProperty("scenario", source.toString());
+            request.addProperty("scenarioSha256", PreviewBundleWriter.sha256(source));
+            request.addProperty("output", output.toString());
+            request.addProperty("blocksPerPixel", 1);
+            request.add("blockBounds", new PreviewPlanes.Bounds(-5, -5, 5, 5).toJson());
+            JsonArray layers = new JsonArray();
+            layers.add("biomes");
+            request.add("layers", layers);
+            Path requestPath = temporary.resolve("biome-request.json");
+            PreviewBundleWriter.writeJson(requestPath, request);
+            assertEquals(0, PreviewWorker.run(requestPath));
+            JsonObject result = JsonParser.parseString(Files.readString(output.resolve("worker-result.json"))).getAsJsonObject();
+            assertEquals("complete", result.get("status").getAsString());
+            assertEquals("complete", result.getAsJsonObject("components").get("surfaceBiomes").getAsString());
+            assertFalse(result.get("worldCreated").getAsBoolean());
+            JsonObject tile = JsonParser.parseString(Files.readString(output.resolve(result.getAsJsonObject("tile").get("path").getAsString()))).getAsJsonObject();
+            JsonObject field = tile.getAsJsonObject("fields").getAsJsonObject("biomeId");
+            assertEquals("uint32", field.get("type").getAsString());
+            List<String> dictionary = new ArrayList<>();
+            field.getAsJsonArray("dictionary").forEach(value -> dictionary.add(value.getAsString()));
+            assertEquals(List.of("minecraft:plains", "minecraft:snowy_plains"), dictionary);
+            assertEquals(dictionary.stream().sorted().toList(), dictionary);
+            assertEquals(100, tile.getAsJsonObject("statistics").get("biomeValidSamples").getAsInt());
+            assertEquals(16, tile.getAsJsonObject("statistics").get("biomeQuartCellsSampled").getAsInt());
+            assertEquals("surface-only-quart-v1", tile.getAsJsonObject("biomeSampling").get("policy").getAsString());
+            byte[] decoded;
+            try (var gzip = new GZIPInputStream(Files.newInputStream(output.resolve(field.get("path").getAsString())))) {
+                decoded = gzip.readAllBytes();
+            }
+            assertEquals(100 * Integer.BYTES, decoded.length);
+            var indexes = ByteBuffer.wrap(decoded).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
+            JsonObject inventory = JsonParser.parseString(Files.readString(output.resolve("inputs/input-inventory.json"))).getAsJsonObject();
+            assertEquals("vanilla", inventory.getAsJsonObject("surfaceBiomes").get("requestedIntegration").getAsString());
+            assertEquals("vanilla", inventory.getAsJsonObject("surfaceBiomes").get("effectiveIntegration").getAsString());
+
+            // An independent real production source using the same fixture/profile. This is a
+            // surface-source check; final generated-chunk biome agreement is a separate check.
+            PreviewScenario resolved = PreviewScenario.load(source, project);
+            TerrainServices.bootstrap(temporary.resolve("direct-production-source"));
+            EarthGenConfig.setActiveMaxTerrainY(resolved.maxTerrainY());
+            TerrainServices.syncEarthProfile(resolved.profile());
+            var registry = VanillaRegistries.createLookup().lookupOrThrow(Registries.BIOME);
+            EcoregionBiomeSource direct = new EcoregionBiomeSource(registry, resolved.profile(), BiomeIntegrationMode.VANILLA);
+            int matched = 0;
+            for (int z = -5; z < 5; z++) {
+                for (int x = -5; x < 5; x++) {
+                    String expected = direct.getNoiseBiome(QuartPos.fromBlock(x), 0, QuartPos.fromBlock(z), null)
+                        .unwrapKey().orElseThrow().identifier().toString();
+                    assertEquals(expected, dictionary.get(indexes.get()));
+                    matched++;
+                }
+            }
+            assertEquals(100, matched);
+            assertTrue(terrainRequests.get() > 0);
+            assertTrue(biomeRequests.get() > 0);
+            assertEquals(0, unexpectedRequests.get(), "Disabled inland water must not require water/coastline inputs on this dry land fixture");
+            try (var files = Files.walk(output)) {
+                assertFalse(files.anyMatch(path -> path.getFileName().toString().equals("level.dat")
+                    || path.getFileName().toString().endsWith(".mca")));
+            }
+        } finally {
+            server.stop(0);
+            TerrainServices.shutdown();
+            EarthGenConfig.resetActiveTerrainProfile();
+            EarthGenConfig.setActiveMaxTerrainY(EarthGenConfig.DEFAULT_MAX_MOUNTAIN_Y);
+            EarthGenConfig.setActiveZoom(EarthGenConfig.DEFAULT_ZOOM);
+        }
+    }
+
+    private static int colorForBiome(String biomeId) {
+        return EcoregionBiomeMappings.requireColorToBiomeIds().entrySet().stream()
+            .filter(entry -> entry.getValue().fallbackBiomeId().toString().equals(biomeId))
+            .min(Map.Entry.comparingByKey()).orElseThrow().getKey();
+    }
+
+    private static byte[] solidPng(int size, int rgb) throws Exception {
+        BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_RGB);
+        for (int z = 0; z < size; z++) for (int x = 0; x < size; x++) image.setRGB(x, z, rgb);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        ImageIO.write(image, "png", bytes);
+        return bytes.toByteArray();
     }
 }

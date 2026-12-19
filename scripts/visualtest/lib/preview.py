@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
+import html
 import json
 from pathlib import Path
 import re
@@ -16,6 +17,7 @@ from preview_bundle import (
     block_bounds,
     digest,
     read_json,
+    read_preview,
     verify_worker_result,
 )
 from preview_layers import render_layers, select_layers
@@ -35,6 +37,104 @@ def atomic_json(path: Path, document: dict) -> None:
 
 def _reference(root: Path, path: Path) -> dict:
     return {"path": path.relative_to(root).as_posix(), "sha256": digest(path)}
+
+
+def _layer_records(rendered: dict, output: Path) -> dict:
+    return {
+        name: {
+            "image": value.image.relative_to(output).as_posix(),
+            "legend": value.legend,
+            "coverage": value.coverage,
+        }
+        for name, value in rendered.items()
+    }
+
+
+def _write_report(output: Path, identifier: str, layers: dict) -> None:
+    cards = []
+    for name, layer in layers.items():
+        title = "Surface biome source" if name == "biomes" else name
+        image = html.escape(layer["image"], quote=True)
+        detail = "images/biomes.html" if name == "biomes" else layer["image"]
+        cards.append(
+            f'<section><h2>{html.escape(title)}</h2><a href="{detail}">'
+            f'<img alt="{html.escape(title)}" src="{image}"></a>'
+            f'<p><a href="{detail}">Inspect IDs, swatches and sample coverage</a></p></section>'
+        )
+    (output / "report.html").write_text(
+        '<!doctype html><meta charset="utf-8"><title>Terrain preview</title>'
+        "<style>body{font:16px system-ui;margin:2rem;background:#172029;color:#eee}"
+        "a{color:#9ddaff}img{image-rendering:pixelated;max-width:100%;min-width:256px}</style>"
+        f"<h1>Terrain preview</h1><p>{html.escape(identifier)}</p>"
+        "<p>Production surface source samples. Generated chunks may differ at a particular "
+        "height or blended boundary. Coarse spacing leaves unsampled columns.</p>"
+        + "".join(cards),
+        encoding="utf-8",
+    )
+
+
+def execute_render(source: Path, output: Path, layers: str) -> int:
+    """Redraw verified retained planes without invoking Java or a producer."""
+    names = select_layers(layers)
+    if output.exists():
+        raise FileExistsError(f"Render output must be a new directory: {output}")
+    source = source.resolve(strict=True)
+    frozen_index = digest(source / "preview.json")
+    index, tile = read_preview(source)
+    if "biomes" in names and "biomeId" not in tile.planes:
+        raise ValueError(
+            "Surface biome source requires retained biomeId; create a new preview with --layers biomes"
+        )
+    output.mkdir(parents=True, exist_ok=False)
+    started = time.monotonic()
+    identifier = "render-" + uuid.uuid4().hex
+    status = {
+        "schemaVersion": 1,
+        "kind": "preview-render-status",
+        "id": identifier,
+        "status": "failed",
+    }
+    try:
+        rendered = _layer_records(render_layers(tile, output / "images", names), output)
+        read_preview(source)
+        if digest(source / "preview.json") != frozen_index:
+            raise ValueError("Parent preview changed during rendering")
+        result = {
+            "schemaVersion": 1,
+            "kind": "preview-render",
+            "id": identifier,
+            "status": "complete",
+            "parent": {
+                "id": index["id"],
+                "path": str(source),
+                "indexSha256": frozen_index,
+            },
+            "blockBounds": tile.receipt["blockBounds"],
+            "grid": tile.receipt["grid"],
+            "layers": rendered,
+            "components": {"rendering": "complete", "surfaceBiomes": "not-requested"},
+            "wallTimeSeconds": time.monotonic() - started,
+            "worldCreated": False,
+        }
+        _write_report(output, identifier, rendered)
+        atomic_json(output / "render.json", result)
+        status["status"] = "complete"
+        print(
+            json.dumps(
+                {
+                    "render": str(output / "render.json"),
+                    "status": "complete",
+                    "layers": list(rendered),
+                }
+            )
+        )
+        return 0
+    except Exception as error:
+        status["error"] = str(error)
+        raise
+    finally:
+        status["wallTimeSeconds"] = time.monotonic() - started
+        atomic_json(output / "status.json", status)
 
 
 def code_identity(project: Path, excluded: Path | None = None) -> dict:
@@ -148,6 +248,7 @@ def prepare_preview(
         "output": str(output),
         "dataDirectory": str(output / "runtime-data"),
         "blocksPerPixel": spacing,
+        "layers": list(names),
         "codeIdentity": identity,
     }
     if bounds is not None:
@@ -253,19 +354,17 @@ def execute_preview(
             "retainedBytesBeforeIndex": retained,
             "components": {
                 "sampling": "complete",
+                "surfaceBiomes": "complete"
+                if "biomeId" in tile.planes
+                else "not-requested",
                 "rendering": "complete" if rendered else "not-requested",
                 "minecraftExpectations": "not-requested",
                 "captures": "not-requested",
             },
-            "layers": {
-                name: {
-                    "image": value.image.relative_to(output).as_posix(),
-                    "legend": value.legend,
-                    "coverage": value.coverage,
-                }
-                for name, value in rendered.items()
-            },
+            "layers": _layer_records(rendered, output),
         }
+        if rendered:
+            _write_report(output, request["id"], index["layers"])
         atomic_json(output / "preview.json", index)
         status.update(status="complete", exitCode=0)
         print(

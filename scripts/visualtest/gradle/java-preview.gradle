@@ -29,7 +29,11 @@ tasks.register('javaPreviewStatus') {
 
 if (!support.enabled) {
     sourceSets.test.java.exclude 'com/github/intplex/visualtest/**'
-    tasks.named('test') { exclude 'com/github/intplex/visualtest/**' }
+    tasks.named('test') {
+        exclude 'com/github/intplex/visualtest/**'
+        // This controlled fixture needs production's package-private biome sampling adapters.
+        exclude 'com/github/intplex/earth/biome/PreviewBiomesTest*'
+    }
     def guarded = ['javaPreview', 'javaPreviewConfigurationTest', 'compilePreviewJava', 'processPreviewResources', 'previewClasses']
     guarded.each { name ->
         tasks.register(name) {

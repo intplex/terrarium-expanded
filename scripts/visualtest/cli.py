@@ -265,6 +265,13 @@ def preview(args: argparse.Namespace) -> int:
     )
 
 
+def render(args: argparse.Namespace) -> int:
+    """Render retained verified planes without invoking a terrain producer."""
+    from preview import execute_render
+
+    return execute_render(args.preview, args.output, args.layers)
+
+
 def check(args: argparse.Namespace) -> int:
     """Run local maintenance checks without creating a Minecraft world."""
     if args.group in ("all", "python"):
@@ -536,10 +543,27 @@ def parser() -> argparse.ArgumentParser:
     )
     command.add_argument(
         "--layers",
-        help="Optional registered map layers; plan 03 currently ships numeric planes only",
+        help="Optional maps: biomes or all; omit for base numeric planes only",
     )
     build_options(command)
     command.set_defaults(handler=preview)
+
+    command = commands.add_parser(
+        "render",
+        help="Redraw retained preview maps without Java, downloads or Minecraft",
+    )
+    command.add_argument(
+        "preview", type=input_path, help="Verified preview bundle directory"
+    )
+    command.add_argument(
+        "--output", type=input_path, required=True, help="New rendered report directory"
+    )
+    command.add_argument(
+        "--layers",
+        default="all",
+        help="Available retained layers: biomes or all (default)",
+    )
+    command.set_defaults(handler=render)
 
     command = commands.add_parser(
         "run", help="Generate a fresh world and overhead maps; screenshots are opt-in"

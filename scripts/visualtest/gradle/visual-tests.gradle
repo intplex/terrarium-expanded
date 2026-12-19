@@ -186,7 +186,7 @@ if (requestedBackend == 'auto' && resolvedBackend != automaticBackend) {
 def selectedTaskName = resolvedBackend == 'server' ? 'runVisualTestServer' : 'runClientGameTest'
 
 // Shared helpers compile in a separate server test mod, outside production JARs.
-def sharedServerClasses = ['AtomicFiles', 'EarthWorldEvidence', 'FoundationFiles', 'OperationDeadline', 'RegionArtifacts',
+def sharedServerClasses = ['AtomicFiles', 'BiomePalette', 'EarthWorldEvidence', 'FoundationFiles', 'OperationDeadline', 'RegionArtifacts',
     'RegionBounds', 'RegionBundle', 'RegionCacheFiles', 'RegionGeneration', 'RegionMeasurements', 'RegionReport',
     'RendererCalibration', 'ScenarioDefinition', 'SourceArchive', 'SquaremapCollector',
     'ServerExecution', 'RuntimeInventory', 'TerrainInvestigationEvidence', 'WorldDiagnostics', 'WorldgenLogEvidence']

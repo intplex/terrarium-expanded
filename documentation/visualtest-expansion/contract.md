@@ -1,6 +1,6 @@
 # Shared contract for the expansion
 
-**Status** — The single-tile numeric preview is implemented by plan 03. Other operations and map layers below remain proposals until their feature plans ship. The [operator guide](../visualtest/java-preview.md) describes the current format and limits. These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
+**Status** — The single-tile numeric preview is implemented by plan 03. Plan 04 adds surface biome IDs, their map and offline `render`. Other operations and map layers below remain proposals until their feature plans ship. The [operator guide](../visualtest/java-preview.md) describes the current format and limits. These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
 
 ## Command boundaries
 
@@ -26,7 +26,7 @@ Keep seed as a signed decimal string. Require a new output directory for each in
 - Match the [survey centre rule](../../scripts/visualtest/lib/survey_png.py). For output column `u` use `x = min(maxXExclusive - 1, minX + u*S + floor(S/2))`. Apply the same rule to Z and row `v`. Width and height use ceiling division. For X in `[-5,5)` with S=4 the samples are −3, 1 and 4. A clipped edge sample has a shorter neighbour distance.
 - Retain actual coordinates or enough metadata to recover them exactly. At S>1 gaps can hide narrow features. Label measurements in **samples**. Full output coverage at coarse spacing does not imply every block was observed. Extra renderer neighbours never enter scored counts. Never interpolate missing coverage.
 
-## Proposed preview bundle v1
+## Preview bundle v1
 
 ```text
 plan.json                         immutable request, grid, tile IDs and policies
@@ -53,10 +53,19 @@ Use one gzip stream per plane with row-major order `v*width+u`, little-endian si
 | `waterDataComplete` | Production snapshot's required water inputs were available, with disabled distinguished |
 | `biomeId` | Optional surface-source registry ID at the documented quart coordinate |
 
+Plan 04 writes `biomeId` as `uint32` with `units: registry-id-index`, a sorted
+per-tile `dictionary` of fully qualified names and `validity: biomeIdValid`.
+Readers accept other dictionary orderings and compare decoded IDs. A biome tile
+requires the versioned `biomeSampling` surface-only policy, floor-divided quart
+coordinates, quart Y zero and no underground delegate. Registry and resolved
+mapping digests are retained under `input-inventory.json.surfaceBiomes` alongside
+the mapping CSV and temperature resource identities. Missing resources fail the
+component with affected bounds or sample coordinates; no replacement biome is invented.
+
 Distinguish missing inputs, observed dry columns, disabled features and out-of-range coordinates. A fallback may have a valid model value and degraded source support simultaneously. Retain both facts. Keep source metres, mapped block Y, placed blocks and elapsed observations distinct.
 
 ## Layers and results
 
-`--layers` accepts a comma-separated subset of `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality`, or `all` alone. Default to topography once available. Always retain base planes. Biomes require 04. Quality uses recorded evidence from 07. Even `all` excludes Minecraft probes, screenshots and extra provenance replays. Rendering a missing plane explains the missing requirement without launching a producer.
+The planned layer set is `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality`. Currently `--layers biomes` and `all` select the implemented biome renderer; unavailable names fail before sampling. Omitting layers retains base numeric planes. Default to topography once available. Always retain base planes. Quality uses recorded evidence from 07. Even `all` excludes Minecraft probes, screenshots and extra provenance replays. Rendering a missing plane explains the missing requirement without launching a producer. `render` currently handles one verified preview tile, publishes `render.json` with its parent ID/index digest, and preserves the parent numeric bundle.
 
 Use `not-requested`, `complete`, `partial` and `failed` for new production components. Keep declared checks separate, following [existing diagnostics](../visualtest/diagnostics.md). A successful bounded batch can have pending tiles. Report planned, attempted, complete, failed, valid and missing counts with denominators. Reject incompatible or corrupt inputs and propagate failed jobs. Checks with missing support cannot pass. None of these features implicitly establishes geographic truth.

@@ -6,6 +6,9 @@ import com.github.intplex.earth.terrain.WaterBodyKind;
 import com.google.gson.JsonObject;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
+import java.util.TreeMap;
+import java.util.function.BiFunction;
 import java.util.concurrent.CancellationException;
 
 /** Bounded retained grid. Snapshot layout never escapes into the image row layout. */
@@ -46,6 +49,34 @@ final class PreviewPlanes {
     final Map<String, int[]> integers = new LinkedHashMap<>();
     final Map<String, byte[]> bytes = new LinkedHashMap<>();
     int snapshots;
+    List<String> biomeDictionary;
+    int biomeQuartCellsSampled;
+
+    void sampleBiomes(BiFunction<Integer, Integer, String> source) {
+        String[] ids = new String[width * height];
+        TreeMap<String, Integer> dictionary = new TreeMap<>();
+        byte[] validity = new byte[ids.length];
+        for (int v = 0; v < height; v++) {
+            if (Thread.currentThread().isInterrupted()) throw new CancellationException("Preview biome sampling cancelled");
+            for (int u = 0; u < width; u++) {
+                int index = v * width + u;
+                if (bytes.get("columnValid")[index] != 1) continue;
+                String id = source.apply(sampleX(u), sampleZ(v));
+                if (id == null || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
+                    throw new IllegalArgumentException("Invalid surface biome registry ID at x=" + sampleX(u) + " z=" + sampleZ(v) + ": " + id);
+                }
+                ids[index] = id;
+                dictionary.put(id, 0);
+                validity[index] = 1;
+            }
+        }
+        biomeDictionary = List.copyOf(dictionary.keySet());
+        for (int i = 0; i < biomeDictionary.size(); i++) dictionary.put(biomeDictionary.get(i), i);
+        int[] indexes = new int[ids.length];
+        for (int i = 0; i < ids.length; i++) if (validity[i] == 1) indexes[i] = dictionary.get(ids[i]);
+        integers.put("biomeId", indexes);
+        bytes.put("biomeIdValid", validity);
+    }
 
     PreviewPlanes(Bounds bounds, int spacing) {
         if (spacing < 1 || spacing > 64 || (spacing & (spacing - 1)) != 0) {
@@ -152,6 +183,21 @@ final class PreviewPlanes {
         result.addProperty("snapshotsVisited", snapshots);
         result.add("terrainY", range("terrainY"));
         result.add("effectiveSolidTopY", range("effectiveSolidTopY"));
+        if (biomeDictionary != null) {
+            int biomeValid = 0;
+            TreeMap<String, Integer> counts = new TreeMap<>();
+            for (int i = 0; i < width * height; i++) {
+                if (bytes.get("biomeIdValid")[i] != 1) continue;
+                biomeValid++;
+                counts.merge(biomeDictionary.get(integers.get("biomeId")[i]), 1, Integer::sum);
+            }
+            result.addProperty("biomeValidSamples", biomeValid);
+            result.addProperty("biomeMissingSamples", width * height - biomeValid);
+            result.addProperty("biomeQuartCellsSampled", biomeQuartCellsSampled);
+            JsonObject countJson = new JsonObject();
+            counts.forEach(countJson::addProperty);
+            result.add("biomeSampleCounts", countJson);
+        }
         return result;
     }
 

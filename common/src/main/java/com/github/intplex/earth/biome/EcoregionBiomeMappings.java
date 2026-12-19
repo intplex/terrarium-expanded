@@ -47,8 +47,12 @@ public final class EcoregionBiomeMappings {
     }
 
     public static ResolvedBiomeMapping resolveForBiomeLookup(HolderGetter<Biome> biomeLookup, BiomeIntegrationMode integrationMode) {
-        Set<BiomeProvider> loadedProviders = loadedProviders();
-        logProviderStateOnce(loadedProviders);
+        // Explicit vanilla mappings do not depend on a loader or installed add-on providers.
+        // This also allows the production resolver to run in standalone mapped Java tooling.
+        Set<BiomeProvider> loadedProviders = integrationMode == BiomeIntegrationMode.VANILLA ? Set.of() : loadedProviders();
+        if (integrationMode != BiomeIntegrationMode.VANILLA) {
+            logProviderStateOnce(loadedProviders);
+        }
         return resolveMappings(requireColorToBiomeIds(), integrationMode, loadedProviders, biomeLookup);
     }
 

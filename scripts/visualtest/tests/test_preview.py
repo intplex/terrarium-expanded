@@ -379,7 +379,7 @@ class PreviewCliTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_unavailable_layers_explain_requirement_before_launch(self):
-        for names in ("height", "all", "all,height", "height,height"):
+        for names in ("height", "all,height", "height,height"):
             with (
                 self.subTest(names=names),
                 patch.object(cli, "gradle") as child,
