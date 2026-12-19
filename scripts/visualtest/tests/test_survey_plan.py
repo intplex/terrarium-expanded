@@ -6,8 +6,11 @@ import importlib.util
 import json
 import math
 from pathlib import Path
+import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
 
 SPEC = importlib.util.spec_from_file_location(
     "visualtest_survey_plan", Path(__file__).resolve().parents[1] / "lib/survey_plan.py"
@@ -61,6 +64,21 @@ class SurveyPlanTests(unittest.TestCase):
     def plan(self, name="survey", **options):
         options.setdefault("block_bounds", bounds())
         return planner.plan_survey(self.root / name, scenario=self.scenario, **options)
+
+    def test_backend_is_recorded_and_ignores_unused_template_captures(self):
+        plan = self.plan()
+        self.assertEqual("auto", plan["requestedBackend"])
+        self.assertEqual("server", plan["resolvedBackend"])
+        self.assertEqual(plan["planDigest"], planner.plan_document_digest(plan))
+        plan = self.plan("client", backend="client")
+        self.assertEqual("client", plan["resolvedBackend"])
+        plan = self.plan("screenshots", evidence_mode="diagnostics", captures=True)
+        self.assertEqual("client", plan["resolvedBackend"])
+
+    def test_server_with_screenshots_fails_without_creating_a_plan(self):
+        with self.assertRaisesRegex(ValueError, "server backend"):
+            self.plan(backend="server", evidence_mode="diagnostics", captures=True)
+        self.assertFalse((self.root / "survey").exists())
 
     def test_full_grid_covers_negative_rectangle_exactly_once(self):
         plan = self.plan(tile_blocks=32)

@@ -16,6 +16,12 @@ import time
 import uuid
 
 from console import ConsoleFilter, output_level
+from backends import (
+    BACKEND_FIELDS,
+    backend_identity,
+    resolve_backend,
+    verify_backend_identity,
+)
 
 SCRIPT_ROOT = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = SCRIPT_ROOT.parents[1]
@@ -156,6 +162,13 @@ def _load_plan(directory):
         raise ValueError(
             "Survey plan digest differs; create a new plan rather than modifying a resumed survey"
         )
+    identity = backend_identity(plan)
+    if any(name in plan for name in BACKEND_FIELDS) and identity[
+        "resolvedBackend"
+    ] != resolve_backend(
+        identity["requestedBackend"], screenshots=plan.get("screenshots", False)
+    ):
+        raise ValueError("Survey operations differ from the pinned backend")
     tiles = plan.get("tiles")
     if not isinstance(tiles, list) or not 1 <= len(tiles) <= 4096:
         raise ValueError("Survey plan needs 1..4096 bounded tiles")
@@ -304,6 +317,10 @@ def _inspect_run(directory, record, tile):
             "The recorded producer has no final launcher result; it may still own a world"
         )
     launch = _read(launch_path)
+    verify_backend_identity(record, manifest, result, launch)
+    launch_request = run / "launch.json"
+    if any(name in record for name in BACKEND_FIELDS) or launch_request.is_file():
+        verify_backend_identity(record, _read(launch_request))
     identifier = record["runId"]
     if (
         manifest.get("runId") != identifier
@@ -553,6 +570,7 @@ def _record_host_interruption(directory, record, tile, plan_digest):
     scenario, manifest, result = (
         documents[name] for name in ("scenario.json", "manifest.json", "results.json")
     )
+    verify_backend_identity(record, manifest, result, documents.get("launch.json", {}))
     if (
         _sha(source / "scenario.json") != tile["scenarioSha256"]
         or scenario != _read(_path(directory, tile["scenarioPath"]))
@@ -734,6 +752,7 @@ def execute_survey(
     if type(max_tiles) is not int or not 1 <= max_tiles <= 4096:
         raise ValueError("max_tiles must be an integer in 1..4096")
     plan = _load_plan(directory)
+    identity = backend_identity(plan)
     if plan.get("evidenceMode", "diagnostics") not in ("maps", "diagnostics"):
         raise ValueError("Survey evidence mode must be maps or diagnostics")
     maps = plan.get("evidenceMode", "diagnostics") == "maps"
@@ -781,6 +800,11 @@ def execute_survey(
             raise ValueError(
                 "Progress contains an unknown tile state; inspect it before launching worlds"
             )
+        for record in progress["tiles"].values():
+            # Compare old records as client; never rewrite immutable plan bytes.
+            verify_backend_identity(plan, record)
+            for attempt in record.get("attempts", []):
+                verify_backend_identity(plan, attempt)
 
         def save():
             states = [
@@ -882,6 +906,8 @@ def execute_survey(
                     "evidenceMode": "maps" if maps else "diagnostics",
                     "options": tile_options,
                 }
+                if any(name in plan for name in BACKEND_FIELDS):
+                    record.update(identity)
                 progress["tiles"][identifier] = record
                 log = (
                     logs
@@ -924,6 +950,10 @@ def execute_survey(
                     str(_path(directory, tile["scenarioPath"])),
                     *build_options,
                     *run_options,
+                    "--backend",
+                    identity["requestedBackend"],
+                    "--resolved-backend",
+                    identity["resolvedBackend"],
                 ]
                 if tile_options["sourceProvenance"]:
                     command.append("--source-provenance")

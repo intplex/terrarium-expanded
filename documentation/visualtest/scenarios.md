@@ -15,7 +15,8 @@ The positional argument accepts a catalogue ID, a catalogue filename, or an exis
 
 | Optional argument | Purpose |
 | --- | --- |
-| `--eula 'C:\path\eula.txt'` | Existing accepted EULA file; default is `build/visual-test-config/eula.txt`. |
+| `--eula 'C:\path\eula.txt'` | Existing accepted EULA file; defaults to root `eula.txt` when present, otherwise `build/visual-test-config/eula.txt`. |
+| `--backend auto` / `server` / `client` | Auto uses the dedicated server unless screenshots or live review are requested. Explicit server rejects graphical requests. |
 | `--java-home 'C:\path\jdk'` | Select a Java 21+ installation for this invocation. |
 | `--gradle-user-home 'C:\path\gradle-cache'` | Use an existing Gradle dependency cache. |
 | `--offline` | Gradle dependency resolution only; geographic tile requests remain online/cache. |

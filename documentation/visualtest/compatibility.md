@@ -1,6 +1,6 @@
 # Compatibility and enablement
 
-The visual testing backend is validated for the exact dependency profile below. This check describes code/API compatibility; a supported checkout still needs Java 21+, a working graphical desktop, accepted EULA, dependencies and geographic data to launch Minecraft.
+The visual testing backend targets the exact dependency profile below. This check describes code/API compatibility; a supported checkout still needs Java 21+, accepted EULA, dependencies and geographic data to launch Minecraft. Only the client backend requires a graphical desktop. The dedicated-server backend uses `nogui` and headless AWT without GLFW or a virtual display. Runtime validation on Linux is recorded separately from compatibility checks.
 
 | Property | Validated value |
 | --- | --- |
@@ -27,6 +27,8 @@ This does not launch Minecraft. It prints JSON and writes `fabric/build/reports/
 | `actualVersions`, `validatedVersions` | Inputs to the compatibility decision |
 | `reason` | Why the backend is enabled, disabled or unsupported |
 | `gametestSourceSetPresent` | Whether the GameTest source set was configured |
+| `serverVisualTestSourceSetPresent` | Whether the server-only test source set was configured |
+| `backends` | Configured execution backends; empty when disabled |
 
 Gradle still configures the surrounding project and can require ordinary project dependencies. This status task does not certify an unrelated production-version migration.
 
@@ -51,9 +53,9 @@ python scripts/visualtest/cli.py status --visual-tests true
 
 The [CLI](../../scripts/visualtest/cli.py) respects Gradle's configured property when `--visual-tests` is omitted. Its `--java-home`, `--gradle-user-home` and `--offline` options select the local build environment; see `python scripts/visualtest/cli.py status --help`. To disable the backend for an ordinary production build, use Gradle's property directly: `gradlew.bat :fabric:build -PvisualTests=false`.
 
-Disabled builds do not configure the client GameTest source set, squaremap dependency or visual test compilation classpaths. Tests in `com/github/intplex/visualtest` are excluded from compilation and execution, including stale compiled test classes. Unrelated unit tests and production tasks remain available. A disabled visual test suite has not passed validation.
+Disabled builds do not configure the client GameTest or server visual-test source sets, squaremap dependency or visual test compilation classpaths. Tests in `com/github/intplex/visualtest` are excluded from compilation and execution, including stale compiled test classes. Unrelated unit tests and production tasks remain available. A disabled visual test suite has not passed validation.
 
-An explicit visual task request, including `regionReview`, `runClientGameTest` or visual source-set tasks, fails clearly when disabled. It does not silently skip into a successful visual run; aliases, transitive requests and dry runs are guarded too.
+An explicit visual task request, including `regionReview`, `runClientGameTest`, `runVisualTestServer` or visual source-set tasks, fails clearly when disabled. It does not silently skip into a successful visual run; aliases, transitive requests and dry runs are guarded too.
 
 ## Merging toward Minecraft 1.21.1
 

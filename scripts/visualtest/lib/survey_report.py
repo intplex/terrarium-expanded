@@ -17,6 +17,7 @@ from urllib.parse import quote
 import uuid
 
 from bundle_identity import player_pack_identity, runtime_identity as _runtime_identity
+from backends import backend_identity, verify_backend_identity
 
 LAYERS = {
     "surface": ("Squaremap surface", "images/surface.png"),
@@ -71,6 +72,7 @@ def _area(bounds):
 
 def _plan(directory):
     plan = _json(directory / "plan.json")
+    backend_identity(plan)
     if type(plan.get("schemaVersion")) is not int or plan["schemaVersion"] != 1:
         raise ValueError("Unsupported survey plan schema")
     original = {k: v for k, v in plan.items() if k != "planDigest"}
@@ -311,6 +313,28 @@ def _identity(manifest):
 
 
 def _initial_tile(tile, record):
+    components = [
+        {
+            "id": "survey:" + name,
+            "label": "Survey " + name.replace("-", " "),
+            **component,
+        }
+        for name, component in record.get("components", {}).items()
+        if isinstance(component, dict)
+    ]
+    explanation = "This planned tile has no retained run yet."
+    if record.get("state") in ("failed", "interrupted"):
+        reasons = [
+            str(component["explanation"])
+            for component in components
+            if component.get("explanation")
+            and component.get("status") in ("failed", "incomplete", "unavailable")
+        ]
+        explanation = (
+            record.get("explanation")
+            or "; ".join(reasons)
+            or "The tile stopped before retaining a readable run."
+        )
     return {
         "id": tile["id"],
         "bounds": tile["bounds"],
@@ -325,11 +349,11 @@ def _initial_tile(tile, record):
         "runId": record.get("runId"),
         "pipelineStatus": "not_recorded",
         "launcherStatus": "not_recorded",
-        "explanation": "This planned tile has no retained run yet.",
+        "explanation": explanation,
         "metrics": None,
         "layers": {},
         "originalLayers": {},
-        "components": [],
+        "components": components,
         "captures": [],
         "identity": None,
     }
@@ -455,18 +479,13 @@ def _inspect_map_tile(directory, plan, tile, record, cache):
 
 
 def _inspect_tile(directory, plan, tile, record, cache):
+    if record:
+        verify_backend_identity(plan, record)
     if plan.get("evidenceMode", "diagnostics") == "maps":
         return _inspect_map_tile(directory, plan, tile, record, cache)
     output = _initial_tile(tile, record)
     spelling = record.get("exportDirectory") or record.get("runDirectory")
     if not spelling:
-        if record.get("state") in ("failed", "interrupted"):
-            output.update(
-                status="failed",
-                explanation=record.get(
-                    "explanation", "The tile stopped before retaining a readable run."
-                ),
-            )
         return output
     bundle = Path(spelling)
     if not bundle.is_absolute():
@@ -501,6 +520,14 @@ def _inspect_tile(directory, plan, tile, record, cache):
         return _not_ready(
             output,
             "The manifest has not been published yet; no terminal launcher outcome is recorded.",
+        )
+    if not active:
+        verify_backend_identity(
+            plan,
+            manifest,
+            results,
+            launcher,
+            _json(bundle / "launch.json", optional=True) or {},
         )
     run_id = manifest.get("runId")
     if run_id is not None and record.get("runId") and record["runId"] != run_id:
@@ -863,6 +890,35 @@ def _render(summary):
         for key, (label, _) in LAYERS.items()
         if not maps or key == "surface"
     )
+    atlas = (
+        f'<p><label>Layer <select id="layer">{options}</select></label><button id="zoom-in">Zoom in</button><button id="zoom-out">Zoom out</button><button id="reset">Reset</button></p><p>Drag to pan. Click a tile to read its component outcomes. Missing layers remain hatched.</p>'
+        + _atlas(summary)
+    )
+    if maps and not coverage_count:
+        atlas = (
+            '<section class="empty-map" role="status"><h2>No verified terrain map is available</h2>'
+            "<p>No verified surface tiles are available. Inspect the tile outcomes and attempt logs below. "
+            "The collapsed footprint marks the planned area with no observed terrain.</p></section>"
+            '<details id="planned-footprint"><summary>Planned footprint — no rendered terrain</summary>'
+            + atlas
+            + "</details>"
+        )
+    overview = ""
+    if maps:
+        image = summary["overview"]
+        resolution = (
+            f"{image['width']} × {image['height']} pixels at {image['blocksPerPixel']} blocks per pixel. "
+            "Native tile maps use one pixel per block column."
+        )
+        overview = (
+            "<details><summary>Empty overview file</summary><p>"
+            f'<a href="surface-overview.png">Download empty coverage PNG</a> · {resolution} '
+            "Every pixel is transparent because no verified surface tiles are available.</p></details>"
+            if not image["sourceTiles"]
+            else f'<p><a href="surface-overview.png">Open regional overhead PNG ({image["width"]} × {image["height"]})</a> · {resolution} '
+            "Transparent gaps are unobserved. Original native tile images remain linked below. "
+            "No client screenshots or detailed column diagnostics were requested.</p>"
+        )
     details = []
     for tile in summary["tiles"]:
         links = " · ".join(
@@ -873,6 +929,7 @@ def _render(summary):
                 ("columns", "Columns"),
                 ("manifest", "Manifest"),
                 ("results", "Results"),
+                ("attemptLog", "Attempt log"),
             )
             if tile.get(key)
         )
@@ -913,17 +970,16 @@ def _render(summary):
     )
     return (
         '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>Terrain survey: {esc(summary['surveyId'])}</title><style>body{{font:16px system-ui;max-width:1400px;margin:24px auto;padding:0 20px;background:#16201d;color:#edf1ed}}a{{color:#98d5f6}}table{{border-collapse:collapse;width:100%}}td,th{{padding:8px;border:1px solid #64716c;text-align:left;vertical-align:top}}svg{{display:block;width:100%;height:65vh;background:#333a3e}}img{{max-width:100%;height:auto}}details{{margin:12px 0;padding:8px;border:1px solid #64716c}}summary{{cursor:pointer}}.gallery{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}}figure{{margin:0}}code,pre{{white-space:pre-wrap;overflow-wrap:anywhere}}button,select{{font:inherit;margin:4px;padding:6px}}</style>"
+        f"<title>Terrain survey: {esc(summary['surveyId'])}</title><style>body{{font:16px system-ui;max-width:1400px;margin:24px auto;padding:0 20px;background:#16201d;color:#edf1ed}}a{{color:#98d5f6}}table{{border-collapse:collapse;width:100%}}td,th{{padding:8px;border:1px solid #64716c;text-align:left;vertical-align:top}}svg{{display:block;width:100%;height:65vh;background:#333a3e}}img{{max-width:100%;height:auto}}details{{margin:12px 0;padding:8px;border:1px solid #64716c}}summary{{cursor:pointer}}.empty-map{{padding:12px 20px;border:2px solid #e3bd62;background:#302c20}}.gallery{{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:16px}}figure{{margin:0}}code,pre{{white-space:pre-wrap;overflow-wrap:anywhere}}button,select{{font:inherit;margin:4px;padding:6px}}</style>"
         f"<h1>Terrain survey: {esc(summary['surveyId'])}</h1><p><strong>{coverage_label} coverage: {coverage_count:,} / {coverage['requestedColumns']:,} projected columns ({coverage_fraction:.2%}).</strong> {summary['tileCounts']['passed']:,} passed tiles; {summary['tileCounts']['failed']:,} failed; {summary['tileCounts']['incomplete']:,} incomplete; {summary['tileCounts']['missing']:,} missing; {summary['tileCounts']['invalid']:,} invalid.</p>"
         f"<p>Prior failed attempts: {summary['priorFailedAttempts']:,}. Earlier reports remain linked below; retries do not add duplicate coverage.</p>"
         f"<p>Planned footprint: {coverage['plannedScoredColumns']:,} projected columns ({coverage['plannedFraction']:.2%}) in {summary['plannedTileCount']:,} nonoverlapping scenes. Mode: {esc(summary['mode'])}; evidence: {esc(summary.get('evidenceMode', 'diagnostics'))}. Pipeline-passed {'rendered' if maps else 'measured'} coverage: {coverage.get('pipelinePassedRenderedColumns', 0) if maps else coverage['pipelinePassedColumns']:,} columns. These fractions measure projected columns, not square kilometres. Gaps remain unsurveyed; hatching never means ocean.</p>"
         "<p>Each tile is a separate fresh world at the recorded seed/settings. This is an atlas of observations, not a seamless saved world. Halos and duplicate outside-footprint observations are excluded from totals. A passing pipeline does not establish geographic correctness.</p>"
         f"<p>Runtime/profile comparability: <strong>{esc(summary['comparability']['status'])}</strong>. {esc(summary['comparability']['explanation'])}</p>"
-        f"<p><strong>North ↑ · East →</strong> · Earth zoom {summary['zoom']} · X [{summary['blockBounds']['minX']}, {summary['blockBounds']['maxXExclusive']}) · Z [{summary['blockBounds']['minZ']}, {summary['blockBounds']['maxZExclusive']}). One raw map pixel represents one block column.</p>"
-        f'<p><label>Layer <select id="layer">{options}</select></label><button id="zoom-in">Zoom in</button><button id="zoom-out">Zoom out</button><button id="reset">Reset</button></p><p>Drag to pan. Click a tile to read its component outcomes. Missing layers remain hatched.</p>'
-        + _atlas(summary)
+        f"<p><strong>North ↑ · East →</strong> · Earth zoom {summary['zoom']} · X [{summary['blockBounds']['minX']}, {summary['blockBounds']['maxXExclusive']}) · Z [{summary['blockBounds']['minZ']}, {summary['blockBounds']['maxZExclusive']}). One native map pixel represents one block column.</p>"
+        + atlas
         + (
-            f'<p><a href="surface-overview.png">Open regional overhead PNG ({summary["overview"]["width"]} × {summary["overview"]["height"]})</a> · {summary["overview"]["blocksPerPixel"]} blocks per pixel. Transparent gaps are unobserved. Original native tile images remain linked below. No client screenshots or detailed column diagnostics were requested.</p>'
+            overview
             if maps
             else '<h2>Representative useful Minecraft views</h2><p>Only assessed usable images with verified hashes are selected; full original reports retain other evidence.</p><div class="gallery">'
             + (
@@ -1057,6 +1113,10 @@ def build_survey_report(directory: Path, *, max_captures: int = 6):
                 status="invalid",
                 explanation=f"Tile evidence could not be validated: {error}",
             )
+        if isinstance(record.get("logPath"), str):
+            log = _bundle_file(directory, record["logPath"])
+            if log:
+                result["attemptLog"] = _relative_url(directory, log)
         result["previousAttempts"] = _previous_attempts(directory, record)
         tiles.append(result)
     counts, aggregate, biomes, low, high = (
@@ -1182,6 +1242,13 @@ def build_survey_report(directory: Path, *, max_captures: int = 6):
             plan["blockBounds"],
             directory / "surface-overview.png",
             blocks_per_pixel=plan["image"]["blocksPerPixel"],
+        )
+        summary["overview"]["status"] = (
+            "empty"
+            if not summary["coverage"]["renderedColumns"]
+            else "complete"
+            if summary["coverage"]["renderedColumns"] == total
+            else "partial"
         )
         summary["limits"].append(
             "Map-only mode retains rendered surface coverage, not detailed column extraction. Transparent overview pixels are unobserved sample locations; native source tiles retain finer detail."

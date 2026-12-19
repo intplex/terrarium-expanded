@@ -85,6 +85,25 @@ class MapSurveyTests(unittest.TestCase):
         manifest["runtime"] = {"core_only": True}
         finished = manifest.pop("finishedAt")
         launch = json.loads((run / "launch-status.json").read_text())
+        if "requestedBackend" in self.plan:
+            identity = {
+                name: self.plan[name]
+                for name in ("requestedBackend", "resolvedBackend")
+            }
+            manifest.update(identity)
+            launch.update(identity)
+            result = json.loads((run / "results.json").read_text())
+            write(run / "results.json", {**result, **identity})
+            write(run / "launch.json", {"run_id": identifier, **identity})
+            if identity["resolvedBackend"] == "server":
+                write(
+                    run / "shutdown.json",
+                    {"runId": identifier, "status": "stopped", **identity},
+                )
+                write(
+                    run / "saved-settings.json",
+                    {"runId": identifier, "verified": True, **identity},
+                )
         (run / "launch-status.json").unlink()
         write(run / "manifest.json", manifest)
         if on_start:
@@ -102,6 +121,36 @@ class MapSurveyTests(unittest.TestCase):
 
     def progress(self):
         return json.loads((self.directory / "progress.json").read_text())
+
+    def test_server_map_compact_resume_checks_backend_and_keeps_plan_bytes(self):
+        self.plan.update(
+            requestedBackend="server", resolvedBackend="server", screenshots=False
+        )
+        self.plan["planDigest"] = survey_plan.plan_document_digest(self.plan)
+        write(self.directory / "plan.json", self.plan)
+        original = (self.directory / "plan.json").read_bytes()
+        self.assertEqual(0, survey_run.execute_survey(self.directory))
+        record = self.progress()["tiles"]["tile-0"]
+        compact = self.directory / record["exportDirectory"]
+        receipt = map_retention.verify_map_export(compact)
+        self.assertEqual("server", receipt["resolvedBackend"])
+        self.assertEqual(0, survey_run.execute_survey(self.directory))
+        self.assertEqual(1, len(self.runs))
+        self.assertEqual(original, (self.directory / "plan.json").read_bytes())
+        self.assertEqual(
+            256,
+            survey_report.build_survey_report(self.directory)["coverage"][
+                "renderedColumns"
+            ],
+        )
+        progress = self.progress()
+        progress["tiles"]["tile-0"].update(
+            requestedBackend="client", resolvedBackend="client"
+        )
+        write(self.directory / "progress.json", progress)
+        summary = survey_report.build_survey_report(self.directory)
+        self.assertEqual(0, summary["coverage"]["renderedColumns"])
+        self.assertEqual(1, summary["tileCounts"]["invalid"])
 
     def test_compact_resume_discards_verified_scratch_and_reports_surface_coverage(
         self,
@@ -138,6 +187,61 @@ class MapSurveyTests(unittest.TestCase):
             survey_report.build_survey_report(self.directory)["coverage"][
                 "renderedColumns"
             ],
+        )
+
+    def test_empty_overview_explains_failed_launch_and_resolution(self):
+        bounds = {"minX": -32, "minZ": -32, "maxXExclusive": 32, "maxZExclusive": 32}
+        self.plan["blockBounds"] = bounds
+        self.plan["tileBlocks"] = 64
+        self.plan["tiles"][0]["bounds"] = bounds
+        self.plan["planDigest"] = survey_plan.plan_document_digest(self.plan)
+        write(self.directory / "plan.json", self.plan)
+        log = self.directory / "logs/preflight.log"
+        log.parent.mkdir()
+        log.write_text("Existing accepted EULA was missing")
+        reason = "Launch failed before opening a world: accepted EULA was missing."
+        write(
+            self.directory / "progress.json",
+            {
+                "planDigest": self.plan["planDigest"],
+                "tiles": {
+                    "tile-0": {
+                        "state": "failed",
+                        "logPath": "logs/preflight.log",
+                        "components": {
+                            "generation": {"status": "failed", "explanation": reason}
+                        },
+                    }
+                },
+            },
+        )
+        original_plan = (self.directory / "plan.json").read_bytes()
+        original_progress = (self.directory / "progress.json").read_bytes()
+        summary = survey_report.build_survey_report(self.directory)
+        self.assertEqual("empty", summary["overview"]["status"])
+        self.assertEqual(0, summary["overview"]["sourceTiles"])
+        self.assertEqual(
+            (8, 8), (summary["overview"]["width"], summary["overview"]["height"])
+        )
+        self.assertEqual(0, summary["coverage"]["renderedColumns"])
+        self.assertEqual(reason, summary["tiles"][0]["explanation"])
+        self.assertEqual("failed", summary["tiles"][0]["components"][0]["status"])
+        self.assertEqual("logs/preflight.log", summary["tiles"][0]["attemptLog"])
+        from survey_png import _decode
+
+        _, _, pixels = _decode((self.directory / "surface-overview.png").read_bytes())
+        self.assertTrue(all(alpha == 0 for alpha in pixels[3::4]))
+        text = (self.directory / "report.html").read_text(encoding="utf-8")
+        self.assertIn("No verified terrain map is available", text)
+        self.assertIn('<details id="planned-footprint"><summary>', text)
+        self.assertIn("8 × 8 pixels at 8 blocks per pixel", text)
+        self.assertIn("Every pixel is transparent", text)
+        self.assertIn('href="logs/preflight.log">Attempt log</a>', text)
+        self.assertIn(reason, text)
+        self.assertNotIn("Open regional overhead PNG", text)
+        self.assertEqual(original_plan, (self.directory / "plan.json").read_bytes())
+        self.assertEqual(
+            original_progress, (self.directory / "progress.json").read_bytes()
         )
 
     def test_explicit_world_retention_and_diagnostic_flags_are_respected(self):

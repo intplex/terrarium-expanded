@@ -18,6 +18,86 @@ spec.loader.exec_module(cli)
 
 
 class CliTests(unittest.TestCase):
+    def test_root_eula_selection_preserves_explicit_override_and_legacy_fallback(self):
+        scenario = (
+            cli.PROJECT_ROOT
+            / "fabric/src/gametest/resources/scenarios/bundled-defaults.json"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with (
+                patch.object(cli, "PROJECT_ROOT", root),
+                patch.object(cli, "gradle", return_value=0) as gradle,
+            ):
+                self.assertEqual(0, cli.main(["run", str(scenario)]))
+                self.assertEqual(
+                    str(root / "build/visual-test-config/eula.txt"),
+                    gradle.call_args.args[2]["visualTestEulaFile"],
+                )
+                local = root / "eula.txt"
+                local.write_text("eula=true\n", encoding="utf-8")
+                self.assertEqual(0, cli.main(["run", str(scenario)]))
+                self.assertEqual(
+                    str(local), gradle.call_args.args[2]["visualTestEulaFile"]
+                )
+                explicit = root / "explicit-eula.txt"
+                self.assertEqual(
+                    0, cli.main(["run", str(scenario), "--eula", str(explicit)])
+                )
+                self.assertEqual(
+                    str(explicit), gradle.call_args.args[2]["visualTestEulaFile"]
+                )
+
+    def test_backend_routes_from_requested_operations_without_display_detection(self):
+        for backend, flags, expected in (
+            ("auto", [], "server"),
+            ("auto", ["--screenshots"], "client"),
+            ("auto", ["--live"], "client"),
+            ("server", [], "server"),
+            ("client", [], "client"),
+        ):
+            with (
+                self.subTest(backend=backend, flags=flags),
+                patch.object(cli, "gradle", return_value=0) as gradle,
+                patch.dict(
+                    os.environ, {"DISPLAY": ":99", "WAYLAND_DISPLAY": "wayland-0"}
+                ),
+            ):
+                # This catalogue scenario has captures even when none are requested.
+                self.assertEqual(
+                    0,
+                    cli.main(["run", "bundled-defaults", "--backend", backend, *flags]),
+                )
+                settings = gradle.call_args.args[2]
+                self.assertEqual(expected, settings["visualTestBackend"])
+                self.assertEqual(backend, settings["visualTestRequestedBackend"])
+
+    def test_explicit_server_rejects_graphical_operations_before_launch(self):
+        for flag in ("--screenshots", "--live"):
+            with (
+                self.subTest(flag=flag),
+                patch.object(cli, "gradle") as gradle,
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                self.assertEqual(1, cli.main(["run", "--backend", "server", flag]))
+                gradle.assert_not_called()
+
+    def test_survey_resolution_cannot_change_during_execution(self):
+        with (
+            patch.object(cli, "gradle") as gradle,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(
+                1,
+                cli.main(["run", "--backend", "auto", "--resolved-backend", "client"]),
+            )
+            gradle.assert_not_called()
+
+    def test_server_failure_is_propagated_without_client_retry(self):
+        with patch.object(cli, "gradle", return_value=17) as gradle:
+            self.assertEqual(17, cli.main(["run"]))
+            self.assertEqual(1, gradle.call_count)
+
     def test_structure_switch_is_explicit_and_defaults_to_the_scenario(self):
         for value, expected in (("scenario", None), ("on", "true"), ("off", "false")):
             with (
@@ -67,6 +147,7 @@ class CliTests(unittest.TestCase):
                     ),
                 )
             self.assertIs(expected, planner.call_args.kwargs["structures"])
+            self.assertEqual("auto", planner.call_args.kwargs["backend"])
 
     def test_output_level_works_at_each_command_depth_and_is_inherited(self):
         for arguments in (

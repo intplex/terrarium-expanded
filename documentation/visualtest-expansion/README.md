@@ -2,6 +2,8 @@
 
 These are proposed implementation plans. The [current operator guide](../visualtest/README.md) describes what works today. Commands added by these plans are examples for their acceptance tests. Run commands from the repository root. The target checkout uses Minecraft 1.21.11 on Fabric.
 
+Plan 01 is implemented with automated checks and a successful Windows dedicated-server render/export/resume pilot; its generated-world Linux acceptance remains pending. See its [verification status](01-headless-squaremap.md#implementation-verification--2026-12-19) for the completed checks and environment limits. Other plans remain proposals.
+
 **Start with a preview to find interesting locations.** Java calls the mod's production methods directly, as the unit tests do. It loads Minecraft classes and registry data without opening a client, running a server or writing a world. Use a dedicated server for actual blocks and Squaremap. Reserve the graphical client for camera work.
 
 ```mermaid

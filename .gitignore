@@ -132,3 +132,6 @@ runs/
 
 # Local Python investigation/test bytecode.
 __pycache__/
+
+# Local Minecraft EULA acceptance, recorded only after explicit user approval.
+/eula.txt

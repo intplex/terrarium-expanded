@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "terrarium_expanded_visual_server_test",
+  "version": "1.0.0",
+  "name": "Terrarium headless visual test",
+  "environment": "server",
+  "entrypoints": {"server": ["com.github.intplex.visualtest.HeadlessVisualTest"]},
+  "mixins": ["terrarium_visual_server_test.mixins.json"],
+  "depends": {
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabricloader": ">=0.18.5",
+    "fabric-api": "*",
+    "architectury": "19.0.1",
+    "terrarium_expanded": "*",
+    "squaremap": "1.3.12"
+  }
+}

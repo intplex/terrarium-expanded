@@ -97,16 +97,23 @@ class SurveyRunTests(unittest.TestCase):
             "serverClosedNormally": not self.producer_failed,
             "liveSaveCompleted": not self.producer_failed,
         }
+        identity = {
+            name: self.plan[name] for name in runner.BACKEND_FIELDS if name in self.plan
+        }
+        manifest.update(identity)
+        if identity:
+            write(run / "launch.json", {"run_id": identifier, **identity})
         if self.corrupt:
             self.corrupt(manifest)
         write(run / "manifest.json", manifest)
-        write(run / "results.json", {"runId": identifier, "status": status})
+        write(run / "results.json", {"runId": identifier, "status": status, **identity})
         write(
             run / "launch-status.json",
             {
                 "run_id": identifier,
                 "finished_at": "2026-12-12T19:00:00Z",
                 "status": "failed" if self.producer_failed else "success",
+                **identity,
             },
         )
         for relative in (
@@ -186,6 +193,80 @@ class SurveyRunTests(unittest.TestCase):
 
     def operations(self):
         return [command[2] for command in self.calls]
+
+    def select_backend(self, requested="auto", resolved="server"):
+        self.plan.update(
+            requestedBackend=requested, resolvedBackend=resolved, screenshots=False
+        )
+        self.plan.pop("planDigest")
+        self.plan["planDigest"] = hashlib.sha256(
+            json.dumps(self.plan, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        write(self.directory / "plan.json", self.plan)
+
+    def test_new_plan_pins_backend_and_original_request_across_failed_retry(self):
+        self.select_backend()
+        self.producer_failed = True
+        self.assertEqual(1, runner.execute_survey(self.directory, export=False))
+        self.producer_failed = False
+        self.assertEqual(
+            0,
+            runner.execute_survey(
+                self.directory, tile_ids=["tile-0"], retry_failed=True, export=False
+            ),
+        )
+        record = self.progress()["tiles"]["tile-0"]
+        for attempt in [record, *record["attempts"]]:
+            self.assertEqual("auto", attempt["requestedBackend"])
+            self.assertEqual("server", attempt["resolvedBackend"])
+        for command in self.calls:
+            if command[2] == "run":
+                self.assertEqual("auto", command[command.index("--backend") + 1])
+                self.assertEqual(
+                    "server", command[command.index("--resolved-backend") + 1]
+                )
+        self.assertEqual(0, runner.execute_survey(self.directory, tile_ids=["tile-0"]))
+
+    def test_legacy_plan_remains_client_and_plan_bytes_are_unchanged(self):
+        original = (self.directory / "plan.json").read_bytes()
+        self.assertEqual(0, runner.execute_survey(self.directory, export=False))
+        command = next(command for command in self.calls if command[2] == "run")
+        self.assertEqual("client", command[command.index("--backend") + 1])
+        self.assertEqual("client", command[command.index("--resolved-backend") + 1])
+        self.assertEqual(original, (self.directory / "plan.json").read_bytes())
+
+    def test_resuming_cannot_adopt_a_producer_from_another_backend(self):
+        self.select_backend()
+        self.assertEqual(0, runner.execute_survey(self.directory, export=False))
+        launch = self.runs[0] / "launch.json"
+        document = json.loads(launch.read_text())
+        document.update(requestedBackend="client", resolvedBackend="client")
+        write(launch, document)
+        self.calls.clear()
+        with self.assertRaisesRegex(ValueError, "backend differs"):
+            runner.execute_survey(self.directory)
+        self.assertEqual([], self.calls)
+
+    def test_new_plans_require_explicit_producer_backend_identity(self):
+        self.select_backend()
+        self.corrupt = lambda manifest: manifest.pop("resolvedBackend")
+        with self.assertRaisesRegex(ValueError, "missing.*backend identity"):
+            runner.execute_survey(self.directory, export=False)
+        self.assertNotEqual("complete", self.progress()["tiles"]["tile-0"]["state"])
+        self.assertTrue(self.runs[0].is_dir())
+
+    def test_resume_rejects_modified_attempt_backend_before_launch(self):
+        self.select_backend()
+        runner.execute_survey(self.directory, export=False)
+        progress = self.progress()
+        progress["tiles"]["tile-0"].update(
+            requestedBackend="client", resolvedBackend="client"
+        )
+        write(self.directory / "progress.json", progress)
+        self.calls.clear()
+        with self.assertRaisesRegex(ValueError, "backend differs"):
+            runner.execute_survey(self.directory)
+        self.assertEqual([], self.calls)
 
     def test_default_budget_generates_one_tile_and_does_not_claim_full_survey(self):
         self.assertEqual(0, runner.execute_survey(self.directory))

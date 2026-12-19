@@ -22,7 +22,7 @@ Use `--evidence diagnostics` for selected locations needing block or source anal
 
 Start with one small catalogue or derived scenario and the actual `terrarium_expanded:earth` preset. Use the vanilla integration baseline and the required core dependencies plus the framework's squaremap observer. Do not add Chunky, biome mods or spacing mods to a control unless testing that integration is explicitly in scope.
 
-Use an existing accepted EULA and a graphical Java 21+ environment. Launch `python scripts/visualtest/cli.py run <scenario>` with `--live` if a follow-up view may be useful. Record the printed run ID and owning terminal/process; use a separate terminal for review commands. The runtime path is always a fresh `build/visual-tests/<run-id>/` directory. Never direct the official fresh-world builder at a player world, retained run or analysis copy.
+Use an existing accepted EULA and Java 21+. The default `--backend auto` uses a headless dedicated server for maps and diagnostics. Screenshots and `--live` select the client and require a graphical desktop. Launch `python scripts/visualtest/cli.py run <scenario>` with `--live` if a follow-up view may be useful. Record the printed run ID and owning terminal/process; use a separate terminal for review commands. The runtime path is always a fresh `build/visual-tests/<run-id>/` directory. Never direct the official fresh-world builder at a player world, retained run or analysis copy.
 
 Add `--source-provenance` only when the investigation needs raw/effective source elevation and recovery-decision evidence. It samples at most 4,096 columns in a new post-generation production replay, which can read additional tiles. State its phase and clock explicitly; it cannot prove original generation-time decisions.
 

@@ -28,6 +28,8 @@ For a regional map, plan the geographic bounds and output resolution, execute a 
 
 Use `--structures on` or `--structures off` with `run` or `survey plan` to choose structure generation. The default, `--structures scenario`, keeps the scenario's setting. Survey plans record this choice for every tile.
 
+`run` and `survey plan` accept `--backend auto|server|client`. The default `auto` uses a Fabric dedicated server with `nogui` for maps and diagnostics. Requested screenshots or live review select the client. The server needs no display, GPU or Xvfb. An unused scenario capture list does not select the client. Explicit `server` rejects screenshots and live review before launch; failures never switch backends.
+
 Console output defaults to `--output-level normal`: outcomes, evidence locations, warnings and crash details. Use `--output-level debug` on any command for full command diagnostics and capture receipts. Full launcher logs are retained under `build/visual-test-config/command-logs/` at either level; failures print their log path. Reports keep the surface map visible and place additional diagnostic layers in expandable sections.
 
 | Requirement | Commands that need it |
@@ -35,11 +37,11 @@ Console output defaults to `--output-level normal`: outcomes, evidence locations
 | Python 3.11+ and its standard library | Every CLI command |
 | Java 21+ and normal Gradle dependencies | `run`, backend `status`, and the Gradle check group |
 | PowerShell 7 (`pwsh`) | `capture`, `finish`, `export`, run/session `status`, PowerShell checks and probes |
-| A graphical desktop capable of rendering Minecraft | `run` |
+| A graphical desktop capable of rendering Minecraft | Client backend, screenshots and live review |
 
 Normal geographic tile access uses online services and valid cached bytes. The [script map](../../scripts/visualtest/README.md) identifies private backends and maintenance checks when changing the framework; routine use goes through the CLI.
 
-Provide an **already accepted** Minecraft EULA file. The launcher defaults to `build/visual-test-config/eula.txt`; use `--eula` to supply another existing file. The framework copies acceptance state and does not accept the EULA for you.
+Provide an **already accepted** Minecraft EULA file. The CLI uses root `eula.txt` when present, otherwise `build/visual-test-config/eula.txt`; use `--eula` to supply another existing file. Root `eula.txt` is gitignored and survives Gradle clean. The framework copies acceptance state and does not accept the EULA for you.
 
 ```powershell
 python scripts/visualtest/cli.py status

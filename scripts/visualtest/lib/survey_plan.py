@@ -13,6 +13,8 @@ import math
 from pathlib import Path
 import re
 
+from backends import resolve_backend
+
 MIN_ZOOM = 8
 MAX_ZOOM = 12
 MAX_MERCATOR_LATITUDE = 85.0511287798066
@@ -241,6 +243,7 @@ def plan_survey(
     captures=False,
     blocks_per_pixel=8,
     structures=None,
+    backend="auto",
 ):
     """Write a new immutable plan and tiled scenarios, refusing existing output."""
     zoom = _integer(zoom, "zoom", MIN_ZOOM, MAX_ZOOM)
@@ -248,6 +251,7 @@ def plan_survey(
         raise ValueError("evidence_mode must be maps or diagnostics")
     if type(captures) is not bool or captures and evidence_mode == "maps":
         raise ValueError("Screenshots require diagnostic evidence mode")
+    resolved_backend = resolve_backend(backend, screenshots=captures)
     if structures is not None and type(structures) is not bool:
         raise ValueError("structures must be true, false or None to keep the template")
     if type(blocks_per_pixel) is not int or blocks_per_pixel not in (
@@ -376,6 +380,8 @@ def plan_survey(
         "surveyId": survey_id,
         "evidenceMode": evidence_mode,
         "screenshots": captures,
+        "requestedBackend": backend,
+        "resolvedBackend": resolved_backend,
         "structures": structure_setting,
         "image": {
             "blocksPerPixel": blocks_per_pixel,

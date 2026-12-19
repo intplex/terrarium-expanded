@@ -14,6 +14,7 @@ import stat
 import uuid
 
 from survey_png import _decode
+from backends import BACKEND_FIELDS, verify_backend_identity
 
 RECEIPT = "map-retention.json"
 OWNERSHIP = "map-scratch-owner.json"
@@ -28,6 +29,8 @@ ROOT_FILES = {
     "launch.json",
     "scenario.json",
     "squaremap-tool.json",
+    "shutdown.json",
+    "saved-settings.json",
 }
 REQUIRED = {
     "manifest.json",
@@ -173,6 +176,12 @@ def _closed_map_run(source, expected_run_id=None):
     manifest = _read(source / "manifest.json")
     results = _read(source / "results.json")
     launch = _read(source / "launch-status.json")
+    verify_backend_identity(manifest, results, launch)
+    if (
+        any(name in manifest for name in BACKEND_FIELDS)
+        or (source / "launch.json").is_file()
+    ):
+        verify_backend_identity(manifest, _read(source / "launch.json"))
     scenario = _read(source / "scenario.json")
     identifier = manifest.get("runId")
     if (
@@ -184,6 +193,22 @@ def _closed_map_run(source, expected_run_id=None):
         or launch.get("run_id") != identifier
     ):
         raise ValueError("Map producer identities do not match")
+    if manifest.get("resolvedBackend") == "server":
+        for filename, key, expected in (
+            ("shutdown.json", "status", "stopped"),
+            ("saved-settings.json", "verified", True),
+        ):
+            receipt = _read(source / filename)
+            verify_backend_identity(manifest, receipt)
+            verified = (
+                receipt.get(key) is True
+                if expected is True
+                else receipt.get(key) == expected
+            )
+            if receipt.get("runId") != identifier or not verified:
+                raise ValueError(
+                    f"Server map producer lacks matching verified {filename}"
+                )
     if (
         manifest.get("evidenceMode") != "maps"
         or results.get("status") != "passed"
@@ -339,6 +364,8 @@ def export_map_run(source, destination, expected_run_id=None):
     }
     if (source / OWNERSHIP).is_file():
         receipt["scratchOwnership"] = _read(source / OWNERSHIP)
+    if any(name in manifest for name in BACKEND_FIELDS):
+        receipt.update(verify_backend_identity(manifest))
     _write(staging / RECEIPT, receipt)
     try:
         for path in files:
@@ -447,6 +474,7 @@ def verify_map_export(directory):
     ):
         raise ValueError("Compact map retention totals differ")
     manifest, bounds = _closed_map_run(directory, receipt.get("runId"))
+    verify_backend_identity(manifest, receipt)
     if (
         receipt.get("bounds") != bounds
         or receipt.get("scenarioId") != manifest.get("scenarioId")

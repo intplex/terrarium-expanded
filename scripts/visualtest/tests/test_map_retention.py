@@ -160,6 +160,96 @@ class MapRetentionTests(unittest.TestCase):
             owned_root=self.owned_root,
         )
 
+    def set_backend(self, source, requested="auto", resolved="server"):
+        identity = {"requestedBackend": requested, "resolvedBackend": resolved}
+        for filename in ("manifest.json", "results.json", "launch-status.json"):
+            value = json.loads((source / filename).read_text())
+            write(source / filename, {**value, **identity})
+        write(source / "launch.json", {"run_id": source.name, **identity})
+        if resolved == "server":
+            write(
+                source / "shutdown.json",
+                {"runId": source.name, "status": "stopped", **identity},
+            )
+            write(
+                source / "saved-settings.json",
+                {"runId": source.name, "verified": True, **identity},
+            )
+        return identity
+
+    def test_compact_export_retains_and_verifies_backend_identity(self):
+        source = self.make_run()
+        identity = self.set_backend(source)
+        result = self.export(source)
+        for name, value in identity.items():
+            self.assertEqual(value, result[name])
+        self.assertEqual(result, retention.verify_map_export(self.destination))
+        for filename in ("shutdown.json", "saved-settings.json"):
+            self.assertEqual(
+                (source / filename).read_bytes(),
+                (self.destination / filename).read_bytes(),
+            )
+        result["resolvedBackend"] = "client"
+        write(self.destination / retention.RECEIPT, result)
+        with self.assertRaisesRegex(ValueError, "backend differs"):
+            retention.verify_map_export(self.destination)
+
+    def test_server_export_requires_verified_matching_shutdown_and_saved_settings(self):
+        for index, (filename, replacement) in enumerate(
+            (
+                ("shutdown.json", None),
+                ("saved-settings.json", None),
+                ("shutdown.json", {"status": "stopping"}),
+                ("saved-settings.json", {"verified": False}),
+                ("saved-settings.json", {"verified": 1}),
+                ("shutdown.json", {"runId": "other-run"}),
+                ("saved-settings.json", {"runId": "other-run"}),
+                (
+                    "shutdown.json",
+                    {"requestedBackend": "client", "resolvedBackend": "client"},
+                ),
+                (
+                    "saved-settings.json",
+                    {"requestedBackend": "client", "resolvedBackend": "client"},
+                ),
+            )
+        ):
+            with self.subTest(filename=filename, replacement=replacement):
+                source = self.make_run(identifier=f"server-{index}")
+                self.set_backend(source)
+                path = source / filename
+                if replacement is None:
+                    path.unlink()
+                else:
+                    write(path, {**json.loads(path.read_text()), **replacement})
+                with self.assertRaises((OSError, ValueError)):
+                    self.export(source)
+                self.assertTrue(source.is_dir())
+                self.assertFalse(self.destination.exists())
+
+    def test_explicit_client_export_preserves_legacy_receipt_requirements(self):
+        source = self.make_run()
+        self.set_backend(source, requested="client", resolved="client")
+        self.assertEqual("complete", self.export(source)["status"])
+        self.assertFalse((source / "shutdown.json").exists())
+        self.assertFalse((source / "saved-settings.json").exists())
+
+    def test_inconsistent_or_missing_launch_backend_preserves_producer(self):
+        source = self.make_run()
+        self.set_backend(source)
+        write(
+            source / "launch.json",
+            {"requestedBackend": "client", "resolvedBackend": "client"},
+        )
+        with self.assertRaisesRegex(ValueError, "backend differs"):
+            self.export(source)
+        self.assertTrue(source.is_dir())
+        self.assertFalse(self.destination.exists())
+        (source / "launch.json").unlink()
+        with self.assertRaises(OSError):
+            self.export(source)
+        self.assertTrue(source.is_dir())
+
     def test_compact_export_retains_exact_map_and_configuration_but_not_worlds(self):
         source = self.make_run()
         result = self.export(source)

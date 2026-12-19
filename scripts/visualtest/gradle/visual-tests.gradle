@@ -34,7 +34,9 @@ tasks.register('visualTestStatus') {
     group = 'verification'
     description = 'Reports visual-test version compatibility and enablement without launching Minecraft.'
     doLast {
-        def status = support + [gametestSourceSetPresent: sourceSets.findByName('gametest') != null]
+        def status = support + [gametestSourceSetPresent: sourceSets.findByName('gametest') != null,
+            serverVisualTestSourceSetPresent: sourceSets.findByName('serverVisualTest') != null,
+            backends: support.enabled ? ['server', 'client'] : []]
         def target = layout.buildDirectory.file('reports/visualtest/support.json').get().asFile
         target.parentFile.mkdirs()
         target.text = JsonOutput.prettyPrint(JsonOutput.toJson(status)) + '\n'
@@ -63,12 +65,14 @@ def scriptTest = tasks.register('visualTestScriptTest') {
     inputs.files(
         rootProject.file('scripts/visualtest/gradle/visual-atomic-publication.groovy'),
         rootProject.file('scripts/visualtest/gradle/visual-review-finalizer.groovy'),
+        rootProject.file('scripts/visualtest/gradle/visual-server-finalizer.groovy'),
         rootProject.file('scripts/visualtest/gradle/visual-report.gradle'),
         rootProject.file('scripts/visualtest/tests/test_publication.groovy'),
-        rootProject.file('scripts/visualtest/tests/test_finalizer.groovy')
+        rootProject.file('scripts/visualtest/tests/test_finalizer.groovy'),
+        rootProject.file('scripts/visualtest/tests/test_server_finalizer.groovy')
     )
     doLast {
-        ['test_publication.groovy', 'test_finalizer.groovy'].each { name ->
+        ['test_publication.groovy', 'test_finalizer.groovy', 'test_server_finalizer.groovy'].each { name ->
             def binding = new Binding([args: [rootProject.projectDir.absolutePath] as String[]])
             new GroovyShell(this.class.classLoader, binding).evaluate(
                 rootProject.file("scripts/visualtest/tests/${name}")
@@ -95,7 +99,10 @@ if (!support.enabled) {
     tasks.named('test') {
         exclude 'com/github/intplex/visualtest/**'
     }
-    def guardedTasks = ['regionReview', 'runClientGameTest', 'compileGametestJava',
+    def guardedTasks = ['regionReview', 'runClientGameTest', 'runVisualTestServer',
+                        'visualTestServerConfigurationTest',
+                        'compileServerVisualTestJava', 'processServerVisualTestResources',
+                        'serverVisualTestClasses', 'serverVisualTestMod', 'compileGametestJava',
                         'processGametestResources', 'gametestClasses', 'collectVisualTestEvidence']
     guardedTasks.each { name ->
         tasks.register(name) {
@@ -139,7 +146,8 @@ def runId = DateTimeFormatter.ofPattern('yyyyMMdd-HHmmss').withZone(ZoneOffset.U
 def runsRoot = rootProject.layout.buildDirectory.dir('visual-tests').get().asFile.canonicalFile
 def runDirectory = new File(runsRoot, runId).canonicalFile
 def runtimeDirectory = new File(runDirectory, 'runtime').canonicalFile
-def eulaSource = rootProject.file(providers.gradleProperty('visualTestEulaFile').getOrElse('fabric/run/eula.txt'))
+def eulaSource = rootProject.file(providers.gradleProperty('visualTestEulaFile').getOrElse(
+    rootProject.file('eula.txt').isFile() ? 'eula.txt' : 'fabric/run/eula.txt'))
 def requestedSeed = providers.gradleProperty('visualTestSeed').getOrElse('7123456')
 def scenarioProperty = providers.gradleProperty('regionScenario')
 def regionMode = scenarioProperty.isPresent()
@@ -152,6 +160,76 @@ if (liveReview && !regionMode) {
     throw new GradleException('Live review requires a regionScenario')
 }
 def scenarioFile = regionMode ? rootProject.file(scenarioProperty.get()).absoluteFile : null
+def screenshotsRequested = providers.gradleProperty('visualTestScreenshots').getOrElse('true').toBoolean()
+def requestedBackend = providers.gradleProperty('visualTestRequestedBackend')
+    .getOrElse(providers.gradleProperty('visualTestBackend').getOrElse('auto'))
+def backendProperty = providers.gradleProperty('visualTestBackend').getOrElse('auto')
+if (!(requestedBackend in ['auto', 'server', 'client']) || !(backendProperty in ['auto', 'server', 'client'])) {
+    throw new GradleException('Visual test backend must be auto, server or client')
+}
+def automaticBackend = regionMode && !screenshotsRequested && !liveReview ? 'server' : 'client'
+def resolvedBackend = backendProperty == 'auto' ? automaticBackend : backendProperty
+if (resolvedBackend == 'server' && (!regionMode || screenshotsRequested || liveReview)) {
+    throw new GradleException('The server backend requires a region scenario without screenshots or live review')
+}
+if (requestedBackend != 'auto' && requestedBackend != resolvedBackend) {
+    throw new GradleException('Requested and resolved visual test backends disagree')
+}
+if (requestedBackend == 'auto' && resolvedBackend != automaticBackend) {
+    throw new GradleException('Auto backend resolution differs from the requested operations')
+}
+def selectedTaskName = resolvedBackend == 'server' ? 'runVisualTestServer' : 'runClientGameTest'
+
+// Shared helpers compile in a separate server test mod, outside production JARs.
+def sharedServerClasses = ['AtomicFiles', 'EarthWorldEvidence', 'FoundationFiles', 'OperationDeadline', 'RegionArtifacts',
+    'RegionBounds', 'RegionBundle', 'RegionCacheFiles', 'RegionGeneration', 'RegionMeasurements', 'RegionReport',
+    'RendererCalibration', 'ScenarioDefinition', 'SourceArchive', 'SquaremapCollector',
+    'ServerExecution', 'RuntimeInventory', 'TerrainInvestigationEvidence', 'WorldDiagnostics', 'WorldgenLogEvidence']
+sourceSets {
+    serverVisualTest {
+        java.srcDir 'src/gametest/java'
+        java.include sharedServerClasses.collect { "com/github/intplex/visualtest/${it}.java" }
+        java.include 'com/github/intplex/visualtest/mixin/ChunkMapAccess.java'
+        java.include 'com/github/intplex/visualtest/HeadlessVisualTest.java'
+        java.include 'com/github/intplex/visualtest/VisualTestObservers.java'
+        java.include 'com/github/intplex/visualtest/DedicatedServerExecution.java'
+        compileClasspath += sourceSets.gametest.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath
+        runtimeClasspath += sourceSets.gametest.runtimeClasspath - sourceSets.gametest.output
+    }
+}
+tasks.named('processServerVisualTestResources') {
+    from('src/gametest/resources') { include 'scenario.schema.json', 'squaremap-modules.json' }
+}
+def serverTestMod = tasks.register('serverVisualTestMod', Jar) {
+    from sourceSets.serverVisualTest.output
+    archiveClassifier = 'visual-server-test'
+    doLast {
+        new java.util.zip.ZipFile(archiveFile.get().asFile).withCloseable { archive ->
+            def metadata = new JsonSlurper().parse(archive.getInputStream(archive.getEntry('fabric.mod.json')))
+            if (metadata.environment != 'server' || metadata.id != 'terrarium_expanded_visual_server_test'
+                    || metadata.entrypoints.keySet() != (['server'] as Set)
+                    || archive.getEntry('com/github/intplex/visualtest/HeadlessVisualTest.class') == null) {
+                throw new GradleException('Invalid server-only visual test mod packaging')
+            }
+            archive.entries().each { entry ->
+                if (entry.name.endsWith('.class')) {
+                    def content = new String(archive.getInputStream(entry).readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1)
+                    if (['net/minecraft/client/', 'net/fabricmc/fabric/api/client/',
+                         'com/github/intplex/visualtest/EarthVisualGameTest',
+                         'com/github/intplex/visualtest/RegionReviewGameTest'].any { content.contains(it) }) {
+                        throw new GradleException("Client class reference in server test mod: ${entry.name}")
+                    }
+                }
+            }
+        }
+    }
+}
+tasks.named('test') { dependsOn serverTestMod }
+sourceSets.test {
+    compileClasspath += sourceSets.serverVisualTest.output
+    runtimeClasspath += sourceSets.serverVisualTest.output
+}
 def squaremapSha256 = '3a438ca2f9f5e51490e06bf007d00cc304d3cc574cbd4c9f379b0e70ff48bde3'
 def squaremapArtifact
 def squaremapModules = []
@@ -228,6 +306,8 @@ loom.runs.named('clientGameTest') {
     ideConfigGenerated false
     vmArg "-Dterrarium.visualTest.runDir=${runDirectory.absolutePath}"
     vmArg "-Dterrarium.visualTest.runId=${runId}"
+    vmArg '-Dterrarium.visualTest.backend=client'
+    vmArg "-Dterrarium.visualTest.requestedBackend=${requestedBackend}"
     vmArg "-Dterrarium.visualTest.projectDir=${rootProject.projectDir.absolutePath}"
     vmArg "-Dterrarium.visualTest.seed=${requestedSeed}"
     if (regionMode) {
@@ -247,6 +327,68 @@ loom.runs.named('clientGameTest') {
     vmArg '-Djava.awt.headless=true'
     vmArg '-XX:ActiveProcessorCount=4'
 }
+
+loom.runs {
+    visualTestServer {
+        server()
+        programArg 'nogui'
+        runDir project.relativePath(runtimeDirectory)
+        ideConfigGenerated false
+        vmArg "-Dfabric.addMods=${serverTestMod.get().archiveFile.get().asFile.absolutePath}"
+        vmArg "-Dterrarium.visualTest.runDir=${runDirectory.absolutePath}"
+        vmArg "-Dterrarium.visualTest.runId=${runId}"
+        vmArg "-Dterrarium.visualTest.projectDir=${rootProject.projectDir.absolutePath}"
+        vmArg '-Dterrarium.visualTest.backend=server'
+        vmArg "-Dterrarium.visualTest.requestedBackend=${requestedBackend}"
+        if (regionMode) vmArg "-Dterrarium.visualTest.scenario=${scenarioFile.absolutePath}"
+        if (structuresProperty.isPresent()) vmArg "-Dterrarium.visualTest.structures=${structuresProperty.get()}"
+        vmArg "-Dterrarium.visualTest.mapOnly=${providers.gradleProperty('visualTestMapOnly').getOrElse('false').toBoolean()}"
+        vmArg '-Dterrarium.visualTest.screenshots=false'
+        vmArg "-Dterrarium.visualTest.sourceProvenance=${providers.gradleProperty('visualTestSourceProvenance').getOrElse('false').toBoolean()}"
+        vmArg '-Djava.awt.headless=true'
+        vmArg '-XX:ActiveProcessorCount=4'
+    }
+}
+tasks.named('runVisualTestServer') {
+    dependsOn serverTestMod
+    // Loom enables Xvfb for every run when CI is set on Linux, including server runs.
+    // The dedicated backend must invoke Java directly without a display wrapper.
+    useXvfb.set(false)
+    // configureTests also puts GameTest APIs on Loom's inherited main runtime.
+    // Keep its lazy library filtering, but apply our isolation rule to the whole
+    // launch classpath rather than only the additional server dependencies.
+    def inheritedClasspath = files(new ArrayList(classpath.from))
+    classpath = (inheritedClasspath + sourceSets.serverVisualTest.runtimeClasspath - sourceSets.serverVisualTest.output).filter {
+        !it.name.startsWith('fabric-client-gametest-api-v1') && !it.name.startsWith('fabric-gametest-api-v1')
+    }
+}
+
+def serverConfigurationTest = tasks.register('visualTestServerConfigurationTest') {
+    group = 'verification'
+    description = 'Checks the dedicated launcher configuration without starting Minecraft.'
+    doLast {
+        def serverRun = loom.runs.getByName('visualTestServer')
+        def launcher = tasks.named('runVisualTestServer').get()
+        // Reproduce Loom's Linux CI convention on every test host. An explicit
+        // false value must continue to win even if the default is true.
+        launcher.useXvfb.convention(true)
+        if (launcher.useXvfb.get() != false || serverRun.environment != 'server'
+                || !serverRun.programArgs.contains('nogui')
+                || !serverRun.vmArgs.contains('-Djava.awt.headless=true')) {
+            throw new GradleException('Dedicated visual tests must use the server environment, nogui and headless AWT without Xvfb')
+        }
+        def forbidden = launcher.classpath.files.findAll {
+            sourceSets.gametest.output.files.contains(it)
+                || it.name.startsWith('fabric-client-gametest-api-v1')
+                || it.name.startsWith('fabric-gametest-api-v1')
+        }
+        if (!forbidden.isEmpty()) {
+            throw new GradleException("Dedicated visual-test classpath contains client GameTest output or API: ${forbidden}")
+        }
+        logger.lifecycle('Dedicated visual-test configuration: direct Java, server nogui, headless AWT and isolated classpath verified')
+    }
+}
+tasks.named('test') { dependsOn serverConfigurationTest }
 
 def finishRun = tasks.register('collectVisualTestEvidence') {
     group = 'verification'
@@ -276,7 +418,7 @@ def finishRun = tasks.register('collectVisualTestEvidence') {
             from new File(runtimeDirectory, 'crash-reports')
             into new File(runDirectory, 'crash-reports')
         }
-        def gameTask = tasks.named('runClientGameTest').get()
+        def gameTask = tasks.named(selectedTaskName).get()
         def failureChain = []
         for (Throwable failure = gameTask.state.failure; failure != null && failureChain.size() < 16; failure = failure.cause) {
             failureChain.add(failure.toString())
@@ -318,7 +460,24 @@ def finishRun = tasks.register('collectVisualTestEvidence') {
             }
             if (!(result instanceof Map) || !(result.status in ['passed', 'failed', 'incomplete', 'unsupported'])) {
                 result = [schemaVersion: 1, runId: runId, status: 'incomplete', failureCategory: 'infrastructure',
+                    requestedBackend: requestedBackend, resolvedBackend: resolvedBackend,
                     assertions: [], baselineComparison: [status: 'not_requested']]
+            }
+            if (resolvedBackend == 'server' && result.status == 'passed') {
+                Map producerManifest = [:]
+                try {
+                    def parsed = new JsonSlurper().parse(new File(runDirectory, 'manifest.json'))
+                    if (parsed instanceof Map) producerManifest = parsed
+                } catch (Exception ignored) { }
+                def verifyServer = new GroovyShell(this.class.classLoader).evaluate(
+                    rootProject.file('scripts/visualtest/gradle/visual-server-finalizer.groovy'))
+                def problems = verifyServer(runDirectory, runId, requestedBackend, result, producerManifest)
+                if (!problems.isEmpty()) {
+                    result.status = 'failed'
+                    result.failureCategory = 'infrastructure'
+                    result.finalizationFailure = problems.join('; ')
+                    writeJson(resultsFile, result)
+                }
             }
             if (result.status == 'incomplete' || (result.status == 'passed' && gameTask.state.failure != null)) {
                 result.status = gameTask.state.failure == null ? 'incomplete' : 'failed'
@@ -338,6 +497,9 @@ def finishRun = tasks.register('collectVisualTestEvidence') {
         }
         def launchStatus = [
             run_id: runId,
+            requestedBackend: requestedBackend,
+            resolvedBackend: resolvedBackend,
+            task: ":fabric:${selectedTaskName}",
             finished_at: Instant.now().toString(),
             status: gameTask.state.failure == null && (regionMode ? regionStatus == 'passed' : foundationStatus == 'complete') ? 'success' : 'failed',
             task_failed: gameTask.state.failure != null,
@@ -360,6 +522,8 @@ def finishRun = tasks.register('collectVisualTestEvidence') {
             if (!(manifest instanceof Map)) {
                 manifest = [schemaVersion: 1, runId: runId, runtimePath: 'runtime', worldPath: 'runtime/earth-world']
             }
+            manifest.putIfAbsent('requestedBackend', requestedBackend)
+            manifest.putIfAbsent('resolvedBackend', resolvedBackend)
             // The GameTest cannot hash final logs: shutdown and the framework
             // still append messages after the test's own evidence checkpoint.
             // Rebuild only retained-file fingerprints once the JVM has exited.
@@ -439,12 +603,15 @@ def finishRun = tasks.register('collectVisualTestEvidence') {
             }
         }
         logger.lifecycle("Visual GameTest evidence: ${runDirectory}")
+        if (launchStatus.status != 'success') {
+            throw new GradleException("Visual test did not finalize successfully: ${new File(runDirectory, 'launch-status.json')}")
+        }
     }
 }
 
-tasks.named('runClientGameTest') {
+tasks.matching { it.name in ['runClientGameTest', 'runVisualTestServer'] }.configureEach {
     group = 'verification'
-    description = 'Observes a fresh bundled Earth world with the official Fabric client GameTest.'
+    description = name == 'runVisualTestServer' ? 'Observes a fresh Earth world on a dedicated server without a display.' : 'Observes a fresh bundled Earth world with the official Fabric client GameTest.'
     maxHeapSize = '4G'
     // A deliberately active review ends only through its finish request or owning runner.
     if (!liveReview) {
@@ -452,11 +619,14 @@ tasks.named('runClientGameTest') {
     }
     finalizedBy finishRun
     doFirst {
+        if (name != selectedTaskName) {
+            throw new GradleException("Selected backend ${resolvedBackend} requires :fabric:${selectedTaskName}")
+        }
         // No configurable output path and no cleanup: each invocation receives a
         // new UUID. Prove containment before creating anything in that location.
         if (!runDirectory.toPath().startsWith(runsRoot.toPath()) || runDirectory == runsRoot
                 || runtimeDirectory.parentFile != runDirectory
-                || new File(project.projectDir, loom.runs.getByName('clientGameTest').runDir).canonicalFile != runtimeDirectory) {
+                || new File(project.projectDir, loom.runs.getByName(resolvedBackend == 'server' ? 'visualTestServer' : 'clientGameTest').runDir).canonicalFile != runtimeDirectory) {
             throw new GradleException('Visual GameTest runtime escaped the owned build/visual-tests run directory')
         }
         if (runDirectory.exists()) {
@@ -483,7 +653,9 @@ tasks.named('runClientGameTest') {
             schema_version: 1,
             run_id: runId,
             started_at: Instant.now().toString(),
-            task: ':fabric:runClientGameTest',
+            task: ":fabric:${selectedTaskName}",
+            requestedBackend: requestedBackend,
+            resolvedBackend: resolvedBackend,
             runtime_directory: runtimeDirectory.absolutePath,
             requested_seed: regionMode ? null : requestedSeed,
             scenario_source: scenarioFile?.absolutePath,
@@ -499,6 +671,7 @@ tasks.named('runClientGameTest') {
         ])
         if (regionMode) {
             writeJson(new File(runDirectory, 'results.json'), [schemaVersion: 1, runId: runId, status: 'incomplete',
+                requestedBackend: requestedBackend, resolvedBackend: resolvedBackend,
                 stage: 'launch-preflight', assertions: [], baselineComparison: [status: 'not_requested']])
             if (!scenarioFile.isFile()) {
                 throw new GradleException("Region scenario does not exist: ${scenarioFile}")
@@ -600,6 +773,6 @@ world-settings:
 
 tasks.register('regionReview') {
     group = 'verification'
-    description = 'Runs one local region-review scenario with the official Fabric client GameTest (-PregionScenario=<path>).'
-    dependsOn tasks.named('runClientGameTest')
+    description = 'Runs one fresh Earth region using the selected server or client backend (-PregionScenario=<path>).'
+    dependsOn tasks.named(selectedTaskName)
 }

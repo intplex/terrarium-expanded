@@ -37,6 +37,7 @@ The preset covers longitude -141 to -60, latitude 65 to 84, including neighborin
 | `--structures on` / `off` / `scenario` | Choose structure generation, or keep the template setting (default). Recorded in the immutable tile scenarios. |
 | `--evidence diagnostics` | Full block measurements and runtime retention for a focused investigation. |
 | `--screenshots` | Initial in-game views; requires diagnostics mode. |
+| `--backend auto` / `server` / `client` | Auto uses the dedicated server unless screenshots are requested. Explicit server rejects screenshots. |
 
 Each output pixel samples the source column at its global cell centre, anchored to the survey minimum X/Z. There is no interpolation or invented fill. Native surface PNGs preserve detail. The output cap is 16,777,216 pixels; increase blocks per pixel if needed. At Earth zoom 8, the Arctic overview is 1,846 by 1,882 pixels at 8 blocks per pixel, or 3,692 by 3,764 at 4.
 
@@ -49,6 +50,10 @@ New directories contain immutable plans and hashed scenarios. Planning refuses e
 Compact exports keep native surface PNGs, settings/scenario, original outcomes, renderer metadata, hashes and bounded logs. Worlds, per-run caches, raw columns and framebuffer images are omitted. The receipt states those omissions. These maps cannot provide saved-voxel or source-byte replay. Map runs may restore existing shared source snapshots but do not publish new cumulative snapshots. Existing shared caches and Gradle dependencies still occupy disk; measure compact metadata as well as PNG bytes.
 
 Cleanup requires normal save/closure, verified publication and ownership of the new runtime by the current runner. Existing evidence, failed runs and unverifiable publications are preserved. Resume does not silently authorize deletion of an old runtime. Old plans lacking evidenceMode retain their original diagnostic behavior.
+
+New plans and per-attempt records store `requestedBackend` and `resolvedBackend`. Retries keep that producer identity and verify it in launch metadata and the manifest before consuming evidence. Plans without backend fields keep client behavior; resuming them does not rewrite their immutable bytes. Create a new plan to change backend.
+
+For a Linux host without a display, use `survey plan --backend server` and the normal bounded `survey run` workflow. Java 21+, Fabric dependencies, geographic data and an existing accepted EULA are still required. Success requires verified FULL chunks including halo, an opaque scored map, saved Earth settings and normal server shutdown. This backend still writes a temporary Minecraft world.
 
 | Execution option | Meaning |
 | --- | --- |
@@ -68,6 +73,8 @@ Retries complete the original tile's recorded geography, source-replay and expor
 ## Read the evidence
 
 The report links native maps, the regional image, component outcomes and retained metadata. Rendered columns are separate from extracted measurements: map-only runs have no detailed extraction. Failed/pending areas remain explicit. A completed sample grid still has geographic gaps. Report fractions count projected columns, not square kilometres.
+
+The regional overview uses the planned `--blocks-per-pixel` setting; native Squaremap tiles retain one pixel per block column. A 64×64-block scene therefore has an 8×8 overview at the default 8 blocks per pixel, with a 64×64 native tile after a successful render. Use `--blocks-per-pixel 1` when planning a small scene that needs a native-resolution regional image. Hatch marks indicate unobserved coverage. With no verified rendered tiles, the report says no verified terrain map is available and collapses the empty planned footprint; its empty PNG contains only transparent pixels. Inspect the failed tile's component outcomes and attempt log before interpreting any image.
 
 Separate fresh worlds do not certify seamless decoration, equal fluid ages or cross-tile connectivity. Halos do not count twice. Rendering success does not approve geographic terrain correctness.
 

@@ -126,11 +126,27 @@ def run_world(args: argparse.Namespace) -> int:
             "--map-only cannot be combined with live review, screenshots, "
             "source provenance or failure probes. Use a diagnostic run for those observations."
         )
+    from backends import resolve_backend
+
+    resolved_backend = resolve_backend(
+        args.backend, screenshots=args.screenshots, live=args.live
+    )
+    if args.resolved_backend is not None and args.resolved_backend != resolved_backend:
+        raise CommandError(
+            "Requested operations differ from the survey's pinned backend"
+        )
     settings = {
         "regionScenario": str(scenario),
+        "visualTestBackend": resolved_backend,
+        "visualTestRequestedBackend": args.backend,
         "visualTestScreenshots": str(args.screenshots).lower(),
         "visualTestEulaFile": str(
-            args.eula or PROJECT_ROOT / "build/visual-test-config/eula.txt"
+            args.eula
+            or (
+                PROJECT_ROOT / "eula.txt"
+                if (PROJECT_ROOT / "eula.txt").is_file()
+                else PROJECT_ROOT / "build/visual-test-config/eula.txt"
+            )
         ),
     }
     if args.map_only:
@@ -318,6 +334,7 @@ def survey(args: argparse.Namespace) -> int:
             structures=None
             if args.structures == "scenario"
             else args.structures == "on",
+            backend=args.backend,
         )
         print(
             json.dumps(
@@ -326,6 +343,8 @@ def survey(args: argparse.Namespace) -> int:
                     "surveyId": plan["surveyId"],
                     "mode": plan["mode"],
                     "evidenceMode": plan.get("evidenceMode", "diagnostics"),
+                    "requestedBackend": plan.get("requestedBackend", "client"),
+                    "resolvedBackend": plan.get("resolvedBackend", "client"),
                     "coverage": plan["coverage"],
                     "cost": plan["cost"],
                 }
@@ -406,6 +425,15 @@ def structure_option(command: argparse.ArgumentParser) -> None:
     )
 
 
+def backend_option(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--backend",
+        choices=("auto", "server", "client"),
+        default="auto",
+        help="auto (default) uses the dedicated server, or the client for screenshots/live review",
+    )
+
+
 def output_options(command: argparse.ArgumentParser, *, root=False) -> None:
     command.add_argument(
         "--output-level",
@@ -455,7 +483,11 @@ def parser() -> argparse.ArgumentParser:
         default="bundled-defaults",
         help="Catalogue ID or JSON file",
     )
-    command.add_argument("--eula", type=input_path, help="Existing accepted EULA file")
+    command.add_argument(
+        "--eula",
+        type=input_path,
+        help="Existing accepted EULA file (default: root eula.txt, then build/visual-test-config/eula.txt)",
+    )
     command.add_argument(
         "--screenshots",
         action="store_true",
@@ -481,6 +513,10 @@ def parser() -> argparse.ArgumentParser:
     )
     build_options(command)
     structure_option(command)
+    backend_option(command)
+    command.add_argument(
+        "--resolved-backend", choices=("server", "client"), help=argparse.SUPPRESS
+    )
     command.set_defaults(handler=run_world)
 
     command = commands.add_parser(
@@ -574,6 +610,7 @@ def parser() -> argparse.ArgumentParser:
         help="Vanilla server-earth scenario template",
     )
     structure_option(child)
+    backend_option(child)
     area = child.add_mutually_exclusive_group(required=True)
     area.add_argument(
         "--preset",
@@ -672,7 +709,11 @@ def parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Retain new map scratch worlds after compact export for debugging (default: release)",
     )
-    child.add_argument("--eula", type=input_path, help="Existing accepted EULA file")
+    child.add_argument(
+        "--eula",
+        type=input_path,
+        help="Existing accepted EULA file (default: root eula.txt, then build/visual-test-config/eula.txt)",
+    )
     build_options(child)
     child.set_defaults(handler=survey)
     child = surveys.add_parser(
