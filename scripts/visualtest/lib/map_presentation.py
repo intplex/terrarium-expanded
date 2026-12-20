@@ -2,6 +2,7 @@
 
 import html
 from pathlib import Path
+from urllib.parse import quote
 
 MAP_DETAILS = ("none", "json", "html", "all")
 
@@ -42,14 +43,33 @@ STYLE = """
 """
 
 
-def _swatches(legend):
-    stops = (
-        legend.get("waterTypeSwatches")
-        or legend.get("coverageSwatches")
-        or legend.get("swatches")
-        or legend.get("elevationStops")
-        or []
-    )
+def _swatches(legend, name=None):
+    if name in ("height", "water-height"):
+        stops = legend.get("heightScale", {}).get("stops", [])
+    elif name == "coastline":
+        stops = legend.get("coastlineSwatches", [])
+    elif name == "bathymetry":
+        stops = legend.get("waterDepthStops", [])
+    elif name == "hillshade":
+        stops = [
+            {"label": "0 illumination", "color": "#202020"},
+            {"label": "1 illumination", "color": "#ffffff"},
+        ]
+    elif name == "slope":
+        stops = [
+            {"label": "0°", "color": "#000000"},
+            {"label": "90°", "color": "#ffffff"},
+        ]
+    elif name == "topography":
+        stops = legend.get("elevationStops", []) + legend.get("waterDepthStops", [])
+    else:
+        stops = (
+            legend.get("waterTypeSwatches")
+            or legend.get("coverageSwatches")
+            or legend.get("swatches")
+            or legend.get("elevationStops")
+            or []
+        )
     items = []
     for stop in stops:
         color = stop.get("color", "")
@@ -60,12 +80,23 @@ def _swatches(legend):
         ):
             continue
         label = stop.get(
-            "label", stop.get("id", stop.get("category", stop.get("y", "")))
+            "label", stop.get("id", stop.get("category", stop.get("type")))
         )
+        if label is None:
+            label = (
+                f"Y {stop['y']}"
+                if "y" in stop
+                else f"{stop.get('depth', '')} blocks depth"
+            )
         items.append(
             f'<span><i class="swatch" style="background:{color}"></i>{html.escape(str(label))}</span>'
         )
     return " · ".join(items)
+
+
+def _url(path):
+    """Encode a report-relative filesystem path before placing it in HTML."""
+    return html.escape(quote(Path(path).as_posix(), safe="/.-_"), quote=True)
 
 
 def map_cards(layers, *, grid=None, window=None):
@@ -74,27 +105,28 @@ def map_cards(layers, *, grid=None, window=None):
         legend, coverage = layer["legend"], layer["coverage"]
         title = legend.get("title", name)
         image_path = Path(layer["image"])
-        image = html.escape(image_path.as_posix(), quote=True)
+        image = _url(image_path)
+        overview = _url(layer.get("overview", image_path))
         overlay = legend.get("uncertaintyOverlay")
         overlay_id = f"uncertainty-{number}"
         overlay_src = (
-            html.escape((image_path.parent / overlay["image"]).as_posix(), quote=True)
+            _url(layer.get("overviewOverlay", image_path.parent / overlay["image"]))
             if overlay
             else None
         )
         if grid and window:
-            full = f'0 0 {grid["width"]} {grid["height"]}'
+            full = f"0 0 {grid['width']} {grid['height']}"
             view = " ".join(map(str, window))
             dimensions = f'width="{grid["width"]}" height="{grid["height"]}"'
             picture = (
                 f'<svg class="regional-map" style="--map-ratio:{window[2] / window[3]:.8f}" role="img" aria-label="{html.escape(title, quote=True)}" viewBox="{view}" data-observed="{view}" data-planned="{full}">'
-                f'<image href="{image}" {dimensions}/>'
+                f'<image href="{overview}" {dimensions} preserveAspectRatio="none"/>'
             )
             if overlay_src:
-                picture += f'<image id="{overlay_id}" class="overlay" style="display:none" href="{overlay_src}" {dimensions}/>'
+                picture += f'<image id="{overlay_id}" class="overlay" style="display:none" href="{overlay_src}" {dimensions} preserveAspectRatio="none"/>'
             picture += "</svg>"
         else:
-            picture = f'<span class="map"><img alt="{html.escape(title, quote=True)}" src="{image}">'
+            picture = f'<span class="map"><img alt="{html.escape(title, quote=True)}" src="{overview}">'
             if overlay_src:
                 picture += f'<img id="{overlay_id}" class="overlay" style="display:none" alt="Input uncertainty" src="{overlay_src}">'
             picture += "</span>"
@@ -108,19 +140,20 @@ def map_cards(layers, *, grid=None, window=None):
             else ""
         )
         links = [f'<a href="{image}">PNG</a>']
+        if overlay:
+            native_overlay = _url(image_path.parent / overlay["image"])
+            links.append(f'<a href="{native_overlay}">Uncertainty PNG</a>')
         for key, label in (
             ("data", "Map metadata"),
             ("report", "Coordinate inspector"),
         ):
             if legend.get(key):
-                href = html.escape(
-                    (image_path.parent / legend[key]).as_posix(), quote=True
-                )
+                href = _url(image_path.parent / legend[key])
                 links.append(f'<a href="{href}">{label}</a>')
         cards.append(
             f"<section><h2>{html.escape(title)}</h2>{controls}<div>{picture}</div>"
-            f'<p>{coverage["validSamples"]:,} / {coverage["plannedSamples"]:,} valid retained samples. {" · ".join(links)}</p>'
-            f"<p>{_swatches(legend)}</p>{warning}</section>"
+            f"<p>{coverage['validSamples']:,} / {coverage['plannedSamples']:,} valid retained samples. {' · '.join(links)}</p>"
+            f"<p>{_swatches(legend, name)}</p>{warning}</section>"
         )
     return "".join(cards)
 

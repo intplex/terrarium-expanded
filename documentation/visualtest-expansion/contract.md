@@ -1,6 +1,6 @@
 # Shared contract for the expansion
 
-**Status** — The single-tile numeric preview is implemented by plan 03. Plan 04 adds surface biome IDs, their map and offline `render`. Plan 05 adds height, slope, hillshade and default topography with a static report. Plan 06 adds ocean classification, water types, mapped heads and ocean bathymetry with uncertainty overlays. Plan 07 adds [source quality](../visualtest/source-quality.md) and bounded production replay. Plan 08 adds [bounded regional planning and resume](../visualtest/regional-previews.md), shared Java batches and partial regional rendering. Other operations below remain proposals until their feature plans ship. The [operator guide](../visualtest/java-preview.md), [relief guide](../visualtest/relief-maps.md) and [water guide](../visualtest/water-maps.md) describe the current format and limits. These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
+**Status** — The single-tile numeric preview is implemented by plan 03. Plan 04 adds surface biome IDs, their map and offline `render`. Plan 05 adds height, slope, hillshade and default topography with a static report. Plan 06 adds ocean classification, water types, mapped heads and ocean bathymetry with uncertainty overlays. Plan 07 adds [source quality](../visualtest/source-quality.md) and bounded production replay. Plan 08 adds [bounded regional planning and resume](../visualtest/regional-previews.md), shared Java batches and partial regional rendering. Plan 09 adds the [offline map viewer](../visualtest/map-viewer.md) with bounded local assets and shared coordinate inspection. Other operations below remain proposals until their feature plans ship. The [operator guide](../visualtest/java-preview.md), [relief guide](../visualtest/relief-maps.md) and [water guide](../visualtest/water-maps.md) describe the current format and limits. These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
 
 ## Command boundaries
 
@@ -117,6 +117,25 @@ and retains a compact JSON sidecar; `all` writes both full products. A legend's
 was generated. Compact grid anchors, spacing, bounds and the clamped cell-centre
 rule recover the coordinates without storing repeated X/Z lists. Dense detailed
 products can be large even when most planned samples are unobserved.
+
+Plan 09's common `report.html` viewer is independent of `mapDetails`: it retains
+bounded local sample scripts and raster pyramid tiles instead of duplicating full
+per-layer inspector arrays. Numeric chunks contain at most 128 by 128 samples;
+raster tiles contain at most 256 by 256 pixels. Its local manifest records the
+verified global grid, sample windows, layer legends and coverage. Browser caches
+are bounded to eight numeric chunks and 64 raster tiles. Script dictionaries and
+embedded metadata are encoded safely, labels and links are escaped, and loading
+works directly under `file://` without remote requests. The report also retains
+a static overview and plain native PNG/JSON/legend links.
+
+The viewer preserves centre, zoom and pinned global cell when changing layers.
+Cursor block coordinates and the actual clamped retained-sample position are
+separate; geographic coordinates require verified Earth zoom and in-Earth bounds.
+Missing, inapplicable and pending values stay distinct from dry land or ocean.
+Linked panes share one verified grid and each layer's existing numeric scale.
+Cross-bundle comparison and generated query commands remain dependent on plans
+10 and 11. Evidence links preserve the source inventory's conservative batch
+scope, and interaction never launches a producer or game.
 
 Regional indexes may record `observedSampleWindow: [column,row,width,height]`
 enclosing completed tile windows. The report initially fits this extent and can

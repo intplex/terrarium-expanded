@@ -48,6 +48,7 @@ from map_presentation import (
     planned_area_control,
     render_options,
 )
+from map_viewer import viewer_markup, write_viewer
 
 MAX_PIXELS = 16_777_216
 SAMPLING = "clamped-cell-centre-v1"
@@ -497,28 +498,32 @@ def _report(output, index):
         if state in ("failed", "interrupted")
     ]
     contents = (
-        '<!doctype html><meta charset="utf-8"><title>Regional terrain preview</title>'
+        '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Regional terrain preview</title>'
         "<style>body{font:16px system-ui;margin:2rem;background:#172029;color:#eee}a{color:#9ddaff}"
         + STYLE
         + "</style>"
-        + f'<h1>Regional terrain preview</h1><p>{html.escape(index["id"])}</p>'
-        f'<p>{coverage["completeTiles"]} / {coverage["plannedTiles"]} tiles; {coverage["completedSamples"]} / {coverage["plannedSamples"]} retained samples, {coverage["validSamples"]} valid. '
+        + f"<h1>Regional terrain preview</h1><p>{html.escape(index['id'])}</p>"
+        f"<p>{coverage['completeTiles']} / {coverage['plannedTiles']} tiles; {coverage['completedSamples']} / {coverage['plannedSamples']} retained samples, {coverage['validSamples']} valid. "
         "Hatched holes are unobserved. Coarse spacing does not observe every block. North is up.</p>"
         "<p>Production surface decisions; no Minecraft world or placed blocks. "
         f'<a href="{plan_href}">Frozen workload and assumptions</a> · <a href="{coverage_href}">Machine-readable coverage</a></p>'
+        + (viewer_markup(output, index["viewer"]) if index.get("viewer") else "")
+        + "<details open><summary>Static maps and evidence</summary>"
         + planned_area_control(window, grid)
         + (cards if cards else "<p>No verified terrain map is available.</p>")
         + "<details><summary>Pending and failed tiles</summary><pre>"
-        + f'{coverage["plannedTiles"] - coverage["completeTiles"]} tiles remain incomplete. Full tile coverage is recorded in {coverage_href}.\n'
+        + f"{coverage['plannedTiles'] - coverage['completeTiles']} tiles remain incomplete. Full tile coverage is recorded in {coverage_href}.\n"
         + html.escape(json.dumps(failures, indent=2))
-        + "</pre></details>"
+        + "</pre></details></details></html>"
     )
     temporary = output / ("report-" + uuid.uuid4().hex + ".tmp")
     filesystem_path(temporary).write_text(contents, encoding="utf-8")
     filesystem_path(temporary).replace(filesystem_path(output / "report.html"))
 
 
-def _publish(output, plan, records, verified, outcomes, *, layers=None, metrics=None):
+def _publish(
+    output, plan, records, verified, outcomes, *, layers=None, metrics=None, viewer=None
+):
     completed = sum(
         tile.receipt["statistics"]["plannedSamples"] for tile in verified.values()
     )
@@ -576,6 +581,8 @@ def _publish(output, plan, records, verified, outcomes, *, layers=None, metrics=
             "captures": "not-requested",
         },
     }
+    if viewer:
+        index["viewer"] = viewer
     atomic_json(output / "preview.json", index)
     _report(output, index)
     return index
@@ -862,6 +869,7 @@ def execute_regional_preview(
 def _render(output, plan, records, verified, outcomes, metrics, previous_layers=None):
     started = time.monotonic()
     layers = {}
+    viewer = None
     if verified and plan["layers"]:
         from preview_layers import render_regional_layers
 
@@ -884,6 +892,17 @@ def _render(output, plan, records, verified, outcomes, metrics, previous_layers=
             ),
             output,
         )
+        viewer = write_viewer(
+            output,
+            plan["id"],
+            list(verified.values()),
+            layers,
+            bounds=plan["blockBounds"],
+            grid=plan["grid"],
+            window=observed_window(list(verified.values())),
+            evidence_root=output,
+            asset_directory=(root.relative_to(output) / "viewer").as_posix(),
+        )
     if metrics is not None:
         metrics["renderingWallTimeSeconds"] = time.monotonic() - started
         metrics["controllerWallTimeSeconds"] = (
@@ -896,7 +915,14 @@ def _render(output, plan, records, verified, outcomes, metrics, previous_layers=
             if path.is_file()
         )
     index = _publish(
-        output, plan, records, verified, outcomes, layers=layers, metrics=metrics
+        output,
+        plan,
+        records,
+        verified,
+        outcomes,
+        layers=layers,
+        metrics=metrics,
+        viewer=viewer,
     )
     if plan.get("derivedOverviewRetention") == "current-only-v1":
         # Only a previous published overview carrying our ownership marker may
@@ -937,7 +963,14 @@ def _render(output, plan, records, verified, outcomes, metrics, previous_layers=
             if path.is_file()
         )
         index = _publish(
-            output, plan, records, verified, outcomes, layers=layers, metrics=metrics
+            output,
+            plan,
+            records,
+            verified,
+            outcomes,
+            layers=layers,
+            metrics=metrics,
+            viewer=viewer,
         )
     print(
         json.dumps(
@@ -967,8 +1000,6 @@ def execute_regional_render(
         raise ValueError("Render requires at least one layer")
     parent_digest = digest(source / "preview.json")
     index, tiles = read_regional_preview(source)
-    if not tiles:
-        raise ValueError("No verified regional tiles are available to render")
     filesystem_path(output).mkdir(parents=True, exist_ok=False)
     started = time.monotonic()
     rendered = _layer_records(
@@ -982,6 +1013,17 @@ def execute_regional_render(
         ),
         output,
     )
+    viewer = write_viewer(
+        output,
+        "viewer-" + index["id"],
+        tiles,
+        rendered,
+        bounds=index["blockBounds"],
+        grid=index["grid"],
+        coverage=index["coverage"],
+        window=observed_window(tiles),
+        evidence_root=source,
+    )
     read_regional_preview(source)
     if digest(source / "preview.json") != parent_digest:
         raise ValueError("Parent regional preview changed during rendering")
@@ -991,6 +1033,7 @@ def execute_regional_render(
         id="render-" + uuid.uuid4().hex,
         status="complete",
         layers=rendered,
+        viewer=viewer,
         parent={"id": index["id"], "path": str(source), "indexSha256": parent_digest},
         wallTimeSeconds=time.monotonic() - started,
         worldCreated=False,

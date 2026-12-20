@@ -79,7 +79,9 @@ New `preview` and offline `render` commands default to `--map-details none`:
 selected PNGs, small JSON summaries with bounds/grid/legends/coverage, and a
 compact `report.html`. Lossless numeric planes stay in the verified parent
 bundle. The default omits duplicate per-sample coordinates and values from map
-sidecars, and omits the standalone coordinate inspector pages.
+sidecars, and omits the standalone coordinate inspector pages. The report's
+[common map viewer](map-viewer.md) has layer switching, linked panes and coordinate
+inspection using its own bounded, lazily loaded chunks in every detail mode.
 
 | `--map-details` | Per-layer JSON | Per-layer HTML inspector |
 | --- | --- | --- |
@@ -89,7 +91,7 @@ sidecars, and omits the standalone coordinate inspector pages.
 | `all` | Full coordinates and sample values | Full values embedded |
 
 Choose `json` for a consumer that requires decoded map arrays, or `html` for
-clickable sample inspection. `all` retains both detailed copies and can be large
+additional standalone layer inspection. `all` retains both detailed copies and can be large
 for regional grids. These options do not change PNG pixels or production
 sampling. `--layers none` disables maps altogether while retaining base planes.
 
@@ -111,8 +113,9 @@ python scripts/visualtest/cli.py render documentation/visualtest/evidence/previe
 ```
 
 `render` defaults to `topography`. It verifies the stored preview, then produces
-aligned PNGs, exact legends and a compact static local report. Add
-`--map-details html` for coordinate inspection. It needs only Python's standard library. Relief uses effective
+aligned PNGs, exact legends and a local report with the [map viewer](map-viewer.md).
+Add `--map-details html` for separate full-detail layer pages. Rendering needs
+only Python's standard library. Relief uses effective
 ground and mapped water with fixed profile/build-range scales; it retains the
 pre-bed terrain value and exposes missing shading coverage. See
 [relief maps](relief-maps.md) for palettes, water eligibility and derivative

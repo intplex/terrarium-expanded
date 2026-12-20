@@ -10,10 +10,12 @@ python scripts/visualtest/cli.py preview --scenario gibraltar-z10-vanilla --laye
 python scripts/visualtest/cli.py render documentation/visualtest/evidence/quality-a --layers quality --map-details html --output documentation/visualtest/evidence/quality-render-a
 ```
 
-Open `report.html` for the selected coverage PNG, legend and counts. New previews
+Open `report.html` for the selected coverage PNG, legend, counts and the
+[common map viewer](map-viewer.md). Its coordinate panel uses bounded local data
+chunks and links the retained batch-scope source evidence. New previews
 and offline renders default to `--map-details none`: `images/quality.json` is a
 compact summary of bounds, grid, legends and coverage. It omits repeated sample
-arrays, dataset records and inspector pages. The original numeric planes and
+arrays, dataset records and standalone inspector pages. The original numeric planes and
 consumed-input inventories remain in the verified preview bundle.
 
 Use `--map-details html` for `images/quality.html` and `quality-records.html`,

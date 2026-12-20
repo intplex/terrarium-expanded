@@ -33,9 +33,12 @@ a new preview. Offline `render --layers all` requires stored biome planes;
 it cannot add them to an older numeric preview. `preview --layers none` retains
 base numeric planes without maps. Unavailable names fail before sampling.
 
-Open `report.html` for compact maps, exact colour stops and coverage. New
+Open `report.html` for the [offline map viewer](map-viewer.md), exact colour
+stops and coverage. Its layer selector preserves the map position and pinned
+sample, and its bounded data chunks provide coordinate inspection. New
 `preview` and `render` commands use `--map-details none` by default: PNGs and
-small JSON summaries, with no duplicated per-sample arrays or coordinate pages.
+small per-layer JSON summaries, with no duplicated full per-layer arrays or
+standalone coordinate pages. The common viewer is available in every detail mode.
 The verified parent numeric planes remain available for machine analysis.
 
 Use `--map-details html` to add each layer's `images/NAME.html` inspector.

@@ -45,10 +45,14 @@ Choose the derived details explicitly when needed:
 
 | `--map-details` | Additional retained information |
 | --- | --- |
-| `none` (default) | Compact metadata JSON only; no coordinate inspector |
+| `none` (default) | Compact metadata JSON only; no standalone layer inspector |
 | `json` | Full per-sample JSON, without a layer HTML inspector |
 | `html` | A layer HTML inspector with inline per-sample data; the JSON stays compact |
 | `all` | Full per-sample JSON and the HTML inspector |
+
+The common report's [map viewer](map-viewer.md) provides layer switching and
+bounded sample inspection in every mode; these options control the separate
+full-detail per-layer products.
 
 With `html` or `all`, open the layer's `NAME.html` to inspect actual X/Z, ground,
 ocean classification, inland kind/head, combined candidate, displayed band/depth

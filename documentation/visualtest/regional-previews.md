@@ -20,13 +20,15 @@ coverage.
 
 New plans default to compact maps: PNGs, small JSON summaries and a local report.
 The verified compressed numeric planes retain the sample values without copying
-them into every map's JSON and HTML. Choose optional detail output when planning:
+them into every map's JSON and HTML. The [common map viewer](map-viewer.md) adds
+layer switching and sample inspection through bounded local data chunks,
+independent of the per-layer detail option. Choose optional detail output when planning:
 
 | Option | Generated map detail |
 | --- | --- |
-| `--map-details none` (default) | Compact bounds/grid/legend/coverage JSON; no coordinate inspector |
-| `--map-details json` | Full per-sample map JSON; no inspector |
-| `--map-details html` | Offline coordinate inspector with embedded values; compact JSON summary |
+| `--map-details none` (default) | Compact bounds/grid/legend/coverage JSON; no standalone layer inspector |
+| `--map-details json` | Full per-sample map JSON; no standalone layer inspector |
+| `--map-details html` | Standalone layer inspector with embedded values; compact JSON summary |
 | `--map-details all` | Full per-sample JSON and offline inspector |
 | `--uncertainty-overlay off` | Omit water uncertainty PNGs; retain uncertainty counts |
 
@@ -125,7 +127,7 @@ tiles/<id>/attempt-<id>/request.json     frozen attempt request
 tiles/<id>/attempt-<id>/worker-result.json
 tiles/<id>/attempt-<id>/tiles/...        numeric planes and tile receipt
 renders/<id>/images/                   immutable derived regional map generation
-report.html                            static local report
+report.html                            offline map viewer and static evidence links
 ```
 
 Partial overviews retain holes. Relief uses observed neighbouring samples across
@@ -152,7 +154,10 @@ The plan's encoded plane estimate excludes derived maps. Raster rendering still
 uses memory proportional to full image dimensions, so measure memory as well as
 retained storage before expanding. A replacement overview can temporarily coexist
 with its predecessor. Select smaller bounds or `--layers none` when needed;
-full coordinate inspectors remain an explicit storage choice.
+full standalone layer inspectors remain an explicit storage choice. The common
+viewer uses its own bounded data chunks and tiled raster pyramids; its additional
+derived storage grows with observed samples and selected layers, while its browser
+caches stay bounded during navigation.
 
 Windows acceptance verified identical decoded samples between cold Arctic and
 warm cropped coverage, and identical decoded planes and completed topography,

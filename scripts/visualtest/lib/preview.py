@@ -24,6 +24,7 @@ from preview_bundle import (
 )
 from preview_layers import render_layers, select_layers
 from map_presentation import STYLE, map_cards, render_options
+from map_viewer import viewer_markup, write_viewer
 
 
 def atomic_json(path: Path, document: dict) -> None:
@@ -54,9 +55,9 @@ def _layer_records(rendered: dict, output: Path) -> dict:
     }
 
 
-def _write_report(output: Path, identifier: str, layers: dict) -> None:
+def _write_report(output: Path, identifier: str, layers: dict, viewer=None) -> None:
     (output / "report.html").write_text(
-        '<!doctype html><meta charset="utf-8"><title>Terrain preview</title>'
+        '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Terrain preview</title>'
         "<style>body{font:16px system-ui;margin:2rem;background:#172029;color:#eee}"
         "a{color:#9ddaff}img{image-rendering:pixelated;max-width:100%;min-width:256px}"
         + STYLE
@@ -65,7 +66,10 @@ def _write_report(output: Path, identifier: str, layers: dict) -> None:
         "<p>Production surface source samples. Generated chunks may differ at a particular "
         "height or blended boundary. Coarse spacing leaves unsampled columns. "
         "North is up; X east, Z south. Legends and scale bars are outside raw aligned images.</p>"
-        + map_cards(layers),
+        + (viewer_markup(output, viewer) if viewer else "")
+        + "<details open><summary>Static maps and evidence</summary>"
+        + map_cards(layers)
+        + "</details></html>",
         encoding="utf-8",
     )
 
@@ -124,6 +128,15 @@ def execute_render(
             ),
             output,
         )
+        viewer = write_viewer(
+            output,
+            identifier,
+            [tile],
+            rendered,
+            bounds=tile.receipt["blockBounds"],
+            grid=tile.receipt["grid"],
+            evidence_root=source,
+        )
         read_preview(source)
         if digest(source / "preview.json") != frozen_index:
             raise ValueError("Parent preview changed during rendering")
@@ -140,6 +153,7 @@ def execute_render(
             "blockBounds": tile.receipt["blockBounds"],
             "grid": tile.receipt["grid"],
             "layers": rendered,
+            "viewer": viewer,
             "renderOptions": {
                 "mapDetails": map_details,
                 "uncertaintyOverlay": uncertainty_overlay,
@@ -148,7 +162,7 @@ def execute_render(
             "wallTimeSeconds": time.monotonic() - started,
             "worldCreated": False,
         }
-        _write_report(output, identifier, rendered)
+        _write_report(output, identifier, rendered, viewer)
         atomic_json(output / "render.json", result)
         status["status"] = "complete"
         print(
@@ -494,7 +508,16 @@ def execute_preview(
             "renderOptions": request["renderOptions"],
         }
         if rendered:
-            _write_report(output, request["id"], index["layers"])
+            index["viewer"] = write_viewer(
+                output,
+                request["id"],
+                [tile],
+                index["layers"],
+                bounds=tile.receipt["blockBounds"],
+                grid=tile.receipt["grid"],
+                evidence_root=output,
+            )
+            _write_report(output, request["id"], index["layers"], index["viewer"])
         atomic_json(output / "preview.json", index)
         status.update(status="complete", exitCode=0)
         print(

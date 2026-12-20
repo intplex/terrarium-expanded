@@ -616,7 +616,7 @@ def map_output_options(command, *, resumable=False):
         "--map-details",
         choices=("none", "json", "html", "all"),
         default=None if resumable else "none",
-        help="Optional per-sample map inspectors: none (default, PNG and compact legend only), json, html or all. Verified numeric planes remain retained.",
+        help="Optional dense per-layer inspectors: none (default), json, html or all. Reports include a bounded offline map viewer; verified numeric planes remain retained.",
     )
     command.add_argument(
         "--uncertainty-overlay",
@@ -740,7 +740,7 @@ def parser() -> argparse.ArgumentParser:
 
     command = commands.add_parser(
         "render",
-        help="Redraw retained preview maps without Java, downloads or Minecraft",
+        help="Redraw retained maps and an offline layer/coordinate viewer without Java, downloads or Minecraft",
     )
     command.add_argument(
         "preview", type=input_path, help="Verified preview bundle directory"

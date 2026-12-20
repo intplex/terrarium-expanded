@@ -21,6 +21,7 @@ The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibi
 | Read elevation, slope, hillshade and topography without Minecraft | [Relief maps](relief-maps.md) |
 | Inspect ocean classification, water types, heads and ocean depths | [Water maps](water-maps.md) |
 | Inspect source coverage, consumed inputs and bounded recovery replay | [Source quality](source-quality.md) |
+| Switch offline layers, navigate coordinates and inspect retained samples | [Local map viewer](map-viewer.md) |
 
 Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/visualtest/cli.py), from the repository root:
 
@@ -31,11 +32,13 @@ python scripts/visualtest/cli.py survey plan --help
 ```
 
 Use `preview --scenario ID --output DIR` for a bounded topographic map without
-a client, server or save. Its compact static report shows maps, legends and
-coverage. New previews and offline renders default to `--map-details none`,
-omitting duplicate per-sample map arrays and coordinate pages while retaining
-verified numeric planes. Choose `--map-details json` for full map JSON, `html`
-for offline coordinate inspectors, or `all` for both full outputs. Select
+a client, server or save. Its [local map viewer](map-viewer.md) switches layers,
+preserves a pinned sample and inspects coordinates offline; native maps, legends
+and coverage also remain available without JavaScript. New previews and offline
+renders default to `--map-details none`, omitting duplicate full per-layer arrays
+and standalone inspector pages while retaining verified numeric planes and the
+viewer’s bounded data chunks. Choose `--map-details json` for full map JSON,
+`html` for standalone layer inspectors, or `all` for both full outputs. Select
 `--layers topography,height,hillshade,slope` for the separate relief views;
 `--layers none` retains numeric planes alone. `--layers biomes` adds a
 **Surface biome source** map with registry ID swatches; an optional HTML inspector
