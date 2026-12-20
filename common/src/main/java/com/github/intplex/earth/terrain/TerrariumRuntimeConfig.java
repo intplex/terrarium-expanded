@@ -1,6 +1,7 @@
 package com.github.intplex.earth.terrain;
 
 import java.io.IOException;
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -160,7 +161,11 @@ public final class TerrariumRuntimeConfig {
 
         Properties properties = new Properties();
         try (InputStream input = Files.newInputStream(configPath)) {
-            properties.load(input);
+            if (SourceInputObservation.enabled()) {
+                byte[] bytes = input.readAllBytes();
+                SourceInputObservation.resourceBytes("runtime-config", "local-file:", "config/" + FILE_NAME, bytes);
+                properties.load(new ByteArrayInputStream(bytes));
+            } else properties.load(input);
         } catch (IOException exception) {
             LOGGER.warn("Failed reading runtime config {}: {}; using defaults", configPath, exception.toString());
             return defaults();

@@ -59,9 +59,10 @@ The default retains numeric terrain and water planes and renders `topography`.
 Use `--layers topography,height,hillshade,slope` for all relief views, or
 `--layers none` for numeric planes alone. Add `--layers biomes` to retain surface
 biome IDs and render their map. `--layers coastline,water,water-height,bathymetry`
-selects the [water maps](water-maps.md). `--layers all` selects all nine installed layers.
-Quality layers, regional resume and strict source identity comparison
-remain later expansion plans. An unavailable requested layer fails before sampling.
+selects the [water maps](water-maps.md). `--layers quality` adds
+[source coverage and recovery evidence](source-quality.md); `--layers all` selects
+all ten installed layers. Regional resume and strict comparison remain later
+plans. An unavailable requested layer fails before sampling.
 
 ## Relief and offline rendering
 
@@ -185,5 +186,11 @@ Source identity includes Git commit, dirty state and a digest of actual tracked
 and nonignored source bytes, including local changes. Missing Git identity is
 explicit. The output directory is excluded from that digest. Changes to the
 source tree, scenario, request or plan during execution prevent publication.
-Cache inventory certifies the retained bytes after sampling; per-column input
-usage and recovery attribution await plan 07. Published attempts stay immutable.
+Each new preview also retains separate conservative consumed-input inventories
+for generation and optional `--source-provenance` replay. The immutable plan
+selects at most 4,096 retained coordinates; replay uses `preview-replay` before
+snapshot refinement in the algorithm. Configuration alone does not establish an
+applied recovery, and batch input identities cannot attribute inputs to individual
+columns. See [source quality](source-quality.md) for records and coverage states.
+The older runtime cache inventory still describes retained files after all phases.
+Published attempts stay immutable.

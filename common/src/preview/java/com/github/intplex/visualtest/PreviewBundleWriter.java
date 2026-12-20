@@ -28,6 +28,10 @@ final class PreviewBundleWriter {
     }
 
     JsonObject writeTile(PreviewPlanes planes, double wallTimeSeconds) throws IOException {
+        return writeTile(planes, wallTimeSeconds, null);
+    }
+
+    JsonObject writeTile(PreviewPlanes planes, double wallTimeSeconds, JsonObject qualityReference) throws IOException {
         Path attempt = output.resolve("tiles/0000/attempt-1");
         Files.createDirectories(attempt.getParent());
         Files.createDirectory(attempt);
@@ -113,8 +117,9 @@ final class PreviewBundleWriter {
         support.addProperty("waterDisabled", "inlandWaterEnabled=0 has no required water inputs; source availability defaults do not certify a tile read");
         support.addProperty("waterIncomplete", "waterDataComplete=0 means required observation-halo tiles were missing; valid modeled terrain is retained");
         support.addProperty("waterUnknown", "enabled water with sourceWaterPixelKnown=0 lacks a known seasonal-water pixel");
-        support.addProperty("missing", "columnValid=0 is outside Earth coverage; payload bytes must be ignored");
+        support.addProperty("missing", "columnValid=0 is unavailable/unobserved; columnValid=2 is observed outside Earth coverage; payload bytes must be ignored");
         receipt.add("sourceSupport", support);
+        if (qualityReference != null) receipt.add("sourceQuality", qualityReference.deepCopy());
         Path tile = attempt.resolve("tile.json");
         writeJson(tile, receipt);
         return reference(tile);

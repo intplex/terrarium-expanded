@@ -110,6 +110,22 @@ class EarthSamplingPixelKnownTest {
         TerrainServices.overrideServicesForTesting(terrainService, null, null, waterService);
     }
 
+    @Test
+    void previewReplayRetainsObservedUnknownWaterPixelWithoutClaimingMissingTile() throws Exception {
+        AtomicInteger terrainFetches = new AtomicInteger();
+        AtomicInteger waterFetches = new AtomicInteger();
+        installServices(terrainFetches, waterFetches);
+        var caches = EarthSamplingFacade.LocalTileCaches.hotPathCaches();
+        var known = EarthSamplingFacade.replayPreviewTerrainSample(0, 0, caches);
+        var unknown = EarthSamplingFacade.replayPreviewTerrainSample(1, 0, caches);
+        assertEquals(Boolean.TRUE, known.sampledSurfaceWaterPixelKnown());
+        assertEquals(Boolean.FALSE, unknown.sampledSurfaceWaterPixelKnown());
+        assertEquals(Boolean.TRUE, unknown.sampledSurfaceWaterDataAvailable());
+        assertEquals("preview-replay", unknown.phase());
+        assertEquals(1, terrainFetches.get());
+        assertEquals(1, waterFetches.get());
+    }
+
     private static byte[] png(boolean water) throws IOException {
         int size = EarthGenConfig.TILE_SIZE;
         BufferedImage image = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);

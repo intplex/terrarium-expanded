@@ -261,6 +261,7 @@ def preview(args: argparse.Namespace) -> int:
         bounds=bounds,
         spacing=args.blocks_per_pixel,
         layers=args.layers,
+        source_provenance=args.source_provenance,
         runner=launch,
     )
 
@@ -543,7 +544,12 @@ def parser() -> argparse.ArgumentParser:
     )
     command.add_argument(
         "--layers",
-        help="Comma-separated topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes; default: topography; all selects installed layers; none retains numeric planes only",
+        help="Comma-separated topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality; default: topography; all selects installed layers; none retains numeric planes only",
+    )
+    command.add_argument(
+        "--source-provenance",
+        action="store_true",
+        help="Replay at most 4096 frozen retained points; separate source inventory and clock",
     )
     build_options(command)
     command.set_defaults(handler=preview)
@@ -560,7 +566,7 @@ def parser() -> argparse.ArgumentParser:
     )
     command.add_argument(
         "--layers",
-        help="Comma-separated topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes; default: topography; all requires every installed layer's retained planes",
+        help="Comma-separated topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality; default: topography; all requires every installed layer's retained planes",
     )
     command.set_defaults(handler=render)
 

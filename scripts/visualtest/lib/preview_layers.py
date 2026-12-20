@@ -11,6 +11,7 @@ from typing import Protocol
 
 from biome_renderer import SurfaceBiomeRenderer
 from preview_bundle import VerifiedTile
+from quality import QualityRenderer
 from relief_renderer import ReliefRenderer
 from water_renderer import WaterRenderer
 
@@ -49,6 +50,7 @@ _RENDERERS: dict[str, LayerRenderer] = {
         for name in ("water", "water-height", "coastline", "bathymetry")
     },
     "biomes": SurfaceBiomeRenderer(),
+    "quality": QualityRenderer(),
 }
 
 

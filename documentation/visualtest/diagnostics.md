@@ -117,6 +117,11 @@ A noncomparable control leaves the metric unavailable and cannot pass. Match see
 
 ## Record source decisions when needed
 
+For standalone previews, use `preview --source-provenance --layers quality`.
+Its separate `preview-replay` phase, consumed-input inventories and coverage map
+are documented in [source quality](source-quality.md). The generated-world
+workflow below retains its existing phase and output format.
+
 ```powershell
 python scripts/visualtest/cli.py run 'documentation/visualtest/evidence/my-investigation/scenario.json' --live --source-provenance
 ```

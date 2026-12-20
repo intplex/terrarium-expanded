@@ -78,6 +78,103 @@ def effective_fixture():
     }
 
 
+def quality_fixture(root, request, receipt):
+    from source_quality import replay_sampling
+
+    identifier = request["id"]
+    references = {}
+    for phase in ("preview-generation", "preview-replay"):
+        if phase == "preview-replay" and not request.get("sourceProvenance"):
+            continue
+        inventory = {
+            "schemaVersion": 1,
+            "kind": "source-input-inventory",
+            "id": phase,
+            "phase": phase,
+            "scope": "conservative-batch",
+            "identityPolicy": "sha256-of-exact-decoder-input-bytes-v1",
+            "reconstructsBytes": False,
+            "perTileEqualitySupported": False,
+            "records": [],
+            "recordCount": 0,
+            "changedKeys": 0,
+            "missingKeys": 0,
+            "stableBatchIdentity": False,
+        }
+        path = root / "inputs" / (phase + ".json")
+        write_json(
+            path,
+            {
+                "schemaVersion": 1,
+                "kind": "preview-source-inventory",
+                "id": identifier + "-" + phase,
+                "phase": phase,
+                "inventory": inventory,
+                "wallTimeSeconds": 0.1,
+            },
+        )
+        references["generation" if phase == "preview-generation" else "replay"] = (
+            reference(root, path)
+        )
+    quality = {
+        "schemaVersion": 1,
+        "kind": "preview-source-quality",
+        "id": identifier,
+        "coveragePolicy": "snapshot-input-support-v1",
+        "coverageFrom": "retained-base-planes",
+        "scope": "conservative-batch",
+        "generationStatus": "complete",
+        "inventory": references,
+        "timing": {
+            "generationSeconds": 0.1,
+            "replaySeconds": 0.1 if request.get("sourceProvenance") else 0,
+        },
+    }
+    if request.get("sourceProvenance"):
+        sampling = replay_sampling(
+            receipt["blockBounds"], receipt["grid"]["blocksPerPixel"]
+        )
+        path = root / "inputs/source-provenance.json"
+        write_json(
+            path,
+            {
+                "schemaVersion": 1,
+                "kind": "preview-source-provenance",
+                "id": identifier,
+                "phase": "preview-replay",
+                "algorithmStage": "pre-snapshot-refinement",
+                "status": "complete",
+                "sampling": sampling,
+                "wallTimeSeconds": 0.1,
+                "plannedSamples": len(sampling["points"]),
+                "completeSamples": len(sampling["points"]),
+                "failedSamples": 0,
+                "observations": [
+                    {
+                        **point,
+                        "status": "complete",
+                        "provenance": {
+                            "x": point["x"],
+                            "z": point["z"],
+                            "phase": "preview-replay",
+                            "targetZoom": 10,
+                            "inBounds": True,
+                            "rawMeters": 0,
+                            "effectiveMeters": 0,
+                            "configuredOverride": {"reason": "not-configured"},
+                            "automaticRecovery": {"reason": "not-eligible"},
+                        },
+                    }
+                    for point in sampling["points"]
+                ],
+            },
+        )
+        quality["provenance"] = reference(root, path)
+    path = root / "inputs/source-quality.json"
+    write_json(path, quality)
+    return reference(root, path)
+
+
 def make_fixture(root, request=None):
     fixture = bundle.read_json(SCRIPT_ROOT / "tests/fixtures/preview-v1/fixture.json")
     receipt = fixture["receipt"]
@@ -91,6 +188,8 @@ def make_fixture(root, request=None):
         path.write_bytes(gzip.compress(decoded, mtime=0))
         field.update(reference(root, path))
         field.update(shape=[2, 3], decodedLength=6 * size)
+    if request is not None and "sourceProvenance" in request:
+        receipt["sourceQuality"] = quality_fixture(root, request, receipt)
     tile_path = directory / "tile.json"
     write_json(tile_path, receipt)
     if request is not None:
@@ -118,6 +217,11 @@ def make_fixture(root, request=None):
                 "codeIdentity": request["codeIdentity"],
                 "resources": [],
                 "retainedRuntimeInputs": [],
+                **(
+                    {"sourceQuality": receipt["sourceQuality"]}
+                    if "sourceQuality" in receipt
+                    else {}
+                ),
             },
         )
         result = {
@@ -133,6 +237,11 @@ def make_fixture(root, request=None):
                 "inventory": reference(root, inventory),
             },
             "wallTimeSeconds": 0.25,
+            "components": {
+                "sourceProvenance": "complete"
+                if request.get("sourceProvenance")
+                else "not-requested"
+            },
         }
         write_json(root / "worker-result.json", result)
     return receipt, reference(root, tile_path)
@@ -396,12 +505,13 @@ class PreviewCliTests(unittest.TestCase):
                 "coastline",
                 "bathymetry",
                 "biomes",
+                "quality",
             ),
             preview_layers.select_layers("all"),
         )
 
     def test_unavailable_layers_explain_requirement_before_launch(self):
-        for names in ("quality", "all,height", "height,height"):
+        for names in ("unknown", "all,height", "height,height"):
             with (
                 self.subTest(names=names),
                 patch.object(cli, "gradle") as child,

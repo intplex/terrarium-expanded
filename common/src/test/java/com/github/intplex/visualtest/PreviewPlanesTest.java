@@ -34,7 +34,7 @@ class PreviewPlanesTest {
         assertArrayEquals(new int[] {-1, 3}, new int[] {planes.sampleZ(0), planes.sampleZ(1)});
         assertEquals(4, snapshots.size());
         assertArrayEquals(new int[] {-31, 0, 39, -27, 13, 0}, planes.integers.get("terrainY"));
-        assertArrayEquals(new byte[] {1, 1, 1, 1, 1, 0}, planes.bytes.get("columnValid"));
+        assertArrayEquals(new byte[] {1, 1, 1, 1, 1, 2}, planes.bytes.get("columnValid"));
         assertArrayEquals(new byte[] {2, 2, 2, 2, 2, 0}, planes.bytes.get("mappedWaterSurfaceYValid"));
         assertEquals(1, planes.statistics().get("degradedSamples").getAsInt());
         assertEquals(-31, planes.statistics().getAsJsonObject("terrainY").get("min").getAsInt());

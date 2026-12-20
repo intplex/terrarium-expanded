@@ -33,6 +33,8 @@ if (!support.enabled) {
         exclude 'com/github/intplex/visualtest/**'
         // This controlled fixture needs production's package-private biome sampling adapters.
         exclude 'com/github/intplex/earth/biome/PreviewBiomesTest*'
+        // This tool-only collector fixture uses package-private terrain store adapters.
+        exclude 'com/github/intplex/earth/terrain/SourceInputInventoryTest*'
     }
     def guarded = ['javaPreview', 'javaPreviewConfigurationTest', 'compilePreviewJava', 'processPreviewResources', 'previewClasses']
     guarded.each { name ->

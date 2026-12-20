@@ -122,6 +122,7 @@ final class PreviewPlanes {
                         int x = sampleX(u);
                         int z = sampleZ(v);
                         if (snapshot.inBounds(x, z)) read(snapshot, x, z, v * width + u, seaLevel);
+                        else bytes.get("columnValid")[v * width + u] = 2; // Observed outside Earth coverage.
                     }
                 }
                 u0 = u1;

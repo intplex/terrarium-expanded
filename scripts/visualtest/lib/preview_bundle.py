@@ -58,9 +58,9 @@ def _finite_tree(value):
             _finite_tree(child)
 
 
-def read_json(path: Path) -> dict:
-    if path.stat().st_size > 4 * 1024 * 1024:
-        raise ValueError(f"Preview JSON exceeds 4 MiB: {path}")
+def read_json(path: Path, max_bytes: int = 4 * 1024 * 1024) -> dict:
+    if path.stat().st_size > max_bytes:
+        raise ValueError(f"Preview JSON exceeds {max_bytes} bytes: {path}")
     value = json.loads(
         path.read_text(encoding="utf-8-sig"),
         parse_constant=_reject_constant,
@@ -193,6 +193,7 @@ class VerifiedTile:
     planes: dict[str, VerifiedPlane]
     # Present only after the worker's effective-settings receipt is verified.
     settings: dict | None = None
+    quality: dict | None = None
 
     def sample_coordinates(self) -> Iterator[tuple[int, int]]:
         bounds = self.receipt["blockBounds"]
@@ -585,6 +586,10 @@ def verify_worker_result(root: Path, request: dict) -> tuple[dict, VerifiedTile]
         raise ValueError("Frozen preview layers must be distinct nonempty names")
     if request.get("blockBounds") is not None:
         block_bounds(request["blockBounds"])
+    if "sourceProvenance" in request and type(request["sourceProvenance"]) is not bool:
+        raise ValueError("sourceProvenance must be a boolean")
+    if not request.get("sourceProvenance", False) and "provenanceSampling" in request:
+        raise ValueError("Replay grid requires explicit source provenance")
     result = read_json(bundle_path(root, "worker-result.json"))
     entry(result, "preview-worker-result")
     if result["id"] != request["id"] or result.get("status") != "complete":
@@ -653,6 +658,20 @@ def verify_worker_result(root: Path, request: dict) -> tuple[dict, VerifiedTile]
                     or reference["bytes"] != path.stat().st_size
                 ):
                     raise ValueError("Input inventory retained length mismatch")
+    from source_quality import verify_quality
+
+    quality = verify_quality(root, tile, request)
+    if (
+        quality is not None
+        and inventory.get("sourceQuality") != tile.receipt["sourceQuality"]
+    ):
+        raise ValueError("Input inventory and tile point to different source evidence")
+    if quality is not None and request.get("sourceProvenance", False):
+        if (
+            result.get("components", {}).get("sourceProvenance")
+            != quality["provenance"]["status"]
+        ):
+            raise ValueError("Replay component differs from recorded outcomes")
     if (
         result.get("statistics") is not None
         and result["statistics"] != tile.receipt["statistics"]
@@ -666,7 +685,9 @@ def verify_worker_result(root: Path, request: dict) -> tuple[dict, VerifiedTile]
         or wall < 0
     ):
         raise ValueError("Worker wall time must be a finite nonnegative number")
-    return result, VerifiedTile(tile.receipt, tile.planes, effective["settings"])
+    return result, VerifiedTile(
+        tile.receipt, tile.planes, effective["settings"], quality
+    )
 
 
 def read_preview(root: Path) -> tuple[dict, VerifiedTile]:
@@ -710,6 +731,9 @@ def read_preview(root: Path) -> tuple[dict, VerifiedTile]:
         or plan.get("requestedBounds") != request.get("blockBounds")
         or plan.get("codeIdentity") != request.get("codeIdentity")
         or ("layers" in request and plan.get("layers") != request["layers"])
+        or plan.get("sourceProvenance") != request.get("sourceProvenance")
+        or plan.get("provenanceSampling") != request.get("provenanceSampling")
+        or plan.get("replayBoundsSource") != request.get("replayBoundsSource")
     ):
         raise ValueError("Preview plan differs from the frozen request")
     return index, tile

@@ -1,6 +1,6 @@
 # Shared contract for the expansion
 
-**Status** — The single-tile numeric preview is implemented by plan 03. Plan 04 adds surface biome IDs, their map and offline `render`. Plan 05 adds height, slope, hillshade and default topography with a static report. Plan 06 adds ocean classification, water types, mapped heads and ocean bathymetry with uncertainty overlays. Other operations and map layers below remain proposals until their feature plans ship. The [operator guide](../visualtest/java-preview.md), [relief guide](../visualtest/relief-maps.md) and [water guide](../visualtest/water-maps.md) describe the current format and limits. These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
+**Status** — The single-tile numeric preview is implemented by plan 03. Plan 04 adds surface biome IDs, their map and offline `render`. Plan 05 adds height, slope, hillshade and default topography with a static report. Plan 06 adds ocean classification, water types, mapped heads and ocean bathymetry with uncertainty overlays. Plan 07 adds [source quality](../visualtest/source-quality.md) and bounded production replay. Other operations below remain proposals until their feature plans ship. The [operator guide](../visualtest/java-preview.md), [relief guide](../visualtest/relief-maps.md) and [water guide](../visualtest/water-maps.md) describe the current format and limits. These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
 
 ## Command boundaries
 
@@ -66,7 +66,7 @@ Distinguish missing inputs, observed dry columns, disabled features and out-of-r
 
 ## Layers and results
 
-The planned layer set is `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality`. The installed set is `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes`; `--layers all` selects these nine. Omitting layers selects `topography`; `preview --layers none` retains base numeric planes without maps. Always retain base planes. Unavailable names fail before sampling. Quality uses recorded evidence from 07. Even `all` excludes Minecraft probes, screenshots and extra provenance replays. Rendering a missing plane explains the missing requirement without launching a producer: offline `all` requires retained biome planes. `render` currently handles one verified preview tile, publishes `render.json` with its parent ID/index digest, and preserves the parent numeric bundle.
+The installed layer set is `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality`; `--layers all` selects all ten. Omitting layers selects `topography`; `preview --layers none` retains base numeric planes without maps. Always retain base planes. Unavailable names fail before sampling. Quality uses recorded evidence from 07. Even `all` excludes Minecraft probes, screenshots and extra provenance replays. Rendering a missing plane explains the missing requirement without launching a producer: offline `all` requires retained biome planes. `render` currently handles one verified preview tile, publishes `render.json` with its parent ID/index digest, and preserves the parent numeric bundle.
 
 Relief consumes the verified effective settings attached to `VerifiedTile.settings`
 and the stored `effectiveSolidTopY`, `terrainY` and mapped-water planes.
@@ -89,5 +89,24 @@ independent eligible ocean surface even when the combined candidate is higher.
 Counts distinguish supported and model water types, applicable values,
 unobserved support, disabled inland water and rejected candidates. See the
 [water guide](../visualtest/water-maps.md) for exact legends and meanings.
+
+Plan 07 adds a `sourceQuality` receipt reference to each new tile and input
+inventory. Its `preview-source-quality` record references generation and optional
+replay `preview-source-inventory` wrappers containing `source-input-inventory`.
+Scope is `conservative-batch`; keys contain dataset, credential-free provider,
+source zoom (`-1` for resources), and tile/resource. All observed byte versions,
+missing outcomes and cache origins remain explicit. Code and source hashes stay
+separate. `stableBatchIdentity` describes observed batch identities only;
+`perTileEqualitySupported` and `reconstructsBytes` are false.
+
+Optional `sourceProvenance` freezes `provenanceSampling` in the request and plan:
+`retained-grid-stride-v1`, at most 4,096 parent-grid points with indexes and X/Z.
+The separate `preview-source-provenance` has phase `preview-replay` and algorithm
+stage `pre-snapshot-refinement`; every point retains a production trace or error.
+Generation/replay clocks and consumed inventories remain separate. A failed
+replay supplies no original-generation decision claim. Quality coverage comes
+from original base validity and snapshot support, while its optional recovery
+overlay uses only successful observed decisions. Historical bundles remain
+readable without these records. See [source quality](../visualtest/source-quality.md).
 
 Use `not-requested`, `complete`, `partial` and `failed` for new production components. Keep declared checks separate, following [existing diagnostics](../visualtest/diagnostics.md). A successful bounded batch can have pending tiles. Report planned, attempted, complete, failed, valid and missing counts with denominators. Reject incompatible or corrupt inputs and propagate failed jobs. Checks with missing support cannot pass. None of these features implicitly establishes geographic truth.

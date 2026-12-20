@@ -36,7 +36,8 @@ public final class SurfaceWaterTileService extends AbstractRasterTileService<Sur
                     config.memoryCacheMaxWeightBytes(),
                     config.memoryCacheTtlSeconds(),
                     config.prefetchRadius()
-                )
+                ),
+                SourceInputObservation.descriptor("surface-water", config.downloader().providerIdentity(), config.zoom())
             ),
             config.ownsExecutor()
         );
@@ -211,10 +212,12 @@ public final class SurfaceWaterTileService extends AbstractRasterTileService<Sur
 
     interface TileDownloader {
         byte[] fetch(TileKey key) throws IOException;
+        default String providerIdentity() { return "unavailable"; }
     }
 
     static final class HttpTileDownloader implements TileDownloader {
         private final RemotePngTileStore.HttpTileFetcher fetcher;
+        private final String provider;
 
         HttpTileDownloader(int zoom) {
             this(DEFAULT_BASE_URL, zoom);
@@ -223,6 +226,7 @@ public final class SurfaceWaterTileService extends AbstractRasterTileService<Sur
         HttpTileDownloader(String baseUrl, int zoom) {
             int validatedZoom = EarthGenConfig.validateZoom(zoom);
             String normalizedBaseUrl = normalizeBaseUrl(baseUrl);
+            this.provider = normalizedBaseUrl;
             LOGGER.info("[TX-WATER] surface water tile base URL set to {}/{}", normalizedBaseUrl, validatedZoom);
             this.fetcher = new RemotePngTileStore.HttpTileFetcher(
                 key -> buildTileUri(normalizedBaseUrl, key, validatedZoom),
@@ -234,5 +238,7 @@ public final class SurfaceWaterTileService extends AbstractRasterTileService<Sur
         public byte[] fetch(TileKey key) throws IOException {
             return fetcher.fetch(key);
         }
+
+        @Override public String providerIdentity() { return provider; }
     }
 }

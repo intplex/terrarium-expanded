@@ -38,6 +38,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `lib/biome_renderer.py`, `lib/biome_palette.py` | Surface-source biome PNG, searchable ID legend and coordinate inspection; versioned palette matched to shared Java fixtures |
 | `lib/relief.py`, `lib/relief_renderer.py`, `lib/relief_report.py`, `lib/raster_png.py` | Fixed relief/water palettes, seam-aware numeric derivatives, aligned PNGs and static coordinate/legend pages |
 | `lib/water_renderer.py`, `lib/water_report.py` | Ocean masks, water types, heads, ocean depth, observed-neighbour boundaries and visible support uncertainty |
+| `lib/source_quality.py`, `lib/quality.py` | Frozen bounded replay planning, consumed-input receipt validation, coverage/recovery maps and exact observation links |
 | `java/`, `common/src/preview/java/` | Shared test-tool scenario resolution and standalone worker; excluded from production JARs |
 | `lib/outcomes.py` | Separate component explanations, supported metrics and explicit expectation evaluation |
 | `lib/geography.py` | Opt-in structure-masked discontinuities, mapped plateaus, documented shoreline classification and derived figures |
@@ -51,7 +52,7 @@ The [optional diagnostics guide](../../documentation/visualtest/diagnostics.md) 
 The [preview guide](../../documentation/visualtest/java-preview.md) and
 [relief guide](../../documentation/visualtest/relief-maps.md) describe the map
 layers. Omitting layers selects `topography`; `--layers none` retains numeric
-planes alone. `--layers all` selects `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes`.
+planes alone. `--layers all` selects `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality`.
 `--layers biomes` loads real vanilla biome holders and records their registry
 and mapping identities. Biome IDs are
 optional uint32 dictionary indexes with a separate validity plane. The source
@@ -65,6 +66,13 @@ north arrows, scales and keys live outside them in each static page. The public
 preview/render commands retain their single-tile limit while shared relief
 arithmetic supports adjoining tiles. Preview and render outputs must be new
 directories.
+
+[Source quality](../../documentation/visualtest/source-quality.md) describes
+the always-retained consumed-input inventory and optional `preview --source-provenance`
+replay. `quality` separates original coverage from observed replay recovery;
+generation and replay have distinct inventories and clocks. The collector lives
+in common's preview source set; production contains only optional observation
+hooks. No observer or replay is installed during normal gameplay.
 
 Python 3.11+ and its standard library run the CLI and analyzer. Java 21+ is needed for Gradle commands. PowerShell 7 is needed for protocol commands, probes and PowerShell checks. The version flag remains `visualTests=auto|true|false`; run `status` before generating a world on another branch.
 

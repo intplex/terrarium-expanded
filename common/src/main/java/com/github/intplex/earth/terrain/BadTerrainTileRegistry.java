@@ -60,6 +60,8 @@ public final class BadTerrainTileRegistry {
 
     private static volatile RegistryRuntime runtime;
     private static volatile Path initializedGameDir;
+    private static volatile String bundledSourceHash, externalSourceHash, cacheSourceHash;
+    private static volatile long bundledSourceBytes = -1, externalSourceBytes = -1, cacheSourceBytes = -1;
 
     private BadTerrainTileRegistry() {
     }
@@ -163,6 +165,11 @@ public final class BadTerrainTileRegistry {
     private static RegistryRuntime requireRuntime() {
         RegistryRuntime local = runtime;
         if (local != null) {
+            SourceInputObservation.resourceIdentity("recovery-rules", RESOURCE_PATH, bundledSourceHash, bundledSourceBytes);
+            if (externalSourceBytes >= 0) SourceInputObservation.resourceIdentity("recovery-rules", "local-file:",
+                "config/" + EXTERNAL_CONFIG_FILE_NAME, externalSourceHash, externalSourceBytes);
+            if (cacheSourceBytes >= 0) SourceInputObservation.resourceIdentity("recovery-registry-cache", "local-file:",
+                "registry-resolved-cache", cacheSourceHash, cacheSourceBytes);
             return local;
         }
         synchronized (BadTerrainTileRegistry.class) {
@@ -184,6 +191,8 @@ public final class BadTerrainTileRegistry {
     }
 
     private static RegistryRuntime loadRuntime(Path gameDir) {
+        bundledSourceHash = externalSourceHash = cacheSourceHash = null;
+        bundledSourceBytes = externalSourceBytes = cacheSourceBytes = -1;
         LoadedGeoJson bundled = loadBundledDefinition();
         LoadedGeoJson external = loadExternalDefinition(gameDir);
         List<FeatureRule> mergedRules = mergeRules(
@@ -209,10 +218,13 @@ public final class BadTerrainTileRegistry {
     private static LoadedGeoJson loadBundledDefinition() {
         InputStream stream = BadTerrainTileRegistry.class.getResourceAsStream(RESOURCE_PATH);
         if (stream == null) {
+            SourceInputObservation.resource("recovery-rules", RESOURCE_PATH, null);
             throw new IllegalStateException("Missing bundled bathymetry override resource: " + RESOURCE_PATH);
         }
         try (InputStream input = stream) {
             byte[] bytes = input.readAllBytes();
+            bundledSourceHash = SourceInputObservation.resource("recovery-rules", RESOURCE_PATH, bytes);
+            bundledSourceBytes = bytes.length;
             GeoJsonDefinition definition = parseDefinition(
                 new InputStreamReader(new ByteArrayInputStream(bytes), StandardCharsets.UTF_8),
                 RESOURCE_PATH
@@ -231,6 +243,8 @@ public final class BadTerrainTileRegistry {
 
         try {
             byte[] bytes = Files.readAllBytes(externalPath);
+            externalSourceHash = SourceInputObservation.resourceBytes("recovery-rules", "local-file:", "config/" + EXTERNAL_CONFIG_FILE_NAME, bytes);
+            externalSourceBytes = bytes.length;
             GeoJsonDefinition definition = parseDefinition(
                 new InputStreamReader(new ByteArrayInputStream(bytes), StandardCharsets.UTF_8),
                 externalPath.toString()
@@ -311,7 +325,15 @@ public final class BadTerrainTileRegistry {
         if (cacheFile == null || !Files.isRegularFile(cacheFile)) {
             return Map.of();
         }
-        try (DataInputStream input = new DataInputStream(new BufferedInputStream(Files.newInputStream(cacheFile)))) {
+        try (InputStream source = Files.newInputStream(cacheFile)) {
+            InputStream decoded = source;
+            if (SourceInputObservation.enabled()) {
+                byte[] bytes = source.readAllBytes();
+                cacheSourceHash = SourceInputObservation.resourceBytes("recovery-registry-cache", "local-file:", "registry-resolved-cache", bytes);
+                cacheSourceBytes = bytes.length;
+                decoded = new ByteArrayInputStream(bytes);
+            }
+            DataInputStream input = new DataInputStream(new BufferedInputStream(decoded));
             int magic = input.readInt();
             if (magic != CACHE_MAGIC) {
                 throw new IllegalStateException("unexpected cache magic");

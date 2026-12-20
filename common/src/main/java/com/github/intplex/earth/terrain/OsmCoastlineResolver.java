@@ -34,7 +34,7 @@ final class OsmCoastlineResolver implements AutoCloseable {
             cacheRoot(gameDir, root), executor, fetcher, OsmCoastlineResolver::decodeTile,
             key -> key.x() >= 0 && key.x() < 64 && key.y() >= 0 && key.y() < 64,
             budgetBytes, ttlSeconds, 0
-        ), RemotePngTileStore.Format.COASTLINE);
+        ), RemotePngTileStore.Format.COASTLINE, SourceInputObservation.descriptor("osm-coastline-mask", root, 6));
     }
 
     static String normalizeBaseUrl(String value) {

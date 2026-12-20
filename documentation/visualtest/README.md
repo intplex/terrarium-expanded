@@ -19,6 +19,7 @@ The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibi
 | Sample production terrain or map surface biomes without a game or world | [Standalone Java preview](java-preview.md) |
 | Read elevation, slope, hillshade and topography without Minecraft | [Relief maps](relief-maps.md) |
 | Inspect ocean classification, water types, heads and ocean depths | [Water maps](water-maps.md) |
+| Inspect source coverage, consumed inputs and bounded recovery replay | [Source quality](source-quality.md) |
 
 Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/visualtest/cli.py), from the repository root:
 
@@ -35,7 +36,9 @@ mapped water, exact scales and shading coverage. Select
 `--layers none` retains numeric planes alone. `--layers biomes` adds a
 **Surface biome source** map with searchable registry IDs and swatches;
 `--layers coastline,water,water-height,bathymetry` adds the four
-[water views](water-maps.md); `--layers all` selects all nine installed layers.
+[water views](water-maps.md); `--layers quality` adds [source coverage](source-quality.md).
+`--layers all` selects all ten installed layers. Optional `preview --source-provenance`
+retains a separate bounded replay and recovery overlay.
 Use `render PREVIEW --output DIR`
 to redraw topography with Python alone, or choose available stored layers with
 `--layers`. Both commands require a new output directory. See

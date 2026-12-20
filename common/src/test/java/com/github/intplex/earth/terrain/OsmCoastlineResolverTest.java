@@ -183,6 +183,19 @@ class OsmCoastlineResolverTest {
     }
 
     @Test
+    void shallowChannelTraceReportsActualOsmDecisionEvenWhenEffectiveMetresStayZero() {
+        var pin = EarthGenConfig.geoToBlock(81.344258, -67.729529, 8).orElseThrow();
+        var trace = new TerrainSampleProvenance.Builder(pin.x(), pin.z(), 8, TerrainSampleProvenance.PREVIEW_PHASE);
+        var observed = resolver.resolve(pin.x(), pin.z(), 8, 6, 0.0, (key, x, y) -> 0.0, trace);
+        var ordinary = resolver.resolve(pin.x(), pin.z(), 8, 6, 0.0, (key, x, y) -> 0.0, null);
+        assertEquals(ordinary, observed);
+        assertEquals("osm-shallow", trace.configured.reason());
+        assertEquals(0.0, trace.configured.resultMeters());
+        assertTrue(observed.ocean());
+        assertEquals(EarthGenConfig.DEFAULT_SEA_LEVEL - 2, observed.terrainY(EarthGenerationProfile.defaults()));
+    }
+
+    @Test
     void checksMaskIdentityAndIntegrityAndNeverCachesAbsentRegions() throws IOException {
         assertThrows(TileUnavailableException.class, () -> resolver.isOcean(0, 0, 8));
         assertEquals(0L, resolver.weightBytes());

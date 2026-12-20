@@ -80,6 +80,47 @@ class TerrainSampleProvenanceTest {
     }
 
     @Test
+    void explicitPreviewReplayHasDistinctPhaseWithoutEnablingLegacyPostGenerationTracing() throws Exception {
+        install(123.0);
+        var replay = EarthSamplingFacade.replayPreviewTerrainSample(-37, -53,
+            EarthSamplingFacade.LocalTileCaches.hotPathCaches());
+        assertEquals("preview-replay", replay.phase());
+        assertEquals(123.0, replay.rawMeters());
+        assertFalse(TerrainSampleProvenance.enabled());
+        assertThrows(IllegalStateException.class, () -> EarthSamplingFacade.replayTerrainSample(
+            -37, -53, EarthSamplingFacade.LocalTileCaches.hotPathCaches()));
+    }
+
+    @Test
+    void configuredRulePreservingPositiveInputDoesNotClaimReplacementOrReadFallbackPixels() throws Exception {
+        var replay = configuredReplay(123.0, -400.0);
+        assertEquals("positive-input-preserved", replay.configuredOverride().reason());
+        assertEquals(123.0, replay.rawMeters());
+        assertEquals(123.0, replay.effectiveMeters());
+        assertTrue(replay.fallbackPixels().isEmpty());
+    }
+
+    @Test
+    void configuredRulePreservingNegativeInputReportsTheObservedFallbackWithoutClaimingReplacement() throws Exception {
+        var replay = configuredReplay(-12.0, 0.0);
+        assertEquals("negative-input-preserved", replay.configuredOverride().reason());
+        assertEquals(-12.0, replay.rawMeters());
+        assertEquals(-12.0, replay.effectiveMeters());
+        assertFalse(replay.fallbackPixels().isEmpty());
+        assertTrue(replay.fallbackPixels().stream().allMatch(pixel -> pixel.meters() == 0.0));
+    }
+
+    @Test
+    void actualConfiguredReplacementArchivesDifferentRawAndEffectiveMetresAndFallbackPixels() throws Exception {
+        var replay = configuredReplay(0.0, -400.0);
+        assertEquals("applied", replay.configuredOverride().reason());
+        assertEquals(0.0, replay.rawMeters());
+        assertEquals(-400.0, replay.effectiveMeters());
+        assertEquals(8, replay.configuredOverride().sourceZoom());
+        assertFalse(replay.fallbackPixels().isEmpty());
+    }
+
+    @Test
     void exactZeroRemainsNumericInputWithoutClaimingAnOceanMask() throws Exception {
         System.setProperty(TerrainSampleProvenance.ENABLE_PROPERTY, "true");
         install(0.0);
@@ -148,6 +189,28 @@ class TerrainSampleProvenanceTest {
 
     private TerrariumTileService install(double meters) throws IOException {
         return install(png(meters));
+    }
+
+    private TerrainSampleProvenance configuredReplay(double primary, double recovery) throws IOException {
+        EarthGenConfig.setActiveZoom(9);
+        byte[] primaryBytes = png(primary);
+        byte[] recoveryBytes = png(recovery);
+        var terrain = TerrariumTileService.forTesting(new TerrariumTileService.Config(
+            tempDir.resolve("terrain"), Executors.newSingleThreadExecutor(), key -> primaryBytes, 8, 0, 9));
+        var source = TerrariumTileService.forTesting(new TerrariumTileService.Config(
+            tempDir.resolve("source"), Executors.newSingleThreadExecutor(), key -> recoveryBytes, 8, 0, 8));
+        byte[] waterBytes = png(0.0);
+        var water = SurfaceWaterTileService.forTesting(new SurfaceWaterTileService.Config(
+            tempDir.resolve("water"), Executors.newSingleThreadExecutor(), key -> waterBytes, 8, 0,
+            EarthGenConfig.waterSourceZoomForWorldZoom(9)));
+        TerrainServices.overrideServicesForTesting(terrain, source, null, water);
+        var point = EarthGenConfig.geoToBlock(36.2, 35.5, 9).orElseThrow();
+        var caches = EarthSamplingFacade.LocalTileCaches.hotPathCaches();
+        var ordinary = EarthSamplingFacade.sampleTerrain(point.x(), point.z(), caches);
+        var replay = EarthSamplingFacade.replayPreviewTerrainSample(point.x(), point.z(), caches);
+        assertEquals(ordinary.terrainY(), replay.terrainY());
+        assertEquals(ordinary.ocean(), replay.oceanClassified());
+        return replay;
     }
 
     private TerrariumTileService install(byte[] sourceBytes) throws IOException {

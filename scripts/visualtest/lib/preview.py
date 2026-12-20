@@ -228,6 +228,7 @@ def prepare_preview(
     bounds: dict | None,
     spacing: int,
     layers: str | None,
+    source_provenance: bool = False,
 ) -> tuple[dict, tuple[str, ...]]:
     names = select_layers(layers)
     if output.exists():
@@ -249,6 +250,15 @@ def prepare_preview(
         raise ValueError("Scenario seed must be a signed decimal 64-bit integer string")
     if not scenario.is_file():
         raise ValueError(f"Scenario not found: {scenario}")
+    if type(source_provenance) is not bool:
+        raise ValueError("source_provenance must be a boolean")
+    provenance_sampling = None
+    replay_bounds_source = "explicit-block-bounds" if bounds else "scenario-region"
+    if source_provenance:
+        from source_quality import replay_sampling, scenario_bounds
+
+        bounds = bounds or scenario_bounds(document, scenario, project)
+        provenance_sampling = replay_sampling(bounds, spacing)
     identity = code_identity(project, output)
     output.mkdir(parents=True, exist_ok=False)
     inputs = output / "inputs"
@@ -271,7 +281,11 @@ def prepare_preview(
         "blocksPerPixel": spacing,
         "layers": list(names),
         "codeIdentity": identity,
+        "sourceProvenance": source_provenance,
     }
+    if provenance_sampling is not None:
+        request["provenanceSampling"] = provenance_sampling
+        request["replayBoundsSource"] = replay_bounds_source
     if bounds is not None:
         request["blockBounds"] = bounds
     atomic_json(output / "request.json", request)
@@ -288,6 +302,7 @@ def prepare_preview(
         "tiles": ["0000"],
         "layers": list(names),
         "codeIdentity": identity,
+        "sourceProvenance": source_provenance,
         "components": {
             "sampling": "not-requested",
             "rendering": "not-requested",
@@ -299,6 +314,9 @@ def prepare_preview(
             "Retained spacing above one leaves unsampled columns",
         ],
     }
+    if provenance_sampling is not None:
+        plan["provenanceSampling"] = provenance_sampling
+        plan["replayBoundsSource"] = replay_bounds_source
     atomic_json(output / "plan.json", plan)
     return request, names
 
@@ -312,6 +330,7 @@ def execute_preview(
     spacing: int,
     layers: str | None,
     runner,
+    source_provenance: bool = False,
 ) -> int:
     request, names = prepare_preview(
         output,
@@ -320,6 +339,7 @@ def execute_preview(
         bounds=bounds,
         spacing=spacing,
         layers=layers,
+        source_provenance=source_provenance,
     )
     frozen_plan = digest(output / "plan.json")
     frozen_request = digest(output / "request.json")
@@ -379,6 +399,10 @@ def execute_preview(
                 if "biomeId" in tile.planes
                 else "not-requested",
                 "rendering": "complete" if rendered else "not-requested",
+                "sourceQuality": "complete" if tile.quality else "not-requested",
+                "sourceProvenance": result.get("components", {}).get(
+                    "sourceProvenance", "not-requested"
+                ),
                 "minecraftExpectations": "not-requested",
                 "captures": "not-requested",
             },

@@ -44,6 +44,8 @@ class PreviewWorkerTest {
         request.getAsJsonArray("layers").add("biomes");
         assertTrue(PreviewWorker.biomesRequested(request));
         request.add("layers", JsonParser.parseString("[\"quality\"]"));
+        assertFalse(PreviewWorker.biomesRequested(request));
+        request.add("layers", JsonParser.parseString("[\"unknown\"]"));
         assertThrows(IllegalArgumentException.class, () -> PreviewWorker.biomesRequested(request));
     }
 
@@ -105,6 +107,11 @@ class PreviewWorkerTest {
             JsonObject result = JsonParser.parseString(Files.readString(output.resolve("worker-result.json"))).getAsJsonObject();
             assertEquals("failed", result.get("status").getAsString());
             assertTrue(Files.isRegularFile(output.resolve("inputs/resolved-preset.json")));
+            JsonObject quality = JsonParser.parseString(Files.readString(output.resolve("inputs/source-quality.json"))).getAsJsonObject();
+            assertEquals("failed", quality.get("generationStatus").getAsString());
+            JsonObject consumed = JsonParser.parseString(Files.readString(output.resolve("inputs/generation-source-inventory.json"))).getAsJsonObject();
+            assertEquals("partial", consumed.get("status").getAsString());
+            assertFalse(consumed.getAsJsonObject("inventory").get("stableBatchIdentity").getAsBoolean());
             assertFalse(Files.exists(output.resolve("preview.json")));
             assertFalse(Files.exists(output.resolve("tiles/0000/attempt-1/tile.json")));
             try (var files = Files.walk(output)) {
@@ -202,6 +209,43 @@ class PreviewWorkerTest {
             JsonObject inventory = JsonParser.parseString(Files.readString(output.resolve("inputs/input-inventory.json"))).getAsJsonObject();
             assertEquals("vanilla", inventory.getAsJsonObject("surfaceBiomes").get("requestedIntegration").getAsString());
             assertEquals("vanilla", inventory.getAsJsonObject("surfaceBiomes").get("effectiveIntegration").getAsString());
+            assertTrue(Files.isRegularFile(output.resolve("inputs/generation-source-inventory.json")));
+            assertFalse(Files.exists(output.resolve("inputs/replay-source-inventory.json")));
+            assertFalse(Files.exists(output.resolve("inputs/source-provenance.json")));
+            assertEquals("not-requested", result.getAsJsonObject("components").get("sourceProvenance").getAsString());
+
+            // Additional replay reads cannot change any retained snapshot or biome plane.
+            Path replayOutput = Files.createDirectory(temporary.resolve("replayed-biome-preview"));
+            JsonObject replayRequest = request.deepCopy();
+            replayRequest.addProperty("output", replayOutput.toString());
+            JsonObject replaySelection = PreviewProvenanceTest.request(
+                new PreviewPlanes(new PreviewPlanes.Bounds(-5, -5, 5, 5), 1));
+            replayRequest.addProperty("sourceProvenance", true);
+            replayRequest.add("provenanceSampling", replaySelection.get("provenanceSampling"));
+            Path replayPath = temporary.resolve("replay-request.json");
+            PreviewBundleWriter.writeJson(replayPath, replayRequest);
+            assertEquals(0, PreviewWorker.run(replayPath));
+            Path configuration = Path.of("runtime-data/config",
+                com.github.intplex.earth.terrain.TerrariumRuntimeConfig.FILE_NAME);
+            assertArrayEquals(Files.readAllBytes(output.resolve(configuration)),
+                Files.readAllBytes(replayOutput.resolve(configuration)), "Runtime input bytes must be reproducible");
+            assertTrue(Files.readAllLines(output.resolve(configuration)).stream()
+                .noneMatch(line -> line.startsWith("#")), "Configuration must omit Properties.store clock comments");
+            for (var baseField : tile.getAsJsonObject("fields").entrySet()) {
+                String relative = baseField.getValue().getAsJsonObject().get("path").getAsString();
+                assertArrayEquals(Files.readAllBytes(output.resolve(relative)), Files.readAllBytes(replayOutput.resolve(relative)), baseField.getKey());
+            }
+            JsonObject replay = JsonParser.parseString(Files.readString(replayOutput.resolve("inputs/source-provenance.json"))).getAsJsonObject();
+            assertEquals("preview-replay", replay.get("phase").getAsString());
+            assertEquals("complete", replay.get("status").getAsString());
+            assertEquals(100, replay.get("completeSamples").getAsInt());
+            assertEquals(0, replay.get("failedSamples").getAsInt());
+            assertEquals("preview-replay", replay.getAsJsonArray("observations").get(0).getAsJsonObject()
+                .getAsJsonObject("provenance").get("phase").getAsString());
+            assertFalse(replay.getAsJsonArray("observations").get(0).getAsJsonObject()
+                .getAsJsonObject("provenance").getAsJsonObject("primarySource").get("pngSha256").isJsonNull());
+            JsonObject replayInventory = JsonParser.parseString(Files.readString(replayOutput.resolve("inputs/replay-source-inventory.json"))).getAsJsonObject();
+            assertEquals("preview-replay", replayInventory.get("phase").getAsString());
 
             // An independent real production source using the same fixture/profile. This is a
             // surface-source check; final generated-chunk biome agreement is a separate check.

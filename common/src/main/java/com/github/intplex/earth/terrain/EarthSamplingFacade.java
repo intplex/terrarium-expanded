@@ -77,8 +77,21 @@ public final class EarthSamplingFacade {
         if (!TerrainSampleProvenance.enabled()) {
             throw new IllegalStateException("Source provenance requires -D" + TerrainSampleProvenance.ENABLE_PROPERTY + "=true");
         }
+        return replayTerrainSample(blockX, blockZ, localCaches, TerrainSampleProvenance.PHASE);
+    }
+
+    /** Explicit bounded tool replay; the sampler runs before snapshot-level refinement. */
+    public static TerrainSampleProvenance replayPreviewTerrainSample(
+        int blockX, int blockZ, LocalTileCaches localCaches
+    ) {
+        return replayTerrainSample(blockX, blockZ, localCaches, TerrainSampleProvenance.PREVIEW_PHASE);
+    }
+
+    private static TerrainSampleProvenance replayTerrainSample(
+        int blockX, int blockZ, LocalTileCaches localCaches, String phase
+    ) {
         EarthRuntimeContext context = TerrainServices.requireContext();
-        TerrainSampleProvenance.Builder trace = new TerrainSampleProvenance.Builder(blockX, blockZ, context.profile().zoom());
+        TerrainSampleProvenance.Builder trace = new TerrainSampleProvenance.Builder(blockX, blockZ, context.profile().zoom(), phase);
         MutableTerrainProbe probe = new MutableTerrainProbe();
         // Reuse decoded tiles, but visit recovery pixels for this exact replay
         // rather than inheriting an earlier column's zero-neighborhood memo.
@@ -286,6 +299,7 @@ public final class EarthSamplingFacade {
             if (trace != null) {
                 trace.sampledWater = state.isWater();
                 trace.sampledWaterAvailable = state.dataAvailable();
+                trace.sampledWaterPixelKnown = state.pixelKnown();
             }
         }
 
@@ -577,6 +591,10 @@ public final class EarthSamplingFacade {
             return SurfaceWaterTileLookup.OUTSIDE_COVERAGE;
         }
         if (runtimeState.knownMissingSurfaceWaterTiles().contains(tileKey)) {
+            SourceInputObservation.Observer observer = SourceInputObservation.current();
+            if (observer != null) observer.observe(new SourceInputObservation.Descriptor(
+                "surface-water", context.profile().surfaceWaterBaseUrl(), waterZoom), tileKey, null,
+                "missing", "known-missing-memory");
             return SurfaceWaterTileLookup.MISSING;
         }
         try {

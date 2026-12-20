@@ -202,6 +202,7 @@ class PreviewRenderCliTests(unittest.TestCase):
                 "coastline",
                 "bathymetry",
                 "biomes",
+                "quality",
             ],
             self.requests[0]["layers"],
         )

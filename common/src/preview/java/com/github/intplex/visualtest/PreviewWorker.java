@@ -2,6 +2,7 @@ package com.github.intplex.visualtest;
 
 import com.github.intplex.earth.EarthGenConfig;
 import com.github.intplex.earth.biome.BiomeIntegrationMode;
+import com.github.intplex.earth.terrain.SourceInputInventory;
 import com.github.intplex.earth.terrain.TerrainService;
 import com.github.intplex.earth.terrain.TerrainServices;
 import com.github.intplex.earth.terrain.TerrariumRuntimeConfig;
@@ -42,6 +43,13 @@ public final class PreviewWorker {
         JsonObject components = new JsonObject();
         components.addProperty("sampling", "not-requested");
         components.addProperty("surfaceBiomes", "not-requested");
+        components.addProperty("sourceProvenance", "not-requested");
+        components.addProperty("sourceQuality", "not-requested");
+        SourceInputInventory generationSources = null;
+        SourceInputInventory replaySources = null;
+        long generationStarted = 0;
+        double generationSeconds = 0;
+        double replaySeconds = 0;
         Thread shutdown = null;
         try {
             JsonObject request = JsonParser.parseString(Files.readString(requestPath, StandardCharsets.UTF_8)).getAsJsonObject();
@@ -75,14 +83,21 @@ public final class PreviewWorker {
                 "Archived scenario does not match the original request");
             else PreviewBundleWriter.writeBytes(archivedScenario, Files.readAllBytes(source));
 
+            generationSources = SourceInputInventory.start("preview-generation");
+            generationStarted = System.nanoTime();
+            components.addProperty("sourceQuality", "failed");
             SharedConstants.tryDetectVersion();
             Bootstrap.bootStrap();
             PreviewScenario scenario = PreviewScenario.load(source, project);
             require(scenarioHash.equals(PreviewBundleWriter.sha256(source)), "Scenario bytes changed during resolution");
             PreviewPlanes.Bounds bounds = PreviewPlanes.Bounds.fromJson(request.has("blockBounds")
                 ? request.getAsJsonObject("blockBounds") : scenario.blockBounds());
+            validateReplayBounds(request, bounds, request.has("replayBoundsSource")
+                && "scenario-region".equals(request.get("replayBoundsSource").getAsString())
+                ? PreviewPlanes.Bounds.fromJson(scenario.blockBounds()) : null);
             int spacing = request.has("blocksPerPixel") ? PreviewPlanes.exactInt(request, "blocksPerPixel") : 1;
             PreviewPlanes planes = new PreviewPlanes(bounds, spacing);
+            JsonObject provenanceSampling = PreviewProvenance.validateSampling(request, planes);
             PreviewBundleWriter writer = new PreviewBundleWriter(output);
             PreviewBundleWriter.writeBytes(inputs.resolve("resolved-preset.json"), scenario.resolvedPresetBytes());
             JsonObject effective = PreviewBundleWriter.record("preview-effective-settings", id);
@@ -102,6 +117,9 @@ public final class PreviewWorker {
             TerrainServices.syncEarthProfile(scenario.profile());
             verifyEffectiveProfile(scenario);
             PreviewBiomes biomes = null;
+            JsonObject generationReference;
+            JsonObject replayReference = null;
+            JsonObject provenanceReference = null;
             try {
                 if (sampleBiomes) {
                     components.addProperty("surfaceBiomes", "failed");
@@ -123,12 +141,37 @@ public final class PreviewWorker {
                     verifyEffectiveProfile(scenario);
                     components.addProperty("surfaceBiomes", "complete");
                 }
+                generationSources.close();
+                generationSeconds = elapsed(generationStarted);
+                generationReference = archiveSourceInventory(output, id, generationSources,
+                    "preview-generation", generationSeconds, "complete");
+                if (provenanceSampling != null) {
+                    components.addProperty("sourceProvenance", "failed");
+                    replaySources = SourceInputInventory.start("preview-replay");
+                    long replayStarted = System.nanoTime();
+                    JsonObject provenance = PreviewProvenance.replay(id, provenanceSampling);
+                    replaySeconds = elapsed(replayStarted);
+                    replaySources.close();
+                    replayReference = archiveSourceInventory(output, id, replaySources,
+                        "preview-replay", replaySeconds, "complete");
+                    PreviewBundleWriter.writeJson(inputs.resolve("source-provenance.json"), provenance);
+                    provenanceReference = writer.reference(inputs.resolve("source-provenance.json"));
+                    components.addProperty("sourceProvenance", provenance.get("status").getAsString());
+                }
             } finally {
+                if (generationSources != null) generationSources.close();
+                if (replaySources != null) replaySources.close();
                 TerrainServices.shutdown();
             }
-            JsonObject tile = writer.writeTile(planes, elapsed(started));
+            JsonObject quality = sourceQuality(id, generationReference, replayReference, provenanceReference,
+                generationSeconds, replaySeconds, "complete");
+            PreviewBundleWriter.writeJson(inputs.resolve("source-quality.json"), quality);
+            JsonObject qualityReference = writer.reference(inputs.resolve("source-quality.json"));
+            components.addProperty("sourceQuality", "complete");
+            JsonObject tile = writer.writeTile(planes, generationSeconds, qualityReference);
             JsonObject inventory = inventory(output, data, scenario, id, request);
             if (biomes != null) inventory.add("surfaceBiomes", biomes.identity());
+            inventory.add("sourceQuality", qualityReference.deepCopy());
             PreviewBundleWriter.writeJson(inputs.resolve("input-inventory.json"), inventory);
             JsonObject inputReferences = new JsonObject();
             inputReferences.add("scenario", writer.reference(archivedScenario));
@@ -151,6 +194,26 @@ public final class PreviewWorker {
             System.err.println("Preview failed: " + failure);
             failure.printStackTrace(System.err);
             if (output != null) {
+                try {
+                    if (generationSources != null) {
+                        generationSources.close();
+                        if (generationSeconds == 0) generationSeconds = elapsed(generationStarted);
+                        JsonObject generationReference = archiveSourceInventory(output, id, generationSources,
+                            "preview-generation", generationSeconds, "partial");
+                        JsonObject replayReference = null;
+                        if (replaySources != null) {
+                            replaySources.close();
+                            replayReference = archiveSourceInventory(output, id, replaySources,
+                                "preview-replay", replaySeconds, "partial");
+                        }
+                        Path qualityPath = output.resolve("inputs/source-quality.json");
+                        if (!Files.exists(qualityPath)) PreviewBundleWriter.writeJson(qualityPath,
+                            sourceQuality(id, generationReference, replayReference, null,
+                                generationSeconds, replaySeconds, "failed"));
+                    }
+                } catch (IOException unable) {
+                    System.err.println("Could not retain failed preview source inventory: " + unable);
+                }
                 StringBuilder error = new StringBuilder(failure.toString());
                 for (Throwable cause = failure.getCause(); cause != null; cause = cause.getCause()) {
                     error.append("; caused by: ").append(cause);
@@ -160,6 +223,8 @@ public final class PreviewWorker {
             finished.set(true);
             return 1;
         } finally {
+            if (generationSources != null) generationSources.close();
+            if (replaySources != null) replaySources.close();
             TerrainServices.shutdown();
             if (shutdown != null) {
                 try {
@@ -178,11 +243,20 @@ public final class PreviewWorker {
         for (var layer : request.getAsJsonArray("layers")) {
             String name = layer.getAsString();
             require(Set.of("topography", "height", "hillshade", "slope", "water", "water-height",
-                "coastline", "bathymetry", "biomes").contains(name),
+                "coastline", "bathymetry", "biomes", "quality").contains(name),
                 "Unsupported Java preview layer: " + name);
             biomes |= name.equals("biomes");
         }
         return biomes;
+    }
+
+    static void validateReplayBounds(JsonObject request, PreviewPlanes.Bounds actual, PreviewPlanes.Bounds scenario) {
+        if (!request.has("replayBoundsSource")) return;
+        require(PreviewProvenance.requested(request), "Replay bounds source requires source provenance");
+        String origin = request.get("replayBoundsSource").getAsString();
+        require(Set.of("scenario-region", "explicit-block-bounds").contains(origin), "Unsupported replay bounds source");
+        if (origin.equals("scenario-region")) require(actual.equals(scenario),
+            "Frozen provenance bounds differ from the production scenario projection and resolved zoom");
     }
 
     private static void verifyEffectiveProfile(PreviewScenario scenario) {
@@ -209,9 +283,15 @@ public final class PreviewWorker {
         configuration.setProperty(TerrariumRuntimeConfig.KEY_COASTLINE_BASE_URL, scenario.profile().coastlineBaseUrl());
         Path path = data.resolve("config").resolve(TerrariumRuntimeConfig.FILE_NAME);
         Files.createDirectories(path.getParent());
-        try (var stream = Files.newOutputStream(path)) {
-            configuration.store(stream, "Tool-owned bounded Java preview runtime; production tile retries/recovery remain active");
-        }
+        // Properties.store injects a date comment. Preserve its escaping but
+        // sort entries and omit that clock so identical settings have identical
+        // consumed bytes in independent preview runs.
+        var bytes = new java.io.ByteArrayOutputStream();
+        configuration.store(bytes, null);
+        String stable = bytes.toString(StandardCharsets.ISO_8859_1).lines()
+            .filter(line -> !line.startsWith("#")).sorted()
+            .collect(java.util.stream.Collectors.joining("\n", "", "\n"));
+        Files.writeString(path, stable, StandardCharsets.ISO_8859_1);
     }
 
     private static JsonObject inventory(Path output, Path data, PreviewScenario scenario, String id, JsonObject request) throws IOException {
@@ -257,8 +337,44 @@ public final class PreviewWorker {
             }
         }
         inventory.add("retainedRuntimeInputs", files);
-        inventory.addProperty("sourceIdentityScope", "Fresh isolated production cache after sampling; includes downloaded dependencies. Exact per-column read/recovery provenance is unavailable until plan 07");
+        inventory.addProperty("sourceIdentityScope", "Consumed input bytes are recorded separately in sourceQuality.inventory by phase with conservative batch scope including shared snapshots, halos and lake lookups. Retained cache files certify a later copy only; hashes do not reconstruct bytes or prove per-column equality.");
         return inventory;
+    }
+
+    private static JsonObject archiveSourceInventory(Path output, String id, SourceInputInventory sources,
+                                                    String phase, double seconds, String status) throws IOException {
+        Path path = output.resolve("inputs/" + (phase.equals("preview-generation") ? "generation" : "replay")
+            + "-source-inventory.json");
+        if (!Files.exists(path)) {
+            JsonObject record = PreviewBundleWriter.record("preview-source-inventory", id + "-" + phase);
+            record.addProperty("phase", phase);
+            record.addProperty("status", status);
+            record.addProperty("wallTimeSeconds", seconds);
+            record.add("inventory", sources.toJson());
+            PreviewBundleWriter.writeJson(path, record);
+        }
+        return new PreviewBundleWriter(output).reference(path);
+    }
+
+    private static JsonObject sourceQuality(String id, JsonObject generation, JsonObject replay,
+                                          JsonObject provenance, double generationSeconds,
+                                          double replaySeconds, String generationStatus) {
+        JsonObject quality = PreviewBundleWriter.record("preview-source-quality", id);
+        quality.addProperty("coveragePolicy", "snapshot-input-support-v1");
+        quality.addProperty("coverageFrom", "retained-base-planes");
+        quality.addProperty("scope", "conservative-batch");
+        quality.addProperty("generationStatus", generationStatus);
+        quality.addProperty("limitations", "Input inventories include shared snapshot halos and lake lookups; they cannot assign every input to one retained sample. Recovery decisions are classified only at successful replay points and precede snapshot refinement. Code identity and source-byte identity are separate; hashes cannot reconstruct input bytes.");
+        JsonObject inventories = new JsonObject();
+        inventories.add("generation", generation.deepCopy());
+        if (replay != null) inventories.add("replay", replay.deepCopy());
+        quality.add("inventory", inventories);
+        if (provenance != null) quality.add("provenance", provenance.deepCopy());
+        JsonObject timing = new JsonObject();
+        timing.addProperty("generationSeconds", generationSeconds);
+        timing.addProperty("replaySeconds", replaySeconds);
+        quality.add("timing", timing);
+        return quality;
     }
 
     private static long retainedBytes(Path output) throws IOException {
