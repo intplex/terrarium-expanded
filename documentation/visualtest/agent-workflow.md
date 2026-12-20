@@ -46,6 +46,46 @@ Use `python scripts/visualtest/cli.py analyze --run <run-directory> --finding-id
 
 Enable `--geography` for structure-masked height discontinuities, mapped plateaus and an aligned transect. Add a documented, retained shoreline only for geographic claims, with complete-coverage metadata and uncertainty buffers. Thresholds choose investigation leads; they are not universal terrain rules. Declare a falsifiable scene-specific check using `--expectations`; inspect `availableMetrics` first and treat missing values as unavailable. `--require-conclusion` returns 2 for unresolved checks and 3 for failed checks. Do not promote a screenshot or an arbitrary cliff threshold into an approved baseline.
 
+### Worked example: saved model numbers to one selected follow-up
+
+Use [offline agent analysis](agent-analysis.md) when a retained preview already
+contains the evidence needed to select a location. This measured Windows
+example uses the retained Java regional pilot; substitute your own bundle when
+that local evidence is unavailable. Start with summary and ranks in PowerShell:
+
+```powershell
+$preview = 'documentation/visualtest/evidence/regional-preview-20261219/small-single-verified'
+python scripts/visualtest/cli.py inspect $preview
+python scripts/visualtest/cli.py inspect $preview --rank height-step --limit 3
+python scripts/visualtest/cli.py inspect $preview --at -3900 -28244 --fields terrainY,effectiveSolidTopY,mappedWaterSurfaceY,waterDataComplete
+```
+
+The summary reports **256/256** retained samples at spacing **8**. The ranking
+finds four regions and returns the first three; its metrics describe all four.
+The first lead has a maximum effective-bed step of **9 block Y over 8 blocks**,
+among **480** observed neighbour pairs, with representative **(-3900,-28244)**.
+That is an adjacent sampled model change, not a physical cliff measurement.
+The point query uses an actual retained coordinate; inspect its field validity
+and source support even when `exact` is true.
+
+The lead suggests half-open bounds **[-3916,-28260,-3883,-28227)** and
+`nextStep: finer-sampling-first`. Select this small rectangle explicitly before
+considering generated-block verification. The following is a separate,
+intentional production sampling operation, requiring the preview worker and
+normal geographic data access; the preceding `inspect` commands do not run it:
+
+```powershell
+python scripts/visualtest/cli.py preview --scenario "$preview/inputs/scenario.json" --block-bounds -3916 -28260 -3883 -28227 --blocks-per-pixel 1 --layers topography,water --output documentation/visualtest/evidence/selected-step-fine-001
+python scripts/visualtest/cli.py inspect documentation/visualtest/evidence/selected-step-fine-001 --rank height-step --limit 3
+```
+
+Use a fresh output ID and record the new code/source identities. Finer sampling
+does not imply that mutable geographic input bytes match the earlier preview.
+Only request real block diagnostics if the finer result leaves a concrete
+question. Returned verification arguments are suggestions; plan 12's `verify`
+producer is not installed by this analysis feature. No query or report action
+launches a server, probes missing evidence or requests a screenshot.
+
 ## 4. Inspect a coordinate inside Minecraft
 
 Use an in-game view only when the overhead map leaves a concrete question or the user requested it. Choose a target from map coordinates and, where available, numeric evidence. Convert the pixel to its world column and record a clear camera pose. Request Y is feet; eye Y is feet+1.62. Check the camera's entire 9×9 chunk footprint against the original halo. Prefer existing coverage, or declare the exact permitted expansion.

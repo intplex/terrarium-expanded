@@ -333,6 +333,45 @@ def check_report(report, *, screenshot=None, browser_executable=None):
                 before["sampledPosition"] == [x, z],
                 "Selected coordinate differs from clamped sample centre",
             )
+            if manifest.get("inspectBundle"):
+                expected = [
+                    "python",
+                    "scripts/visualtest/cli.py",
+                    "inspect",
+                    manifest["inspectBundle"]["path"],
+                    "--at",
+                    str(x),
+                    str(z),
+                ]
+                require(
+                    page.evaluate("window.TerrainMapViewer.inspectArguments()")
+                    == expected,
+                    "Inspect arguments differ from the retained parent/sample",
+                )
+                page.evaluate(
+                    "Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText: async text => {window.copiedInspect=text;}}})"
+                )
+                page.locator("#tv-copy-inspect").click()
+                page.wait_for_function("typeof window.copiedInspect === 'string'")
+                expected_command = "& " + " ".join(
+                    "'" + value.replace("'", "''") + "'" for value in expected
+                )
+                require(
+                    page.evaluate("window.copiedInspect") == expected_command,
+                    "Copied PowerShell command does not preserve exact arguments",
+                )
+                checks.append("copy-offline-inspect-command")
+                page.evaluate("window.copiedInspect = null")
+                page.locator("#tv-copy-inspect-sh").click()
+                page.wait_for_function("typeof window.copiedInspect === 'string'")
+                expected_shell = " ".join(
+                    "'" + value.replace("'", "'\"'\"'") + "'" for value in expected
+                )
+                require(
+                    page.evaluate("window.copiedInspect") == expected_shell,
+                    "Copied POSIX command does not preserve exact arguments",
+                )
+                checks.append("copy-posix-inspect-command")
             if manifest.get("zoom") is not None:
                 span = 256 * 2 ** manifest["zoom"]
                 if -span / 2 <= x < span / 2 and -span / 2 <= z < span / 2:

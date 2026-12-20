@@ -370,6 +370,21 @@ class MapViewerTests(unittest.TestCase):
             self.assertFalse(link.startswith("//"), link)
             self.assertTrue((self.output / unquote(link)).is_file(), link)
 
+    def test_inspect_command_uses_explicit_numeric_parent_and_remains_offline(self):
+        numeric_root = self.root / "numeric parent with ' apostrophe"
+        numeric_root.mkdir()
+        preview_fixtures.write_json(
+            numeric_root / "plan.json", {"kind": "preview-plan"}
+        )
+        manifest, _ = self.export([self.fixture()], evidence_root=numeric_root)
+        self.assertEqual(
+            {"path": str(numeric_root.resolve())}, manifest["inspectBundle"]
+        )
+
+    def test_inspect_command_is_absent_without_explicit_parent(self):
+        manifest, _ = self.export([self.fixture()])
+        self.assertNotIn("inspectBundle", manifest)
+
     def test_export_rejects_changed_numeric_plane(self):
         tile = self.fixture()
         path = tile.planes["terrainY"].path

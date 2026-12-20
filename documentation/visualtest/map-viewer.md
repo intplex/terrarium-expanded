@@ -50,11 +50,14 @@ Source inventories describe a conservative batch, which can include halo and
 shared reads; an inventory link does not attribute every source record to the
 selected column. Separate replay evidence keeps its original phase and scope.
 
-Copy coordinates to retain a reproducible location. The
+Copy coordinates to retain a reproducible location. Reports with a verified
+numeric parent also offer **Copy inspect command** for PowerShell and POSIX sh.
+These commands query the actual retained sample with the offline
+[agent analysis command](agent-analysis.md), including from a comparison viewer;
+copying never executes a query. The
 [before-and-after command](comparisons.md) creates aligned delta and transition
 products with this viewer's linked panes and exact numeric inspection. A
-cross-parent swipe view is not installed; bounded agent-query commands remain
-part of plan 11. Report interaction never starts Minecraft.
+cross-parent swipe view is not installed. Report interaction never starts Minecraft.
 
 ## Offline assets and limits
 

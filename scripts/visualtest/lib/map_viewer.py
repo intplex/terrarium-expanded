@@ -21,6 +21,7 @@ from preview_bundle import (
     SPACINGS,
     digest,
     filesystem_path,
+    read_json,
     regional_bounds,
 )
 from quality import _coverage_category
@@ -397,9 +398,16 @@ def write_viewer(
             water="Mapped production model; no measured blocks",
             sources="Conservative batch inventory; not exact per-coordinate attribution",
             comparison="Linked panes share this verified grid and numeric palettes; external comparisons require plan 10",
-            query="Coordinate copy only; bounded inspect commands require plan 11",
+            query="Offline inspect queries use the actual retained sample coordinate; commands are suggestions only",
         ),
     )
+    if evidence_root is not None:
+        query_root = Path(evidence_root).resolve()
+        query_plan = query_root / "plan.json"
+        if filesystem_path(query_plan).is_file() and read_json(query_plan).get(
+            "kind"
+        ) in ("preview-plan", "preview-regional-plan"):
+            manifest["inspectBundle"] = {"path": str(query_root)}
     for name, layer in layers.items():
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", name):
             raise ValueError("Unsafe viewer layer identifier")

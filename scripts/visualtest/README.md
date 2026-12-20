@@ -17,6 +17,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `preview --plan-only` / `preview --resume DIR --max-tiles N` | Freeze an offline regional grid, then sample at most N pending tiles with one shared JVM/cache per batch; default one |
 | `render PREVIEW --output DIR` | Verify stored numeric planes and redraw selected layers with the offline map viewer using Python only |
 | `compare BEFORE AFTER --output DIR` | Verify and compare retained preview grids offline; `--allow-change` declares exact intended edits and `--require-controlled` enforces attribution |
+| `inspect BUNDLE` | Query retained numbers as one JSON object; select points, transects, rectangles or ranked leads, with pinned continuation and explicit checks |
 | `capture --run PATH --request JSON` | Request a real screenshot in an active review |
 | `finish --run PATH` | Save and close an active review normally |
 | `analyze --run PATH --finding-id ...` | Explain retained terrain by component; optional `--case`, `--geography` and `--expectations` add focused analysis |
@@ -44,6 +45,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `lib/source_quality.py`, `lib/quality.py` | Frozen bounded replay planning, consumed-input receipt validation, coverage/recovery maps and exact observation links |
 | `lib/map_viewer.py`, `assets/map-viewer.js`, `assets/map-viewer.css` | Verified sample chunks, raster pyramids and the local layer viewer with bounded browser caches |
 | `lib/preview_compare.py`, `lib/preview_identity.py`, `lib/comparison_report.py` | Offline aligned deltas, strict preview input identity, transitions, seam-spanning regions and lossless comparison maps/reports |
+| `lib/inspect_data.py`, `lib/inspect_query.py`, `lib/inspect_ranks.py`, `lib/inspect_results.py` | Verified bounded offline readers, query/paging protocol, ranked leads and fixture adapters for future parity/verification producers |
 | `java/`, `common/src/preview/java/` | Shared test-tool scenario resolution and standalone worker; excluded from production JARs |
 | `lib/outcomes.py` | Separate component explanations, supported metrics and explicit expectation evaluation |
 | `lib/geography.py` | Opt-in structure-masked discontinuities, mapped plateaus, documented shoreline classification and derived figures |
@@ -54,6 +56,15 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 Call the CLI rather than guessing a private backend filename. Adding a user operation requires one named command and help text; keep shared protocol behavior in its existing library. The run/status/check commands share one Gradle launcher. Python subprocesses use argument lists and the repository working directory; user paths are resolved from the caller's directory first.
 
 The [optional diagnostics guide](../../documentation/visualtest/diagnostics.md) describes source replay, geographic reference inputs, clear component outcomes and declared numeric checks. Extra diagnostics are disabled until requested; default analysis retains observations without approving terrain or historical issue reproduction.
+
+The [agent analysis guide](../../documentation/visualtest/agent-analysis.md)
+documents `inspect`, its [response schema](../../documentation/visualtest/schemas/inspection-v1.schema.json),
+actual sampled coordinates, parent hashes and supported checks. Stdout remains
+one JSON object at normal and debug logging levels. Its ranked selections cap
+work at 262,144 retained cells and returned pages at 1,000 records. Local report
+viewers can copy PowerShell or POSIX sh point-query commands; those commands
+remain suggestions until explicitly run. Verification/parity fixture readers
+do not install their pending producers.
 
 The [preview guide](../../documentation/visualtest/java-preview.md),
 [regional preview guide](../../documentation/visualtest/regional-previews.md) and

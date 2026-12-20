@@ -23,6 +23,7 @@ The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibi
 | Inspect source coverage, consumed inputs and bounded recovery replay | [Source quality](source-quality.md) |
 | Switch offline layers, navigate coordinates and inspect retained samples | [Local map viewer](map-viewer.md) |
 | Compare retained previews, input attribution and connected terrain changes | [Before-and-after comparisons](comparisons.md) |
+| Query retained samples, rank investigation leads or evaluate explicit checks | [Offline agent analysis](agent-analysis.md) |
 
 Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/visualtest/cli.py), from the repository root:
 
@@ -30,7 +31,16 @@ Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/vis
 python scripts/visualtest/cli.py --help
 python scripts/visualtest/cli.py run --help
 python scripts/visualtest/cli.py survey plan --help
+python scripts/visualtest/cli.py inspect --help
 ```
+
+Use `inspect BUNDLE` for a Python-only JSON summary of a saved preview or
+comparison. Add `--at X Z`, `--transect X0 Z0 X1 Z1`, a half-open
+`--block-bounds X0 Z0 X1 Z1`, or `--rank NAME` to select numeric observations.
+Queries retain missing coverage, actual sampled coordinates and parent hashes;
+ranked leads suggest bounded follow-ups without running them. See
+[agent analysis](agent-analysis.md) for pagination, declared checks and the
+versioned response schema.
 
 Use `preview --scenario ID --output DIR` for a bounded topographic map without
 a client, server or save. Its [local map viewer](map-viewer.md) switches layers,

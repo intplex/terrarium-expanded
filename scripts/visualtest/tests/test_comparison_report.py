@@ -106,6 +106,7 @@ class ComparisonProductsTests(unittest.TestCase):
         self.planes["oceanMask"]["dictionary"][0] = attack
         products = self.write()
         manifest = self.read(products["viewer"]["path"])
+        self.assertEqual(str(self.output.resolve()), manifest["inspectBundle"]["path"])
         self.assertIn(
             ["terrainY", "terrainY delta (after − before)"], manifest["fieldLabels"]
         )

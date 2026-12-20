@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "kind": "terrain-verification",
+  "id": "synthetic-verification-v1",
+  "status": "failed",
+  "synthetic": true,
+  "seed": "9007199254740993",
+  "parent": {
+    "id": "synthetic-preview",
+    "kind": "preview",
+    "indexSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "blockBounds": {
+    "minX": -2,
+    "minZ": 0,
+    "maxXExclusive": 1,
+    "maxZExclusive": 1
+  },
+  "worlds": [
+    {
+      "id": "synthetic-world-1",
+      "generation": "complete",
+      "shutdown": "failed"
+    }
+  ],
+  "components": {
+    "measurements": "complete",
+    "shutdown": "failed"
+  },
+  "probes": {
+    "water-placement": {
+      "status": "complete",
+      "result": {
+        "path": "probes/water-placement/result.json",
+        "sha256": "dae09e216f6e3edf87721b8cac65206d60386dbeb5616dd059d816bb0dac0191"
+      }
+    },
+    "caves": {
+      "status": "complete",
+      "result": {
+        "path": "probes/caves/result.json",
+        "sha256": "04e927ea40d3ded1223f03180974d2460be605d0f059b1d92d8fdc8542cdfe3c"
+      }
+    },
+    "structures": {
+      "status": "complete",
+      "result": {
+        "path": "probes/structures/result.json",
+        "sha256": "529db50f871a29508f2c7c509f45676bd8a8aa617f13db836b529797fb96902e"
+      }
+    },
+    "fluid-updates": {
+      "status": "complete",
+      "result": {
+        "path": "probes/fluid-updates/result.json",
+        "sha256": "4b3b3cf24b226ec05bae4abee9650be2c2ed0514f4a82a64cfe083762a1dd833"
+      }
+    },
+    "aquifers": {
+      "status": "not-requested"
+    }
+  }
+}

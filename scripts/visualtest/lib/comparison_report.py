@@ -260,6 +260,7 @@ def _viewer(output, comparison, grid, bounds, fields, layers):
         kind="preview-map-viewer",
         id=comparison["id"],
         title="Before and after · " + comparison["classification"],
+        inspectBundle=dict(path=str(Path(output).resolve())),
         blockBounds=bounds,
         grid={key: value for key, value in grid.items() if key != "blockBounds"},
         zoom=grid.get("zoom"),

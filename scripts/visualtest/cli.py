@@ -426,6 +426,12 @@ def compare(args: argparse.Namespace) -> int:
     )
 
 
+def inspect(args: argparse.Namespace) -> int:
+    from inspect_query import execute_inspect
+
+    return execute_inspect(args)
+
+
 def survey(args: argparse.Namespace) -> int:
     """Keep survey planning/reporting offline; execution uses the same CLI."""
     # These are private script modules, shared with the analyzer rather than an
@@ -640,7 +646,7 @@ def map_output_options(command, *, resumable=False):
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(
-        description="Generate, inspect, and retain actual Terrarium worlds.",
+        description="Generate and inspect terrain previews and Minecraft evidence.",
         epilog="Guide: documentation/visualtest/README.md",
     )
     commands = root.add_subparsers(dest="command", required=True)
@@ -795,6 +801,63 @@ def parser() -> argparse.ArgumentParser:
         help="Exit 2 without deltas unless all input differences are declared and verified",
     )
     command.set_defaults(handler=compare)
+
+    command = commands.add_parser(
+        "inspect",
+        help="Query retained previews, changes and probe records offline as JSON",
+    )
+    command.add_argument(
+        "bundle", type=input_path, help="Saved preview, comparison or result directory"
+    )
+    selection = command.add_mutually_exclusive_group()
+    selection.add_argument("--at", type=int, nargs=2, metavar=("X", "Z"))
+    selection.add_argument(
+        "--transect", type=int, nargs=4, metavar=("X0", "Z0", "X1", "Z1")
+    )
+    selection.add_argument(
+        "--block-bounds",
+        type=int,
+        nargs=4,
+        metavar=("X0", "Z0", "X1", "Z1"),
+        help="Half-open rectangle, clipped to the parent footprint",
+    )
+    command.add_argument(
+        "--rank",
+        help="height-step,water-plateau,ocean-boundary,bed-shift,ocean-flip,water-gain,water-loss,biome-transition; optionally restrict with --block-bounds",
+    )
+    command.add_argument(
+        "--fields",
+        help="Unique comma-separated field names; missing layers remain unavailable",
+    )
+    command.add_argument(
+        "--limit",
+        type=int,
+        default=100,
+        help="Maximum returned records, 1..1000 (default: 100)",
+    )
+    command.add_argument(
+        "--continuation",
+        help="Opaque continuation pinned to query and parent index digest",
+    )
+    command.add_argument(
+        "--output",
+        type=input_path,
+        help="New independent directory for query, JSON, Markdown and coordinate image",
+    )
+    command.add_argument(
+        "--probe", help="Read a matching retained probe; never request or execute it"
+    )
+    command.add_argument(
+        "--expectations",
+        type=input_path,
+        help="Explicit version 1 numeric checks with units and minSamples",
+    )
+    command.add_argument(
+        "--require-conclusion",
+        action="store_true",
+        help="Exit 0 passed, 2 unresolved/no checks, 3 failed; invalid input exits 1",
+    )
+    command.set_defaults(handler=inspect)
 
     command = commands.add_parser(
         "run", help="Generate a fresh world and overhead maps; screenshots are opt-in"
@@ -1086,7 +1149,32 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
+    invocation = list(sys.argv[1:] if argv is None else argv)
+    command_arguments = invocation[:]
+    while command_arguments and command_arguments[0].startswith("--output-level"):
+        count = 2 if command_arguments[0] == "--output-level" else 1
+        del command_arguments[:count]
+    inspection_requested = bool(command_arguments and command_arguments[0] == "inspect")
+    try:
+        args = parser().parse_args(invocation)
+    except SystemExit as error:
+        if error.code and inspection_requested:
+            import json
+
+            print(
+                json.dumps(
+                    dict(
+                        schemaVersion=1,
+                        kind="error",
+                        status="invalid",
+                        error="Invalid inspect arguments; see stderr",
+                        exitCode=1,
+                    )
+                )
+            )
+            return 1
+        raise
+    args.invocation = invocation
     previous_output = os.environ.get("VISUALTEST_OUTPUT_LEVEL")
     os.environ["VISUALTEST_OUTPUT_LEVEL"] = args.output_level
     try:

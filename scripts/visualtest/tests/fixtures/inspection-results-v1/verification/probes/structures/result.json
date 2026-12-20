@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "kind": "terrain-probe-result",
+  "id": "synthetic-structures",
+  "probe": "structures",
+  "status": "complete",
+  "fields": {
+    "structureId": {
+      "units": "registry-id"
+    }
+  },
+  "observations": [
+    {
+      "x": -1,
+      "z": 0,
+      "worldId": "synthetic-world-1",
+      "phase": "post-full-end-of-tick",
+      "clock": {
+        "tick": 10,
+        "gameTime": 10
+      },
+      "recordType": "structure-start",
+      "values": {
+        "structureId": "minecraft:monument"
+      },
+      "details": {
+        "startChunkX": -1,
+        "startChunkZ": 0
+      },
+      "evidence": [
+        {
+          "path": "records/synthetic.json",
+          "sha256": "a037efa9fd173d2941d8db5f8ad5b73ea89c75b041f32a209a31bd30cb06b01c"
+        }
+      ]
+    }
+  ]
+}

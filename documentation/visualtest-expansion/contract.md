@@ -1,6 +1,6 @@
 # Shared contract for the expansion
 
-**Status** — The single-tile numeric preview is implemented by plan 03. Plan 04 adds surface biome IDs, their map and offline `render`. Plan 05 adds height, slope, hillshade and default topography with a static report. Plan 06 adds ocean classification, water types, mapped heads and ocean bathymetry with uncertainty overlays. Plan 07 adds [source quality](../visualtest/source-quality.md) and bounded production replay. Plan 08 adds [bounded regional planning and resume](../visualtest/regional-previews.md), shared Java batches and partial regional rendering. Plan 09 adds the [offline map viewer](../visualtest/map-viewer.md) with bounded local assets and shared coordinate inspection. Other operations below remain proposals until their feature plans ship. The [operator guide](../visualtest/java-preview.md), [relief guide](../visualtest/relief-maps.md) and [water guide](../visualtest/water-maps.md) describe the current format and limits. These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
+**Status** — The single-tile numeric preview is implemented by plan 03. Plan 04 adds surface biome IDs, their map and offline `render`. Plan 05 adds height, slope, hillshade and default topography with a static report. Plan 06 adds ocean classification, water types, mapped heads and ocean bathymetry with uncertainty overlays. Plan 07 adds [source quality](../visualtest/source-quality.md) and bounded production replay. Plan 08 adds [bounded regional planning and resume](../visualtest/regional-previews.md), shared Java batches and partial regional rendering. Plan 09 adds the [offline map viewer](../visualtest/map-viewer.md) with bounded local assets and shared coordinate inspection. Plan 10 adds [retained comparisons](../visualtest/comparisons.md); plan 11 adds [offline agent queries](../visualtest/agent-analysis.md) with a [versioned response schema](../visualtest/schemas/inspection-v1.schema.json). Parity and verification adapters currently target fixtures; their producers remain pending in plans 12 and 19. Other operations below remain proposals until their feature plans ship. The [operator guide](../visualtest/java-preview.md), [relief guide](../visualtest/relief-maps.md) and [water guide](../visualtest/water-maps.md) describe the current format and limits. These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
 
 ## Command boundaries
 
@@ -135,7 +135,9 @@ Missing, inapplicable and pending values stay distinct from dry land or ocean.
 Linked panes share one verified grid and each layer's existing numeric scale.
 Plan 10 adds [verified cross-bundle comparisons](../visualtest/comparisons.md)
 with signed deltas, transitions and changed regions on one compatible grid.
-Generated query commands remain dependent on plan 11. Evidence links preserve the source inventory's conservative batch
+Plan 11 supplies copyable PowerShell and POSIX sh point-query commands against
+the retained preview or comparison. Commands use actual sampled coordinates and
+never execute during report interaction. Evidence links preserve the source inventory's conservative batch
 scope, and interaction never launches a producer or game.
 
 Regional indexes may record `observedSampleWindow: [column,row,width,height]`

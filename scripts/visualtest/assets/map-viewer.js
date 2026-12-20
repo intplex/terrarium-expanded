@@ -199,10 +199,17 @@
   copyArea.setAttribute("aria-label", "Coordinates to copy");
   const copyButton = button("Copy coordinates", "tv-copy", () => copyCoordinates());
   copyButton.disabled = true;
+  const queryButton = button("Copy inspect command (PowerShell)", "tv-copy-inspect", () => copyInspect());
+  queryButton.disabled = true;
+  queryButton.hidden = typeof manifest.inspectBundle?.path !== "string" ||
+    /[\u0000-\u001f]/.test(manifest.inspectBundle.path);
+  const shellQueryButton = button("Copy inspect command (sh)", "tv-copy-inspect-sh", () => copyInspect("sh"));
+  shellQueryButton.disabled = true;
+  shellQueryButton.hidden = queryButton.hidden;
   const unpinButton = button("Unpin", "tv-unpin", () => unpin());
   unpinButton.disabled = true;
   const sampleToolbar = element("div", null, "tv-toolbar");
-  sampleToolbar.append(copyButton, unpinButton);
+  sampleToolbar.append(copyButton, queryButton, shellQueryButton, unpinButton);
   side.append(form, cursorText, sampleText, geographicText, sampleStatus, values, sampleToolbar, copyArea,
     element("p", "Water values describe mapped candidates and eligible bands, rather than measured Minecraft blocks.", "tv-help"), evidence);
   function sampleAt(column, row) {
@@ -239,7 +246,7 @@
     selected = [column, row];
     const [x, z] = sampleAt(column, row);
     xInput.value = String(x); zInput.value = String(z);
-    unpinButton.disabled = false; copyButton.disabled = false;
+    unpinButton.disabled = false; copyButton.disabled = false; queryButton.disabled = false; shellQueryButton.disabled = false;
     inspect(); scheduleDraw(); return true;
   }
   function navigate(x, z) {
@@ -255,7 +262,7 @@
     return true;
   }
   function unpin() {
-    selected = null; unpinButton.disabled = true; copyButton.disabled = true; copyArea.hidden = true;
+    selected = null; unpinButton.disabled = true; copyButton.disabled = true; queryButton.disabled = true; shellQueryButton.disabled = true; copyArea.hidden = true;
     inspect(); scheduleDraw();
   }
   function clampCentre() {
@@ -603,19 +610,39 @@
       legends.append(box);
     }
   }
-  async function copyCoordinates() {
-    if (!selected) return;
-    const [x, z] = sampleAt(...selected);
-    const text = `Preview ${manifest.id}\nX ${x} Z ${z}\nGlobal cell ${selected[0]} ${selected[1]}\nRetained spacing ${spacing} blocks per sample`;
+  async function copyText(text, copied, fallback) {
     copyArea.value = text;
     try {
       if (!navigator.clipboard?.writeText) throw Error("Clipboard unavailable");
-      await navigator.clipboard.writeText(text); if (!disposed) status.textContent = "Sample coordinates copied.";
+      await navigator.clipboard.writeText(text); if (!disposed) status.textContent = copied;
     } catch (error) {
       if (disposed) return;
       copyArea.hidden = false; copyArea.focus(); copyArea.select();
-      status.textContent = "Coordinates are selected below. Use your browser’s Copy command.";
+      status.textContent = fallback;
     }
+  }
+  async function copyCoordinates() {
+    if (!selected) return;
+    const [x, z] = sampleAt(...selected);
+    await copyText(`Preview ${manifest.id}\nX ${x} Z ${z}\nGlobal cell ${selected[0]} ${selected[1]}\nRetained spacing ${spacing} blocks per sample`,
+      "Sample coordinates copied.", "Coordinates are selected below. Use your browser’s Copy command.");
+  }
+  function inspectArguments() {
+    if (!selected || queryButton.hidden) return null;
+    const [x, z] = sampleAt(...selected);
+    return ["python", "scripts/visualtest/cli.py", "inspect", manifest.inspectBundle.path, "--at", String(x), String(z)];
+  }
+  async function copyInspect(shell = "powershell") {
+    const arguments_ = inspectArguments(); if (!arguments_) return;
+    if (shell === "sh") {
+      const command = arguments_.map((value) => "'" + value.replace(/'/g, "'\"'\"'") + "'").join(" ");
+      await copyText(command, "Offline inspect command copied. Run it from the repository root in a POSIX shell.",
+        "POSIX shell inspect command selected below. Copy it and run from the repository root.");
+      return;
+    }
+    const command = "& " + arguments_.map((value) => `'${value.replace(/'/g, "''")}'`).join(" ");
+    await copyText(command, "Offline inspect command copied. Run it from the repository root in PowerShell.",
+      "PowerShell inspect command selected below. Copy it and run from the repository root.");
   }
   const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => scheduleDraw()) : null;
   if (observer) observer.observe(maps);
@@ -629,7 +656,7 @@
       dataCacheEntries: data.size, imageCacheEntries: images.size, activeDataScripts: activeScript ? 1 : 0,
       queuedDataScripts: nextData ? 1 : 0, inspectedKey,
       limits: { imageCacheEntries: imageLimit, dataCacheEntries: dataLimit, minZoom, maxZoom } }),
-    navigate, pinCell, sampleAt, geographic,
+    navigate, pinCell, sampleAt, geographic, inspectArguments,
     setLayer: (id, pane = 0) => {
       if (!layerById.has(id) || !panes[pane]) return false;
       panes[pane].select.value = id; renderLegends(); scheduleDraw(); return true;

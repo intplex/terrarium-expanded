@@ -157,7 +157,7 @@ def metric_values(finding):
     return metrics
 
 
-def evaluate_expectations(document, finding):
+def evaluate_expectations(document, finding=None, *, metrics=None):
     """Evaluate declared inclusive bounds without approving an image baseline."""
     if not isinstance(document, dict) or set(document) - {
         "schemaVersion",
@@ -177,15 +177,24 @@ def evaluate_expectations(document, finding):
     checks = document.get("checks")
     if not isinstance(checks, list) or not 1 <= len(checks) <= 64:
         raise ValueError("Expectations need 1..64 checks")
-    metrics, evaluated, ids = metric_values(finding), [], set()
+    registry = metrics
+    metrics = (
+        metric_values(finding)
+        if registry is None
+        else {name: detail["value"] for name, detail in registry.items()}
+    )
+    evaluated, ids = [], set()
     for check in checks:
-        if not isinstance(check, dict) or set(check) - {
-            "id",
-            "metric",
-            "min",
-            "max",
-            "explanation",
-        }:
+        if not isinstance(check, dict) or set(check) - (
+            {
+                "id",
+                "metric",
+                "min",
+                "max",
+                "explanation",
+            }
+            | ({"units", "minSamples"} if registry is not None else set())
+        ):
             raise ValueError("Unknown expectation fields")
         identifier = check.get("id")
         if (
@@ -218,10 +227,22 @@ def evaluate_expectations(document, finding):
         if limits.get("min", -math.inf) > limits.get("max", math.inf):
             raise ValueError(f"Check {identifier} has min above max")
         value = metrics[name]
-        if value is None:
+        support = None
+        if registry is not None:
+            detail = registry[name]
+            if check.get("units", detail["units"]) != detail["units"]:
+                raise ValueError(f"Check {identifier} units differ from metric {name}")
+            minimum = check.get("minSamples", 1)
+            if type(minimum) is not int or not 1 <= minimum <= 16777216:
+                raise ValueError(f"Check {identifier} minSamples must be 1..16777216")
+            support = detail["supportSamples"]
+            supported = support >= minimum and detail.get("supported", True)
+        else:
+            supported = True
+        if value is None or not supported:
             status, reason = (
                 "unavailable",
-                "Required measurements or a comparable control are unavailable.",
+                "Required measurements, sample support or a comparable control are unavailable.",
             )
         elif (
             isinstance(value, bool)
@@ -240,7 +261,13 @@ def evaluate_expectations(document, finding):
                 + "."
             )
         evaluated.append(
-            {**check, "observed": value, "status": status, "reason": reason}
+            {
+                **check,
+                "observed": value,
+                "status": status,
+                "reason": reason,
+                **({"supportSamples": support} if registry is not None else {}),
+            }
         )
     status = (
         "failed"
@@ -254,6 +281,17 @@ def evaluate_expectations(document, finding):
         "description": document["description"],
         "checks": evaluated,
     }
+
+
+def conclusion_exit_code(evaluation, require_conclusion=False):
+    """Shared observation/check exit policy; producer outcomes remain separate."""
+    if not require_conclusion:
+        return 0
+    if evaluation["status"] == "failed":
+        return 3
+    if evaluation["status"] != "passed":
+        return 2
+    return 0
 
 
 def explain_finding(bundle, finding, expectations=None):

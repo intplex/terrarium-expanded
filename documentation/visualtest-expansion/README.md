@@ -2,7 +2,7 @@
 
 These are proposed implementation plans. The [current operator guide](../visualtest/README.md) describes what works today. Commands added by these plans are examples for their acceptance tests. Run commands from the repository root. The target checkout uses Minecraft 1.21.11 on Fabric.
 
-Plan 01 is implemented with automated checks and a successful Windows dedicated-server render/export/resume pilot; its generated-world Linux acceptance remains pending. See its [verification status](01-headless-squaremap.md#implementation-verification--2026-12-19) for the completed checks and environment limits. Plan 02 implements the [shared terrain sampling boundary](../visualtest/shared-terrain-sampling.md); see its [verification status](02-shared-terrain-sampling.md#implementation-verification--2026-12-19). Plan 03 implements the [standalone numeric Java preview](../visualtest/java-preview.md), with Windows acceptance and automated protocol checks; its Linux runtime acceptance remains pending. Plan 04 adds [surface biome IDs, maps and offline rendering](04-surface-biomes.md). Plan 05 implements [height, slope, hillshade and default topography](../visualtest/relief-maps.md), with a static offline report. See its [verification status](05-relief-maps.md#implementation-verification--2026-12-19) for measured acceptance and environment limits. Plan 06 adds [ocean classification, water types, heads and bathymetry](../visualtest/water-maps.md), with observed-neighbour boundaries and visible uncertainty. Plans 11–19 remain proposals.
+Plan 01 is implemented with automated checks and a successful Windows dedicated-server render/export/resume pilot; its generated-world Linux acceptance remains pending. See its [verification status](01-headless-squaremap.md#implementation-verification--2026-12-19) for the completed checks and environment limits. Plan 02 implements the [shared terrain sampling boundary](../visualtest/shared-terrain-sampling.md); see its [verification status](02-shared-terrain-sampling.md#implementation-verification--2026-12-19). Plan 03 implements the [standalone numeric Java preview](../visualtest/java-preview.md), with Windows acceptance and automated protocol checks; its Linux runtime acceptance remains pending. Plan 04 adds [surface biome IDs, maps and offline rendering](04-surface-biomes.md). Plan 05 implements [height, slope, hillshade and default topography](../visualtest/relief-maps.md), with a static offline report. See its [verification status](05-relief-maps.md#implementation-verification--2026-12-19) for measured acceptance and environment limits. Plan 06 adds [ocean classification, water types, heads and bathymetry](../visualtest/water-maps.md), with observed-neighbour boundaries and visible uncertainty. Plans 12–19 remain proposals.
 
 **Start with a preview to find interesting locations.** Java calls the mod's production methods directly, as the unit tests do. It loads Minecraft classes and registry data without opening a client, running a server or writing a world. Use a dedicated server for actual blocks and Squaremap. Reserve the graphical client for camera work.
 
@@ -19,7 +19,7 @@ and pending Linux runtime acceptance.
 
 Plan 09 adds the [local map viewer](../visualtest/map-viewer.md): offline layer
 switching, synchronized navigation, pinned sample values, linked panes and bounded
-local data loading. Copyable agent-query commands remain dependent on plan 11. See its
+local data loading. Plan 11 adds copyable offline point-query commands. See its
 [verification status](09-map-viewer.md#implementation-verification--2026-12-19)
 for tested cases and environment limits.
 
@@ -28,6 +28,13 @@ strict input attribution, aligned numeric deltas, directional transitions,
 seam-spanning changed regions and local maps. See its
 [verification status](10-before-after.md#implementation-verification--2026-12-19)
 for automated acceptance and remaining environment limits.
+
+Plan 11 implements [offline agent analysis](../visualtest/agent-analysis.md):
+bounded coordinate queries, deterministic ranked leads, parent-pinned paging,
+explicit supported checks and retained findings. Its
+[verification status](11-agent-analysis.md#implementation-verification--2026-12-20)
+records Windows numeric-bundle and browser acceptance; Linux execution and
+real parity/verification producer integration remain pending.
 
 ```mermaid
 flowchart TD
