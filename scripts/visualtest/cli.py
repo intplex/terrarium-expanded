@@ -414,6 +414,18 @@ def probe(args: argparse.Namespace) -> int:
     return powershell(f"tests/probe_{args.probe}.ps1", arguments)
 
 
+def compare(args: argparse.Namespace) -> int:
+    from preview_compare import execute_compare
+
+    return execute_compare(
+        args.before,
+        args.after,
+        args.output,
+        allow_changes=args.allow_change,
+        require_controlled=args.require_controlled,
+    )
+
+
 def survey(args: argparse.Namespace) -> int:
     """Keep survey planning/reporting offline; execution uses the same CLI."""
     # These are private script modules, shared with the analyzer rather than an
@@ -754,6 +766,35 @@ def parser() -> argparse.ArgumentParser:
     )
     map_output_options(command)
     command.set_defaults(handler=render)
+
+    command = commands.add_parser(
+        "compare", help="Compare saved preview numbers and input identities offline"
+    )
+    command.add_argument(
+        "before", type=input_path, help="Verified before preview directory"
+    )
+    command.add_argument(
+        "after", type=input_path, help="Verified after preview directory"
+    )
+    command.add_argument(
+        "--output",
+        type=input_path,
+        required=True,
+        help="New comparison directory, separate from both parents",
+    )
+    command.add_argument(
+        "--allow-change",
+        action="append",
+        default=[],
+        metavar="PATH",
+        help="Declare code or an exact preset setting path, e.g. preset.terrain_fixes; repeatable",
+    )
+    command.add_argument(
+        "--require-controlled",
+        action="store_true",
+        help="Exit 2 without deltas unless all input differences are declared and verified",
+    )
+    command.set_defaults(handler=compare)
 
     command = commands.add_parser(
         "run", help="Generate a fresh world and overhead maps; screenshots are opt-in"

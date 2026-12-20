@@ -7,6 +7,7 @@ on:
       - "scripts/visualtest/**"
       - "documentation/visualtest/**"
       - "documentation/visualtest-expansion/09-map-viewer.md"
+      - "documentation/visualtest-expansion/10-before-after.md"
       - "documentation/visualtest-expansion/contract.md"
       - "documentation/visualtest-expansion/README.md"
   push:
@@ -15,6 +16,7 @@ on:
       - "scripts/visualtest/**"
       - "documentation/visualtest/**"
       - "documentation/visualtest-expansion/09-map-viewer.md"
+      - "documentation/visualtest-expansion/10-before-after.md"
       - "documentation/visualtest-expansion/contract.md"
       - "documentation/visualtest-expansion/README.md"
   workflow_dispatch:
@@ -61,6 +63,13 @@ jobs:
       - name: Verify map exporter and report integration
         run: python -m unittest discover -s scripts/visualtest/tests -p test_map_viewer.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/python-tests.log"
 
+      - name: Verify offline comparison arithmetic, identities and products
+        run: |
+          python -m unittest discover -s scripts/visualtest/tests -p test_preview_compare.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/comparison-tests.log"
+          python -m unittest discover -s scripts/visualtest/tests -p test_preview_identity.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/identity-tests.log"
+          python -m unittest discover -s scripts/visualtest/tests -p test_comparison_report.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/comparison-products-tests.log"
+          python -m unittest discover -s scripts/visualtest/tests -p test_comparison_math.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/comparison-math-tests.log"
+
       - name: Install pinned browser-check dependencies
         run: |
           python -m pip install playwright==1.62.0 2>&1 | tee "${VIEWER_EVIDENCE}/playwright-install.log"
@@ -73,6 +82,14 @@ jobs:
           --output "${VIEWER_EVIDENCE}/browser-check.json"
           --screenshot "${VIEWER_EVIDENCE}/narrow-layout.png"
           2>&1 | tee "${VIEWER_EVIDENCE}/browser-check.log"
+
+      - name: Verify comparison report directly from disk
+        run: |
+          python -c 'import os,sys; from pathlib import Path; sys.path.insert(0,"scripts/visualtest/tests"); from test_preview_compare import build_fixture; build_fixture(Path(os.environ["VIEWER_EVIDENCE"]) / "comparison fixture with spaces")'
+          python scripts/visualtest/tests/check_map_viewer_browser.py \
+            --report "${VIEWER_EVIDENCE}/comparison fixture with spaces/comparison with spaces/report.html" \
+            --output "${VIEWER_EVIDENCE}/comparison-browser-check.json" \
+            2>&1 | tee "${VIEWER_EVIDENCE}/comparison-browser-check.log"
 
       - name: Retain viewer verification evidence
         if: always()

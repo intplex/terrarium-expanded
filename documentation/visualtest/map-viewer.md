@@ -50,9 +50,11 @@ Source inventories describe a conservative batch, which can include halo and
 shared reads; an inventory link does not attribute every source record to the
 selected column. Separate replay evidence keeps its original phase and scope.
 
-Copy coordinates to retain a reproducible location. Strict before/after products,
-swipe comparison and bounded agent-query commands depend on plans 10 and 11;
-they are not provided by this viewer. Report interaction never starts Minecraft.
+Copy coordinates to retain a reproducible location. The
+[before-and-after command](comparisons.md) creates aligned delta and transition
+products with this viewer's linked panes and exact numeric inspection. A
+cross-parent swipe view is not installed; bounded agent-query commands remain
+part of plan 11. Report interaction never starts Minecraft.
 
 ## Offline assets and limits
 

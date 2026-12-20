@@ -133,8 +133,9 @@ Cursor block coordinates and the actual clamped retained-sample position are
 separate; geographic coordinates require verified Earth zoom and in-Earth bounds.
 Missing, inapplicable and pending values stay distinct from dry land or ocean.
 Linked panes share one verified grid and each layer's existing numeric scale.
-Cross-bundle comparison and generated query commands remain dependent on plans
-10 and 11. Evidence links preserve the source inventory's conservative batch
+Plan 10 adds [verified cross-bundle comparisons](../visualtest/comparisons.md)
+with signed deltas, transitions and changed regions on one compatible grid.
+Generated query commands remain dependent on plan 11. Evidence links preserve the source inventory's conservative batch
 scope, and interaction never launches a producer or game.
 
 Regional indexes may record `observedSampleWindow: [column,row,width,height]`
@@ -186,3 +187,53 @@ overlay uses only successful observed decisions. Historical bundles remain
 readable without these records. See [source quality](../visualtest/source-quality.md).
 
 Use `not-requested`, `complete`, `partial` and `failed` for new production components. Keep declared checks separate, following [existing diagnostics](../visualtest/diagnostics.md). A successful bounded batch can have pending tiles. Report planned, attempted, complete, failed, valid and missing counts with denominators. Reject incompatible or corrupt inputs and propagate failed jobs. Checks with missing support cannot pass. None of these features implicitly establishes geographic truth.
+
+## Comparison bundle v1
+
+`compare BEFORE AFTER --output DIR` verifies both retained preview indexes and
+their immutable receipt trees offline. Parent IDs, index digests and tile
+references are pinned in `comparison.json` (`kind: preview-comparison`). Complete
+single-tile and complete/partial regional previews are accepted. Bounds,
+projection, zoom, global origin, spacing, sample rule, units and field sampling
+policies must match; tile partitions may differ. Optional fields enter a
+comparison only where both parents retain them. No producer or geographic fetch
+is invoked, and neither parent is modified.
+
+The classification is `controlled` when recorded identities match except exact
+declared edits, `descriptive` when aligned changes have unresolved attribution,
+and `incompatible` when grids or policies block aligned deltas. Repeated
+`--allow-change code` or exact `preset.*` paths declare intended changes.
+Settings paths are relative to the resolved Earth biome source. Changed code
+does not permit changed seed, runtime, packs, resources or consumed geographic
+bytes. Presentation changes are reported separately. Different read sets remain
+descriptive until frozen-source proof covering their union is retained; current
+inventories do not provide that proof. `--require-controlled` returns 2 for an
+uncontrolled request. Incompatible inputs also return 2, invalid input/execution
+returns 1, and successful controlled/descriptive products return 0. Rejected
+comparisons preserve a JSON explanation without aligned products.
+
+Numeric deltas are `after - before`. Terrain and effective bed are independent
+fields; head deltas require applicable mapped water in both parents. Missing or
+inapplicable samples do not enter numeric denominators. Water presence, ocean
+mask, water kind, decoded biome IDs, coverage and support have directional
+transition tables. Counts include unchanged pairs and explicit exclusions.
+Summaries retain signed means, mean absolute changes, nearest-rank absolute
+percentiles, extrema and global coordinates.
+
+`planes.json` references bounded lossless gzip planes with little-endian signed
+int64 deltas (avoiding int32 subtraction overflow), uint32 transition indexes
+and uint8 validity codes. Shape, decoded byte length, SHA-256, units and category
+dictionaries are retained. `transitions/*.csv` contains directional counts,
+referenced by `comparison.json`; `regions.json`
+contains four-connected changed samples grouped across tile seams. Region IDs
+derive from field and ordered global row spans, preserving identity on reversal.
+Regions record half-open cell bounding boxes, count, peak, representative and
+exact row spans, ranked by count descending, absolute numeric peak descending,
+then representative row/column ascending. Symmetric signed PNGs, categorical
+change overlays and a bounded local report/viewer expose the same values.
+`reviewLocations` links the largest stored-field components to hashed parent
+planes with local row and column offsets. Build attribution uses recorded source
+bytes and runtime versions, without attesting compiled artifacts or transitive
+dependency bytes. Missing pinned startup configuration leaves historical
+regional attempts descriptive.
+These are mapped surface-model comparisons, not placed Minecraft observations.

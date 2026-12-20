@@ -22,6 +22,7 @@ The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibi
 | Inspect ocean classification, water types, heads and ocean depths | [Water maps](water-maps.md) |
 | Inspect source coverage, consumed inputs and bounded recovery replay | [Source quality](source-quality.md) |
 | Switch offline layers, navigate coordinates and inspect retained samples | [Local map viewer](map-viewer.md) |
+| Compare retained previews, input attribution and connected terrain changes | [Before-and-after comparisons](comparisons.md) |
 
 Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/visualtest/cli.py), from the repository root:
 

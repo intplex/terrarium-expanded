@@ -16,6 +16,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `preview --scenario ID-OR-PATH --output DIR` | Sample bounded production terrain and default topography in plain Java; `--layers none` retains numeric planes alone; no world |
 | `preview --plan-only` / `preview --resume DIR --max-tiles N` | Freeze an offline regional grid, then sample at most N pending tiles with one shared JVM/cache per batch; default one |
 | `render PREVIEW --output DIR` | Verify stored numeric planes and redraw selected layers with the offline map viewer using Python only |
+| `compare BEFORE AFTER --output DIR` | Verify and compare retained preview grids offline; `--allow-change` declares exact intended edits and `--require-controlled` enforces attribution |
 | `capture --run PATH --request JSON` | Request a real screenshot in an active review |
 | `finish --run PATH` | Save and close an active review normally |
 | `analyze --run PATH --finding-id ...` | Explain retained terrain by component; optional `--case`, `--geography` and `--expectations` add focused analysis |
@@ -42,6 +43,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `lib/water_renderer.py`, `lib/water_report.py` | Ocean masks, water types, heads, ocean depth, observed-neighbour boundaries and visible support uncertainty |
 | `lib/source_quality.py`, `lib/quality.py` | Frozen bounded replay planning, consumed-input receipt validation, coverage/recovery maps and exact observation links |
 | `lib/map_viewer.py`, `assets/map-viewer.js`, `assets/map-viewer.css` | Verified sample chunks, raster pyramids and the local layer viewer with bounded browser caches |
+| `lib/preview_compare.py`, `lib/preview_identity.py`, `lib/comparison_report.py` | Offline aligned deltas, strict preview input identity, transitions, seam-spanning regions and lossless comparison maps/reports |
 | `java/`, `common/src/preview/java/` | Shared test-tool scenario resolution and standalone worker; excluded from production JARs |
 | `lib/outcomes.py` | Separate component explanations, supported metrics and explicit expectation evaluation |
 | `lib/geography.py` | Opt-in structure-masked discontinuities, mapped plateaus, documented shoreline classification and derived figures |

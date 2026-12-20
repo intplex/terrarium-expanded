@@ -443,7 +443,7 @@
     return manifest.dataTiles.find((tile) => column >= tile.window[0] && row >= tile.window[1] &&
       column < tile.window[0] + tile.window[2] && row < tile.window[1] + tile.window[3]);
   }
-  const fieldLabels = [
+  const fieldLabels = manifest.fieldLabels || [
     ["terrainY", "Terrain Y (before mapped bed)"], ["effectiveSolidTopY", "Effective mapped bed Y"],
     ["mappedWaterType", "Mapped water type"], ["mappedWaterStatus", "Mapped candidate status"],
     ["mappedWaterSurfaceY", "Stored mapped head Y"], ["displayedWaterSurfaceY", "Eligible mapped head Y"],
