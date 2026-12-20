@@ -18,6 +18,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `render PREVIEW --output DIR` | Verify stored numeric planes and redraw selected layers with the offline map viewer using Python only |
 | `compare BEFORE AFTER --output DIR` | Verify and compare retained preview grids offline; `--allow-change` declares exact intended edits and `--require-controlled` enforces attribution |
 | `inspect BUNDLE` | Query retained numbers as one JSON object; select points, transects, rectangles or ranked leads, with pinned continuation and explicit checks |
+| `verify PREVIEW --block-bounds ... --output DIR FLAGS` | Opt-in dedicated-server runner foundation; pending scientific probe flags reject before launch |
 | `capture --run PATH --request JSON` | Request a real screenshot in an active review |
 | `finish --run PATH` | Save and close an active review normally |
 | `analyze --run PATH --finding-id ...` | Explain retained terrain by component; optional `--case`, `--geography` and `--expectations` add focused analysis |
@@ -45,7 +46,8 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `lib/source_quality.py`, `lib/quality.py` | Frozen bounded replay planning, consumed-input receipt validation, coverage/recovery maps and exact observation links |
 | `lib/map_viewer.py`, `assets/map-viewer.js`, `assets/map-viewer.css` | Verified sample chunks, raster pyramids and the local layer viewer with bounded browser caches |
 | `lib/preview_compare.py`, `lib/preview_identity.py`, `lib/comparison_report.py` | Offline aligned deltas, strict preview input identity, transitions, seam-spanning regions and lossless comparison maps/reports |
-| `lib/inspect_data.py`, `lib/inspect_query.py`, `lib/inspect_ranks.py`, `lib/inspect_results.py` | Verified bounded offline readers, query/paging protocol, ranked leads and fixture adapters for future parity/verification producers |
+| `lib/inspect_data.py`, `lib/inspect_query.py`, `lib/inspect_ranks.py`, `lib/inspect_results.py` | Verified bounded offline readers, query/paging protocol, ranked leads and retained verification/parity adapters |
+| `lib/verification.py`, `lib/verification_inputs.py` | Explicit probe registration, strict retained-input derivation, bounded fresh-server execution and durable lifecycle publication |
 | `java/`, `common/src/preview/java/` | Shared test-tool scenario resolution and standalone worker; excluded from production JARs |
 | `lib/outcomes.py` | Separate component explanations, supported metrics and explicit expectation evaluation |
 | `lib/geography.py` | Opt-in structure-masked discontinuities, mapped plateaus, documented shoreline classification and derived figures |
@@ -64,7 +66,22 @@ one JSON object at normal and debug logging levels. Its ranked selections cap
 work at 262,144 retained cells and returned pages at 1,000 records. Local report
 viewers can copy PowerShell or POSIX sh point-query commands; those commands
 remain suggestions until explicitly run. Verification/parity fixture readers
-do not install their pending producers.
+do not install scientific measurements. The verification runner foundation is
+installed; scientific probe producers remain pending plans 13–18, and parity
+production remains pending plan 19.
+
+The [Minecraft verification guide](../../documentation/visualtest/minecraft-verification.md)
+describes `verify`, its strict parent/input hash checks, bounds and halo budgets,
+runtime configuration staging and retained failures. All six scientific flags
+currently reject before launch. Private synthetic lifecycle acceptance uses
+`tests/check_verification_server.py` and an existing accepted EULA to launch one
+fresh dedicated server; it cannot establish a terrain conclusion. The
+`VerificationSession` observer protocol and its Fabric entrypoint live only in
+`fabric/src/serverVisualTest/`. Requested observers share the
+`server-post-tick-after-full-v1` phase with FULL chunks and held tickets, before
+rendering/serialization. Timed fluids and paired aquifer control await their
+measurement plans. Ordinary map-only and diagnostic runs retain their existing
+observer behavior.
 
 The [preview guide](../../documentation/visualtest/java-preview.md),
 [regional preview guide](../../documentation/visualtest/regional-previews.md) and

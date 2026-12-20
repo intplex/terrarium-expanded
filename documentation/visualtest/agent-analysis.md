@@ -22,8 +22,10 @@ A directory must contain one supported entry point: `preview.json` for a
 single or regional preview, or `comparison.json` for aligned changes. Their
 schema versions, frozen plan, receipt references, hashes, numeric shapes and
 validity policies are checked before values are exposed. The result readers
-for `verification.json` and `parity.json` currently target explicit fixtures;
-producer integration remains pending in plans 12 and 19.
+for scientific `verification.json` and `parity.json` observations currently
+target explicit fixtures. The [verification runner foundation](minecraft-verification.md)
+is installed; scientific records await the measurement probes in plans 13–18,
+and parity production remains pending plan 19.
 
 With no selection, `inspect` returns a summary, available fields and ranks,
 coverage and parent outcomes. It returns no sample records. `--at`,
@@ -153,9 +155,11 @@ placed-fluid change or geographic error.
 most 33 × 33 blocks, and an argument list that reproduces the point query. For
 coarse inputs, `nextStep: finer-sampling-first` requests spacing one first.
 At spacing one it includes suggested verification arguments, marked
-`integrationStatus: pending-plan-12`. These are retained suggestions, not an
-installed `verify` command or authorization to launch a game. Water leads can
-include the proposed `--water-placement` argument.
+`integrationStatus: pending-plan-12`. This retained status label predates the
+runner foundation; scientific follow-ups remain unavailable until their probe
+is implemented. Suggestions do not authorize or launch a game. Water leads can
+include the reserved `--water-placement` argument, which currently rejects
+before launch.
 
 ## Continue a result and retain evidence
 
@@ -247,5 +251,7 @@ record type and evidence phase. A `cave-path`, `structure-start`,
 tick and game time. A `fluid-interval` requires increasing start/end ticks and
 both game times. Parity fixtures retain `model-parity` or
 `placement-difference` observations. These distinct records do not substitute
-for one another. Plans 12 and 19 must establish real producer integration
-before these fixtures can be claimed as runtime acceptance.
+for one another. The verification runner's synthetic lifecycle evidence does
+not establish those scientific records. Their measurement plans and plan 19
+must establish real producer integration before these fixtures can be claimed
+as scientific runtime acceptance.

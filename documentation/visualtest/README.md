@@ -24,6 +24,7 @@ The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibi
 | Switch offline layers, navigate coordinates and inspect retained samples | [Local map viewer](map-viewer.md) |
 | Compare retained previews, input attribution and connected terrain changes | [Before-and-after comparisons](comparisons.md) |
 | Query retained samples, rank investigation leads or evaluate explicit checks | [Offline agent analysis](agent-analysis.md) |
+| Develop opt-in Minecraft measurements with retained preview inputs | [Minecraft verification runner](minecraft-verification.md) |
 
 Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/visualtest/cli.py), from the repository root:
 

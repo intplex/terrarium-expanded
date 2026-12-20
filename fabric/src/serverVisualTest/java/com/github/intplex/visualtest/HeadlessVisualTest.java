@@ -43,6 +43,7 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
     private RegionBounds renderBounds;
     private List<ChunkPos> chunks = List.of();
     private List<VisualTestObservers.Observer> observers = List.of();
+    private VerificationSession verification;
     private volatile boolean stopping;
     private volatile boolean observationsComplete;
     private volatile boolean stopped;
@@ -86,12 +87,17 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
             boolean calibrate = scenario.request().has("rendererCalibration") && scenario.request().get("rendererCalibration").getAsBoolean();
             renderBounds = calibrate ? RendererCalibration.renderBounds(bounds) : bounds;
             SquaremapCollector.configure(renderBounds, run);
-            observers = VisualTestObservers.discover();
+            verification = VerificationSession.load(run, bounds, scenario.request(), scenario.resolvedPreset());
+            // Verification installs only explicitly selected probes. Legacy extension discovery belongs to run/survey.
+            observers = verification == null ? VisualTestObservers.discover() : List.of();
             for (var observer : observers) observer.beforeWorldLoad(run, scenario.request(), scenario.resolvedPreset());
             assertion("setup", true, "validated scenario and pre-world staging", "validated", "scenario.json");
             checkpoint("profile");
             LifecycleEvent.SERVER_STARTED.register(this::start);
-            TickEvent.SERVER_POST.register(server -> tick.set(server.getTickCount()));
+            TickEvent.SERVER_POST.register(server -> {
+                tick.set(server.getTickCount());
+                if (verification != null) verification.afterTick(server, bounds, chunks);
+            });
             LifecycleEvent.SERVER_STOPPED.register(this::stopped);
         } catch (Throwable failure) {
             fail(failure);
@@ -199,6 +205,18 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
             checkpoint("generation");
             RegionGeneration.generate(execution, chunks, concurrency, deadline("generationTicks", 20 * 600), region);
             assertion("all-requested-chunks-full", true, bounds.requestedChunkCount(), region.getAsJsonObject("completion").get("completed_chunk_count"), "manifest.json#region");
+            if (verification != null) {
+                checkpoint("verification");
+                verification.arm();
+                JsonObject observed = verification.finish(execution);
+                JsonObject receipt = new JsonObject();
+                receipt.addProperty("path", "verification-observations.json");
+                receipt.addProperty("sha256", FoundationFiles.sha256(run.resolve("verification-observations.json")));
+                receipt.add("phase", observed.get("phase")); receipt.add("tick", observed.get("tick"));
+                receipt.add("gameTime", observed.get("gameTime")); receipt.add("status", observed.get("status"));
+                manifest.add("verification", receipt);
+                assertion("verification-observers", true, "requested post-FULL observations", observed.get("probes"), "verification-observations.json");
+            }
             JsonArray observations = new JsonArray(); manifest.add("observations", observations);
             for (var observer : observers) observations.add(execution.<JsonObject>compute(s -> {
                 try {

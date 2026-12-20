@@ -69,13 +69,16 @@ def scriptTest = tasks.register('visualTestScriptTest') {
         rootProject.file('scripts/visualtest/gradle/visual-atomic-publication.groovy'),
         rootProject.file('scripts/visualtest/gradle/visual-review-finalizer.groovy'),
         rootProject.file('scripts/visualtest/gradle/visual-server-finalizer.groovy'),
+        rootProject.file('scripts/visualtest/gradle/verification-runtime-configuration.groovy'),
         rootProject.file('scripts/visualtest/gradle/visual-report.gradle'),
         rootProject.file('scripts/visualtest/tests/test_publication.groovy'),
         rootProject.file('scripts/visualtest/tests/test_finalizer.groovy'),
-        rootProject.file('scripts/visualtest/tests/test_server_finalizer.groovy')
+        rootProject.file('scripts/visualtest/tests/test_server_finalizer.groovy'),
+        rootProject.file('scripts/visualtest/tests/test_verification_runtime_configuration.groovy')
     )
     doLast {
-        ['test_publication.groovy', 'test_finalizer.groovy', 'test_server_finalizer.groovy'].each { name ->
+        ['test_publication.groovy', 'test_finalizer.groovy', 'test_server_finalizer.groovy',
+            'test_verification_runtime_configuration.groovy'].each { name ->
             def binding = new Binding([args: [rootProject.projectDir.absolutePath] as String[]])
             new GroovyShell(this.class.classLoader, binding).evaluate(
                 rootProject.file("scripts/visualtest/tests/${name}")
@@ -147,7 +150,12 @@ sourceSets.test {
     runtimeClasspath += sourceSets.gametest.output
     runtimeClasspath += sourceSets.gametest.compileClasspath
 }
-def runId = DateTimeFormatter.ofPattern('yyyyMMdd-HHmmss').withZone(ZoneOffset.UTC).format(Instant.now()) + '-' + UUID.randomUUID().toString().substring(0, 8)
+def verificationProperty = providers.gradleProperty('visualTestVerificationRequest')
+def runIdProperty = providers.gradleProperty('visualTestRunId')
+if (runIdProperty.isPresent() && (!verificationProperty.isPresent() || !(runIdProperty.get() ==~ /[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}/))) {
+    throw new GradleException('visualTestRunId requires an explicit verification request and a bounded filesystem-safe ID')
+}
+def runId = runIdProperty.getOrElse(DateTimeFormatter.ofPattern('yyyyMMdd-HHmmss').withZone(ZoneOffset.UTC).format(Instant.now()) + '-' + UUID.randomUUID().toString().substring(0, 8))
 def runsRoot = rootProject.layout.buildDirectory.dir('visual-tests').get().asFile.canonicalFile
 def runDirectory = new File(runsRoot, runId).canonicalFile
 def runtimeDirectory = new File(runDirectory, 'runtime').canonicalFile
@@ -183,6 +191,12 @@ if (requestedBackend != 'auto' && requestedBackend != resolvedBackend) {
 if (requestedBackend == 'auto' && resolvedBackend != automaticBackend) {
     throw new GradleException('Auto backend resolution differs from the requested operations')
 }
+if (verificationProperty.isPresent() && (resolvedBackend != 'server' || screenshotsRequested || liveReview
+        || !providers.gradleProperty('visualTestMapOnly').getOrElse('false').toBoolean()
+        || providers.gradleProperty('visualTestSourceProvenance').getOrElse('false').toBoolean()
+        || structuresProperty.isPresent())) {
+    throw new GradleException('Verification requires the dedicated server, map-only mode and the retained scenario settings without unrelated observers or overrides')
+}
 def selectedTaskName = resolvedBackend == 'server' ? 'runVisualTestServer' : 'runClientGameTest'
 
 // Shared helpers compile in a separate server test mod, outside production JARs.
@@ -199,6 +213,7 @@ sourceSets {
         java.include 'com/github/intplex/visualtest/HeadlessVisualTest.java'
         java.include 'com/github/intplex/visualtest/VisualTestObservers.java'
         java.include 'com/github/intplex/visualtest/DedicatedServerExecution.java'
+        java.include 'com/github/intplex/visualtest/VerificationSession.java'
         compileClasspath += sourceSets.gametest.compileClasspath
         runtimeClasspath += sourceSets.main.runtimeClasspath
         runtimeClasspath += sourceSets.gametest.runtimeClasspath - sourceSets.gametest.output
@@ -345,6 +360,7 @@ loom.runs {
         vmArg "-Dterrarium.visualTest.runId=${runId}"
         vmArg "-Dterrarium.visualTest.projectDir=${rootProject.projectDir.absolutePath}"
         vmArg '-Dterrarium.visualTest.backend=server'
+        if (verificationProperty.isPresent()) vmArg "-Dterrarium.visualTest.verificationRequest=${new File(runDirectory, 'verification-request.json').absolutePath}"
         vmArg "-Dterrarium.visualTest.requestedBackend=${requestedBackend}"
         if (regionMode) vmArg "-Dterrarium.visualTest.scenario=${scenarioFile.absolutePath}"
         if (structuresProperty.isPresent()) vmArg "-Dterrarium.visualTest.structures=${structuresProperty.get()}"
@@ -683,6 +699,11 @@ tasks.matching { it.name in ['runClientGameTest', 'runVisualTestServer'] }.confi
                 throw new GradleException("Region scenario does not exist: ${scenarioFile}")
             }
             Files.copy(scenarioFile.toPath(), new File(runDirectory, 'scenario.json').toPath())
+            if (verificationProperty.isPresent()) {
+                def verificationInput = rootProject.file(verificationProperty.get())
+                if (!verificationInput.isFile()) throw new GradleException("Verification request does not exist: ${verificationInput}")
+                Files.copy(verificationInput.toPath(), new File(runDirectory, 'verification-request.json').toPath())
+            }
         } else if (gradle.startParameter.taskNames.any { it.tokenize(':').last() == 'regionReview' }) {
             throw new GradleException('regionReview requires -PregionScenario=<scenario.json>; use python scripts/visualtest/cli.py run for catalogue selection.')
         }
@@ -705,6 +726,20 @@ tasks.matching { it.name in ['runClientGameTest', 'runVisualTestServer'] }.confi
         }
         Files.createDirectory(runtimeDirectory.toPath())
         Files.copy(eulaSource.toPath(), new File(runtimeDirectory, 'eula.txt').toPath())
+        if (verificationProperty.isPresent()) {
+            def stageConfiguration = new GroovyShell(this.class.classLoader).evaluate(
+                rootProject.file('scripts/visualtest/gradle/verification-runtime-configuration.groovy'))
+            def configurationReceipt = stageConfiguration(rootProject.file(verificationProperty.get()).toPath(), runtimeDirectory.toPath())
+            def stagedRequest = new File(runDirectory, 'verification-request.json')
+            def stagedRequestHash = HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(Files.readAllBytes(stagedRequest.toPath())))
+            if (configurationReceipt.requestSha256 != stagedRequestHash) {
+                throw new GradleException('Verification request changed after launcher staging')
+            }
+            def launchFile = new File(runDirectory, 'launch.json')
+            def launch = new JsonSlurper().parse(launchFile)
+            launch.verificationRuntimeConfiguration = configurationReceipt
+            writeJson(launchFile, launch)
+        }
         if (regionMode) {
             def tool = squaremapArtifact.singleFile
             def actualHash = MessageDigest.getInstance('SHA-256').digest(Files.readAllBytes(tool.toPath()))

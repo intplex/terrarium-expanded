@@ -642,7 +642,7 @@ def run_inspection(args):
         if records:
             finding.update(records[0])
             finding["status"] = (
-                "observed"
+                records[0]["status"]
                 if evaluation["status"] == "not_requested"
                 else evaluation["status"]
             )

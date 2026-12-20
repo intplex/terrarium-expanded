@@ -1,0 +1,77 @@
+name: Visualtest verification runner
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/visualtest-verification.yml"
+      - "scripts/visualtest/**"
+      - "fabric/**"
+      - "common/**"
+      - "*.gradle"
+      - "gradle/**"
+      - "documentation/visualtest-expansion/12-minecraft-verification.md"
+      - "gradle.properties"
+  push:
+    paths:
+      - ".github/workflows/visualtest-verification.yml"
+      - "scripts/visualtest/**"
+      - "fabric/**"
+      - "common/**"
+      - "*.gradle"
+      - "gradle/**"
+      - "gradle.properties"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visualtest-verification-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  synthetic-lifecycle:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify inputs, no-launch paths and lifecycle failures without Minecraft
+        run: python -m unittest discover -s scripts/visualtest/tests -p 'test_verification*.py' -v
+      - name: Verify existing offline inspection readers
+        run: python -m unittest discover -s scripts/visualtest/tests -p 'test_inspect*.py' -v
+
+  server-protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile headless observer dispatch and run bounded Java fixtures
+        run: bash gradlew --console=plain :fabric:test --tests '*VerificationSessionTest' --tests '*HeadlessVisualTestTest' --tests '*RegionGenerationTest'
+      - name: Verify disabled-backend compatibility and finalizers
+        run: python scripts/visualtest/cli.py check --group gradle
+      - name: Retain Java test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-protocol-${{ github.run_id }}-${{ github.run_attempt }}
+          path: fabric/build/test-results/test/
+          if-no-files-found: warn
+          retention-days: 5

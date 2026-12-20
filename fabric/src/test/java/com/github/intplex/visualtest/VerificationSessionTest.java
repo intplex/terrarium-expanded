@@ -1,0 +1,138 @@
+package com.github.intplex.visualtest;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.*;
+
+class VerificationSessionTest {
+    @TempDir Path temporary;
+    private final RegionBounds bounds = new RegionBounds(-17, -1, 1, 17, 1, 10, -8, 8, "block-bounds");
+
+    @Test void requestsMustNameInstalledProbesAndCannotDuplicateThem() {
+        assertThrows(IllegalArgumentException.class, () -> prepare(request(), List.of(VerificationSession.synthetic())));
+        assertThrows(IllegalArgumentException.class, () -> prepare(request("water-placement"), List.of(VerificationSession.synthetic())));
+        assertThrows(IllegalArgumentException.class, () -> prepare(request("synthetic", "synthetic"), List.of(VerificationSession.synthetic())));
+        assertThrows(IllegalArgumentException.class, () -> prepare(request("synthetic"), List.of(VerificationSession.synthetic(), VerificationSession.synthetic())));
+    }
+
+    @Test void syntheticObserversCannotBeSelectedAsScientificMeasurements() {
+        JsonObject request = request("synthetic"); request.remove("testOnly");
+        var failure = assertThrows(IllegalArgumentException.class, () -> prepare(request, List.of(VerificationSession.synthetic())));
+        assertTrue(failure.getMessage().contains("private lifecycle"));
+    }
+
+    @Test void boundsHaloAndTickBudgetMustMatchTheGeneratedScenario() {
+        JsonObject wrongBounds = request("synthetic"); wrongBounds.getAsJsonObject("blockBounds").addProperty("minX", -16);
+        assertThrows(IllegalArgumentException.class, () -> prepare(wrongBounds, List.of(VerificationSession.synthetic())));
+        JsonObject wrongHalo = request("synthetic"); wrongHalo.addProperty("haloChunks", 2);
+        assertThrows(IllegalArgumentException.class, () -> prepare(wrongHalo, List.of(VerificationSession.synthetic())));
+        JsonObject ticks = request("synthetic"); ticks.addProperty("fluidTicks", 1);
+        assertThrows(IllegalArgumentException.class, () -> prepare(ticks, List.of(VerificationSession.synthetic())));
+    }
+
+    @Test void requestedObserversShareOneImmutableInitialPhaseAndUnrequestedObserversDoNotRun() {
+        AtomicInteger unrequested = new AtomicInteger();
+        var ignored = new VerificationSession.Probe() {
+            @Override public String id() { return "unrequested"; }
+            @Override public JsonObject capture(VerificationSession.Context context) { unrequested.incrementAndGet(); return new JsonObject(); }
+        };
+        JsonObject request = request("synthetic-one", "synthetic-two");
+        var session = prepare(request, List.of(VerificationSession.synthetic("synthetic-one"), ignored, VerificationSession.synthetic("synthetic-two")));
+        request.getAsJsonObject("blockBounds").addProperty("minX", 200);
+        JsonObject result = session.capture(context(true));
+        assertEquals("complete", result.get("status").getAsString());
+        assertEquals(-17, result.getAsJsonObject("blockBounds").get("minX").getAsInt());
+        assertEquals(0, unrequested.get());
+        assertEquals(2, result.getAsJsonObject("probes").size());
+        for (String id : List.of("synthetic-one", "synthetic-two")) {
+            JsonObject probe = result.getAsJsonObject("probes").getAsJsonObject(id);
+            assertEquals(VerificationSession.PHASE, probe.get("phase").getAsString());
+            assertEquals(123, probe.get("tick").getAsInt());
+            assertEquals(456L, probe.get("gameTime").getAsLong());
+        }
+    }
+
+    @Test void observerExceptionsRemainFailedWhileOtherRequestedObservationsAreRetained() {
+        var session = prepare(request("synthetic-exception", "synthetic"), List.of(
+            VerificationSession.synthetic("synthetic-exception"), VerificationSession.synthetic()));
+        JsonObject result = session.capture(context(true));
+        assertEquals("failed", result.get("status").getAsString());
+        JsonObject probes = result.getAsJsonObject("probes");
+        assertEquals("failed", probes.getAsJsonObject("synthetic-exception").get("status").getAsString());
+        assertTrue(probes.getAsJsonObject("synthetic-exception").get("error").getAsString().contains("Injected"));
+        assertEquals("complete", probes.getAsJsonObject("synthetic").get("status").getAsString());
+    }
+
+    @Test void aMissingFullChunkIsAnObservationFailureWithNoNegativeScientificResult() {
+        var session = prepare(request("synthetic"), List.of(VerificationSession.synthetic()));
+        JsonObject result = session.capture(context(false));
+        assertEquals("failed", result.get("status").getAsString());
+        JsonObject outcome = result.getAsJsonObject("probes").getAsJsonObject("synthetic");
+        assertFalse(outcome.has("evidence"));
+        assertTrue(outcome.get("error").getAsString().contains("non-FULL"));
+    }
+
+    @Test void nullObservationsFailAndMutableProbeCopiesCannotAlterLaterReaders() {
+        var changing = new VerificationSession.Probe() {
+            @Override public String id() { return "changing"; }
+            @Override public JsonObject capture(VerificationSession.Context context) {
+                context.footprint().addProperty("complete", false);
+                context.region().addProperty("halo_chunks", 99);
+                return null;
+            }
+        };
+        JsonObject result = prepare(request("changing", "synthetic"), List.of(changing, VerificationSession.synthetic())).capture(context(true));
+        assertEquals("failed", result.get("status").getAsString());
+        assertEquals("complete", result.getAsJsonObject("probes").getAsJsonObject("synthetic").get("status").getAsString());
+        assertTrue(result.getAsJsonObject("footprint").get("complete").getAsBoolean());
+    }
+
+    @Test void aSessionCanOnlyBeArmedOnce() {
+        var session = prepare(request("synthetic"), List.of(VerificationSession.synthetic()));
+        session.arm(); assertThrows(IllegalArgumentException.class, session::arm);
+    }
+
+    @Test void resourceReadFailureRetainsEverySuccessfulInitialProbeObservation() {
+        var session = prepare(request("synthetic-one", "synthetic-two"), List.of(
+            VerificationSession.synthetic("synthetic-one"), VerificationSession.synthetic("synthetic-two")));
+        JsonObject result = session.captureWithResources(context(true), () -> {
+            throw new java.io.IOException("Injected missing active resource");
+        });
+        assertEquals("failed", result.get("status").getAsString());
+        assertTrue(result.get("resourceFailure").getAsString().contains("Injected missing active resource"));
+        assertTrue(result.getAsJsonArray("resources").isEmpty());
+        assertEquals(123, result.get("tick").getAsInt());
+        for (String id : List.of("synthetic-one", "synthetic-two")) {
+            JsonObject outcome = result.getAsJsonObject("probes").getAsJsonObject(id);
+            assertEquals("complete", outcome.get("status").getAsString());
+            assertTrue(outcome.getAsJsonObject("evidence").get("full").getAsBoolean());
+        }
+    }
+
+    private VerificationSession.Context context(boolean full) {
+        JsonObject footprint = new JsonObject(); footprint.addProperty("complete", full);
+        footprint.addProperty("requested_chunk_count", bounds.requestedChunkCount());
+        footprint.addProperty("completed_chunk_count", bounds.requestedChunkCount() - (full ? 0 : 1));
+        return new VerificationSession.Context(null, temporary, bounds.toJson(), footprint, 123, 456L);
+    }
+
+    private JsonObject request(String... ids) {
+        JsonObject request = new JsonObject(); request.addProperty("schemaVersion", 1);
+        request.addProperty("kind", "minecraft-verification-request"); request.addProperty("id", "verify-test");
+        JsonObject selected = new JsonObject();
+        for (String key : List.of("minX", "minZ", "maxXExclusive", "maxZExclusive")) selected.add(key, bounds.toJson().getAsJsonObject("interior").get(key));
+        request.add("blockBounds", selected); request.addProperty("haloChunks", 1);
+        request.addProperty("testOnly", true); JsonArray probes = new JsonArray();
+        for (String id : ids) probes.add(id); request.add("probes", probes);
+        return request;
+    }
+
+    private VerificationSession prepare(JsonObject request, List<VerificationSession.Probe> probes) {
+        return VerificationSession.prepare(temporary, request, "run-test", "a".repeat(64), bounds, probes);
+    }
+}

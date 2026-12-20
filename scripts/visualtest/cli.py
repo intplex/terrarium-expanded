@@ -230,6 +230,56 @@ def status(args: argparse.Namespace) -> int:
     return gradle(args, [":fabric:visualTestStatus"])
 
 
+def verify(args: argparse.Namespace) -> int:
+    from verification import execute_verification, select_probes
+    from preview_bundle import BOUND_KEYS
+
+    probes = [
+        name
+        for name in ("water-placement", "caves", "aquifers", "vegetation", "structures")
+        if getattr(args, name.replace("-", "_"))
+    ]
+    if args.fluid_ticks is not None:
+        probes.append("fluid-updates")
+        if args.fluid_ticks <= 0:
+            raise CommandError("--fluid-ticks must be positive")
+    select_probes(probes, fluid_ticks=args.fluid_ticks or 0)
+    if args.visual_tests == "false":
+        raise CommandError("Minecraft verification is disabled by --visual-tests false")
+    eula = args.eula or (
+        PROJECT_ROOT / "eula.txt"
+        if (PROJECT_ROOT / "eula.txt").is_file()
+        else PROJECT_ROOT / "build/visual-test-config/eula.txt"
+    )
+
+    def launch(scenario, request, run_id):
+        settings = {
+            "regionScenario": str(scenario),
+            "visualTestBackend": "server",
+            "visualTestRequestedBackend": "server",
+            "visualTestScreenshots": "false",
+            "visualTestMapOnly": "true",
+            "visualTestEulaFile": str(eula),
+            "visualTestVerificationRequest": str(request),
+            "visualTestRunId": run_id,
+        }
+        return gradle(
+            args, [":fabric:regionReview"], settings
+        ), PROJECT_ROOT / "build/visual-tests" / run_id
+
+    return execute_verification(
+        PROJECT_ROOT,
+        args.preview,
+        args.output,
+        dict(zip(BOUND_KEYS, args.block_bounds)),
+        probes=probes,
+        halo_chunks=args.halo_chunks,
+        fluid_ticks=args.fluid_ticks or 0,
+        eula=eula,
+        launch=launch,
+    )
+
+
 def preview(args: argparse.Namespace) -> int:
     """Sample production terrain without a server, client or world directory."""
     from preview import execute_preview
@@ -858,6 +908,60 @@ def parser() -> argparse.ArgumentParser:
         help="Exit 0 passed, 2 unresolved/no checks, 3 failed; invalid input exits 1",
     )
     command.set_defaults(handler=inspect)
+
+    command = commands.add_parser(
+        "verify",
+        help="Opt-in Minecraft verification of explicit preview bounds; probes require their implementation",
+        description="Validate retained preview inputs and run implemented measurements in one fresh dedicated server. "
+        "Plans 13–18 install scientific probes; this runner currently rejects those flags before launch.",
+    )
+    command.add_argument(
+        "preview", type=input_path, help="Retained numeric preview directory"
+    )
+    command.add_argument(
+        "--block-bounds",
+        required=True,
+        type=int,
+        nargs=4,
+        metavar=("X0", "Z0", "X1", "Z1"),
+        help="Nonempty half-open selection inside the parent, at most 512 blocks per axis",
+    )
+    command.add_argument(
+        "--output",
+        type=input_path,
+        required=True,
+        help="New independent evidence directory",
+    )
+    command.add_argument(
+        "--halo-chunks",
+        type=int,
+        default=2,
+        help="Declared generation halo, 0..8 (default 2)",
+    )
+    command.add_argument(
+        "--eula",
+        type=input_path,
+        help="Existing accepted EULA file; never accepted automatically",
+    )
+    for name, plan in (
+        ("water-placement", 18),
+        ("caves", 13),
+        ("aquifers", 14),
+        ("vegetation", 15),
+        ("structures", 16),
+    ):
+        command.add_argument(
+            "--" + name,
+            action="store_true",
+            help=f"Request {name} measurement (pending plan {plan})",
+        )
+    command.add_argument(
+        "--fluid-ticks",
+        type=int,
+        help="Request N positive observed server ticks (pending plan 17)",
+    )
+    build_options(command)
+    command.set_defaults(handler=verify)
 
     command = commands.add_parser(
         "run", help="Generate a fresh world and overhead maps; screenshots are opt-in"

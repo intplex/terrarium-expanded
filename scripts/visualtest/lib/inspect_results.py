@@ -174,6 +174,7 @@ class ResultSource(InspectionSource):
         point = result["sampled"]
         observation = self._records.get((point["x"], point["z"]))
         if observation is None:
+            result["status"] = "missing"
             result["sampled"] = None
             reason = (self.probe_status or {}).get("reason", "observation-not-retained")
             result["missingReasons"] = {name: reason for name in result["fields"]}

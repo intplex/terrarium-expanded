@@ -1,12 +1,17 @@
 # 12 · Opt-in Minecraft verification runner
 
-**Status** — Proposed. Requires [headless Squaremap](01-headless-squaremap.md) and [Java preview](03-java-preview.md). Read the [handoff index](README.md) and [contract](contract.md). Use a synthetic probe for lifecycle tests, then [18](18-water-placement.md) for the first integrated run.
+**Status** — Runner foundation implemented. The [operator guide](../visualtest/minecraft-verification.md) describes retained-input validation, the dedicated-server observer lifecycle and evidence publication. All six scientific probe flags below remain unavailable until plans 13–18 implement their measurements; unsupported requests fail before launch. Synthetic observers exercise lifecycle plumbing only. Requires [headless Squaremap](01-headless-squaremap.md) and [Java preview](03-java-preview.md). Read the [handoff index](README.md) and [contract](contract.md). Use [18](18-water-placement.md) for the first scientific integration.
 
 ## Outcome
 
 Let a reviewer pick a small rectangle from a preview and request specific measurements in real Minecraft. Keep the cost visible. `preview`, `render`, `compare`, `inspect` and `parity` must never start a world, even when data is missing. Existing `run` and `survey` retain their own generation and diagnostic behaviour.
 
-## Proposed interface
+## Scientific interface reserved for plans 13–18
+
+The following example is the target interface. It currently rejects the pending
+measurement flags without starting a world. Use `verify --help` for installed
+behavior and the private acceptance helper described in the operator guide for
+synthetic lifecycle verification.
 
 ```console
 python scripts/visualtest/cli.py verify documentation/visualtest/evidence/preview-a --block-bounds -32 -32 32 32 --water-placement --fluid-ticks 100 --output documentation/visualtest/evidence/check-a
@@ -54,3 +59,90 @@ sequenceDiagram
 ## Acceptance
 
 Check no-launch paths for every offline command, no flag, bad bounds, unsupported profile, oversized budget and missing EULA. Exercise each implemented flag alone, then combine two without extra primary worlds. Confirm exactly two worlds only when aquifer comparison is selected. Inject missing FULL chunks, observer exceptions, incomplete evidence and failed shutdown. Verify a nonzero result, retained failures and no leaked server. Re-run the existing map-only and diagnostic checks. Verify legacy `--structures on|off|scenario` semantics remain unchanged.
+
+## Implementation verification — 2026-12-20
+
+The runner foundation is installed with no enabled scientific probes. The
+public `verify` command requires explicit bounds and an implemented measurement;
+empty requests, the six pending measurements, screenshots, live review and
+unknown flags reject before launch. Existing `run`/`survey` structure-generation
+settings and their diagnostic paths remain unchanged.
+
+Automated acceptance is established by
+[retained-input tests](../../scripts/visualtest/tests/test_verification_inputs.py),
+[Python CLI/lifecycle tests](../../scripts/visualtest/tests/test_verification.py),
+[Java observer tests](../../fabric/src/test/java/com/github/intplex/visualtest/VerificationSessionTest.java)
+and the existing
+[headless lifecycle tests](../../fabric/src/test/java/com/github/intplex/visualtest/HeadlessVisualTestTest.java).
+These cover bounded selections, pack/settings/hash integrity, unmatched preview
+samples, combined synthetic observers, missing FULL coverage, observer failures,
+incomplete evidence and later shutdown failure. A complete synthetic result
+establishes lifecycle behavior and supplies no scientific terrain conclusion.
+
+The opt-in
+[real-server acceptance helper](../../scripts/visualtest/tests/check_verification_server.py)
+completed a Windows generated-world pilot with two requested synthetic observers
+in one dedicated server. The retained result is
+[`pilot-005/verification.json`](../visualtest/evidence/verification-12-20261220/pilot-005/verification.json),
+with run ID `verify-43860a9e02a94fe5be29fc83acb6e50e-primary`.
+The recorded command used an existing accepted `eula.txt`; it did not accept
+the EULA. The sandbox required a writable JVM temporary directory. The
+successful launch used online dependency resolution, without `--offline`:
+
+```powershell
+$env:JAVA_TOOL_OPTIONS = '-Djava.io.tmpdir=C:/SSD-dev/github-repos/terrarium-expanded/build/java-tmp'
+python scripts/visualtest/tests/check_verification_server.py --preview documentation/visualtest/evidence/regional-preview-20261219/small-single-verified --block-bounds -3904 -28248 -3888 -28232 --halo-chunks 2 --probes synthetic-one,synthetic-two --eula eula.txt --output documentation/visualtest/evidence/verification-12-20261220/pilot-005
+```
+
+Use a fresh output directory to repeat the pilot. Its measured results are:
+
+| Measurement | Result |
+| --- | --- |
+| Scored half-open bounds | `[-3904,-28248,-3888,-28232)`; 256 columns |
+| Generated requested footprint | 30/30 FULL chunks, including halo 2 |
+| Initial observation | Both observers at server tick 118, game time 118 |
+| Squaremap | Started tick 118; render ended 123; barrier 125; completion 126 |
+| Save and stop | Save tick 127; stop tick 127 |
+| Runtime and retained evidence | 124.687 seconds; 49 files, 3,155,856 bytes |
+| Preview coverage | 4 exact retained points matched; 252 columns unmatched |
+| Dimension/noise registry resources | Both retained byte hashes matched the preview |
+| Final outcomes | Verification `complete`; original results `passed`; launcher `success` |
+
+Existing biome fallback warnings remain in the logs. The synthetic observations
+establish common-phase dispatch, FULL coverage and the map/save/shutdown
+lifecycle; they supply no scientific terrain conclusion.
+
+The separate `observer-failure-001` acceptance used the same bounds and one
+fresh primary (`verify-8e0f317161634f889fba0f79a9821226-primary`) with
+`--probes synthetic-one,synthetic-exception`. It returned exit 1 after 143.390
+seconds. All 30 requested chunks were FULL at tick/game time 154. The first
+probe remained `complete`, the injected exception remained `failed`, and the
+original failed producer/launcher receipts were retained under
+`documentation/visualtest/evidence/verification-12-20261220/observer-failure-001/`.
+Failure-retention save completed at tick 155, tickets were released and the
+server stopped at tick 157. No map or verified saved-settings receipt was
+invented. Both real-server processes exited; remaining Java processes belonged
+to Gradle and subsequent unit checks.
+
+Earlier attempts remain preserved: pilot 001 exposed Windows long-path staging
+(fixed); pilot 002 could not resolve Squaremap offline and created no world;
+pilot 003 encountered temporary-directory access denial and was interrupted
+before world creation; pilot 004 exposed incompatible explicit expectations in
+lightweight map mode (fixed). The derived map-mode scenario now keeps its
+optional `expectations` array empty while unconditional active-profile and
+requested-FULL assertions still run.
+
+The full Python suite passed **577 checks in 160.796 seconds**. The final focused
+run passed **43 verification checks in 14.983 seconds**. The complete Fabric
+Java suite finished in **46 seconds**, with **177 passed and 4 skipped** across
+27 suites; the earlier focused invocation passed all 14 selected lifecycle and
+regression checks. The four existing symlink fixtures skipped because link
+creation is unavailable in this Windows environment. Gradle maintenance checks passed.
+All **59 PowerShell maintenance checks** passed (18 command, 24 export and 17
+status checks).
+
+The [CI workflow](../../.github/workflows/visualtest-verification.yml) configures
+Ubuntu/Windows Python fixture checks and Ubuntu Java/compatibility checks.
+That workflow has not been executed here; generated-world Linux acceptance
+remains pending. Scientific water-placement integration remains pending plan
+18, timed observations plan 17 and the second aquifer-control world plan 14.

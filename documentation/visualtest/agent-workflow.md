@@ -83,7 +83,8 @@ Use a fresh output ID and record the new code/source identities. Finer sampling
 does not imply that mutable geographic input bytes match the earlier preview.
 Only request real block diagnostics if the finer result leaves a concrete
 question. Returned verification arguments are suggestions; plan 12's `verify`
-producer is not installed by this analysis feature. No query or report action
+runner foundation is installed separately; scientific probes remain unavailable
+until their measurement plans ship. No query or report action
 launches a server, probes missing evidence or requests a screenshot.
 
 ## 4. Inspect a coordinate inside Minecraft
