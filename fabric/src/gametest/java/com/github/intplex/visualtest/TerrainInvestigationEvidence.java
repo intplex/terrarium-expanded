@@ -5,6 +5,7 @@ import com.github.intplex.earth.terrain.EarthSamplingFacade;
 import com.github.intplex.earth.terrain.TerrainSampleProvenance;
 import com.github.intplex.earth.biome.EcoregionBiomeSource;
 import com.github.intplex.earth.terrain.TerrainService;
+import com.github.intplex.earth.terrain.TerrainChunkView;
 import com.github.intplex.earth.terrain.InlandWaterChunkPostProcessor;
 import com.github.intplex.earth.terrain.MappedWaterPolicy;
 import com.github.intplex.earth.terrain.WaterBodyKind;
@@ -49,6 +50,23 @@ final class TerrainInvestigationEvidence {
     private static final String LOW_WET_TERRAIN_POLICY = "The bounded terrain-component rule also accepts a peak rise of two or three only with a positively known-wet member that is itself at least two above the cap, identical complete member medians at the cap or one below, and sixteen four-connected known-wet non-ocean cells at that ambient level reached from a direct component contact. Support lies in the intersection of every member's existing radius-six source window. Existing closure, size, perimeter and one-block shoulder guards remain. Dry small knolls cannot borrow this exception from a wet protected shoulder; missing and unknown source observations never add support.";
     private static final String PERCHED_WATER_POLICY = "Additional water_suppression removes a complete four-connected patch of at most eight raw known-wet RIVER sources spanning at most five blocks per axis above an observed lower water body. Every upper member's immutable initial mapped bed must be at or above the lower head and below its own head. The patch needs two distinct known lower wet contacts and sixteen connected known-wet donors exactly at the chosen lower head, seeded at a direct contact inside the common member radius-six source window. Known lower wet or seasonal/dry outlets are drainage, never donors. Unknown dry boundaries qualify only as modeled solid bank at or above the lower head; unknown low banks, unknown wet cells, unavailable observations and ocean reject the plan. Highest supported lower heads are tried first. Complete LAKE decisions, inferred water and altered original bands are excluded. Only the water candidate becomes NONE; every mapped bed remains unchanged. Decisions read immutable source heights, masks and initial water-analysis beds.";
     private TerrainInvestigationEvidence() { }
+
+    /** The same full-resolution production reference used by the cave-volume observer. */
+    record MappedColumn(int terrainY, int effectiveSolidTopY, boolean oceanMask,
+                        boolean inlandWaterInterior, String waterBodyKind, Integer inlandWaterY,
+                        Integer mappedWaterSurfaceY, int permittedWaterCeilingY, boolean waterDataComplete) { }
+
+    static MappedColumn mappedColumn(TerrainChunkView view, int x, int z, boolean inlandPlacement,
+                                     int seaLevel, int minY, int maxY) {
+        if (!view.inBounds(x, z)) throw new IllegalArgumentException("Mapped cave column outside Earth coverage: " + x + "," + z);
+        int solid = view.effectiveSolidTopY(x, z);
+        boolean ocean = view.oceanAt(x, z);
+        WaterBodyKind kind = view.waterBodyKind(x, z);
+        Integer inland = inlandPlacement && kind != WaterBodyKind.NONE ? view.inlandWaterSurfaceY(x, z) : null;
+        Integer surface = mappedWaterSurface(solid, seaLevel, ocean, inland);
+        return new MappedColumn(view.terrainY(x, z), solid, ocean, view.inlandWaterInteriorAt(x, z),
+            kind.toString(), inland, surface, permittedWaterCeiling(solid, surface, minY, maxY), view.waterDataComplete());
+    }
 
     static JsonObject capture(MinecraftServer server, RegionBounds bounds, Path run) {
         if (!server.isSameThread()) throw new IllegalStateException("Investigation evidence requires the server thread");
@@ -115,12 +133,10 @@ final class TerrainInvestigationEvidence {
                 writer.name("bounds"); new Gson().toJson(bounds.toJson().get("interior"), writer);
                 writer.name("columns").beginArray();
                 for (int z = bounds.minZ(); z < bounds.maxZExclusive(); z++) for (int x = bounds.minX(); x < bounds.maxXExclusive(); x++) {
-                    int solid = TerrainService.effectiveSolidTopYAtXZ(x, z);
-                    int terrain = TerrainService.terrainYAtXZ(x, z);
-                    boolean ocean = TerrainService.isOceanAtXZ(x, z);
-                    WaterBodyKind kind = TerrainService.inlandWaterKindAtXZ(x, z);
-                    Integer inland = inlandWaterPlacement && kind != WaterBodyKind.NONE ? TerrainService.inlandWaterSurfaceYAtXZ(x, z) : null;
-                    Integer surface = mappedWaterSurface(solid, profile.seaLevel(), ocean, inland);
+                    MappedColumn mapped = mappedColumn(TerrainService.chunkViewAt(x, z), x, z, inlandWaterPlacement, profile.seaLevel(), minY, maxY);
+                    int solid = mapped.effectiveSolidTopY(), terrain = mapped.terrainY();
+                    boolean ocean = mapped.oceanMask();
+                    Integer inland = mapped.inlandWaterY(), surface = mapped.mappedWaterSurfaceY();
                     Integer repairSeed = oceanRepairSeedSurface(solid, profile.seaLevel(), ocean, minY, maxY);
                     Integer inlandBandMin = inlandBandMin(solid, inland, minY, maxY);
                     var tile = EarthGenConfig.projectBlockToTerrainTile(x, z, bounds.zoom()).orElseThrow();
@@ -128,8 +144,9 @@ final class TerrainInvestigationEvidence {
                     writer.beginObject(); writer.name("x").value(x); writer.name("z").value(z);
                     writer.name("terrainY").value(terrain); writer.name("effectiveSolidTopY").value(solid);
                     writer.name("oceanMask").value(ocean);
-                    writer.name("inlandWaterInterior").value(TerrainService.isInlandWaterInteriorAtXZ(x, z));
-                    writer.name("waterBodyKind").value(kind.toString());
+                    writer.name("inlandWaterInterior").value(mapped.inlandWaterInterior());
+                    writer.name("waterBodyKind").value(mapped.waterBodyKind());
+                    writer.name("waterDataComplete").value(mapped.waterDataComplete());
                     writer.name("inlandWaterY").value(inland); writer.name("mappedWaterSurfaceY").value(surface);
                     writer.name("repairSeedSurfaceY").value(repairSeed);
                     writer.name("permittedWaterCeilingY").value(permittedWaterCeiling(solid, surface, minY, maxY));

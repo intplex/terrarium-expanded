@@ -1,8 +1,8 @@
 """Explicit Minecraft verification orchestration and retained lifecycle evidence.
 
-Scientific probes register here when implemented. The empty production registry
-is deliberate: a requested future measurement must never become an empty scan.
-The injectable registry is also the boundary used by synthetic lifecycle tests.
+Scientific probes register here when implemented. Unavailable measurements
+reject before world creation. The injectable registry is also the boundary
+used by synthetic lifecycle tests.
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ class ProbeSpec:
     test_only: bool = False
 
 
-PROBES: dict[str, ProbeSpec] = {}
+PROBES: dict[str, ProbeSpec] = {"caves": ProbeSpec("caves")}
 
 
 def _safe_path(path):
@@ -518,7 +518,17 @@ def _validate_closed(run, prepared, scenario_path, request_path, run_id):
 
 def _write_report(output, index):
     rows = "".join(
-        f"<tr><td>{escape(name)}</td><td>{escape(record['status'])}</td></tr>"
+        f"<tr><td>{escape(name)}</td><td>{escape(record['status'])}</td><td>"
+        + (
+            f'<a href="{escape(record["result"]["path"], quote=True)}">Result</a>'
+            if "result" in record
+            else ""
+        )
+        + " ".join(
+            f'<a href="{escape(item["path"], quote=True)}">{escape(Path(item["path"]).name)}</a>'
+            for item in record.get("evidence", [])
+        )
+        + "</td></tr>"
         for name, record in index["probes"].items()
     )
     failures = "".join(f"<li>{escape(message)}</li>" for message in index["failures"])
@@ -540,6 +550,106 @@ def _write_report(output, index):
         f"<details><summary>Retained original evidence</summary><ul>{links}</ul></details></html>",
         encoding="utf-8",
     )
+
+
+def _analyze_caves(output, retained, probe_dir, evidence, request, receipt, result):
+    """Verify the immutable capture before deriving any geometric claims."""
+    from cave_drainage import load_volume, write_analysis
+
+    budget = request["caves"]
+    if (
+        evidence.get("schemaVersion") != 1
+        or evidence.get("kind") != "cave-volume-evidence"
+        or evidence.get("policyVersion") != "cave-volume-v1"
+    ):
+        raise ValueError("Unsupported cave voxel evidence")
+    for key in (
+        "blockBounds",
+        "observedBounds",
+        "haloChunks",
+        "minY",
+        "maxYExclusive",
+        "voxelCount",
+        "columnCount",
+    ):
+        if evidence.get(key) != budget[key]:
+            raise ValueError(f"Cave capture differs from preflight: {key}")
+    if any(evidence.get(key) != receipt[key] for key in ("tick", "gameTime")):
+        raise ValueError("Cave capture clock differs from the common snapshot")
+    reference = evidence.get("volume")
+    if (
+        not isinstance(reference, dict)
+        or reference.get("path") != "verification/caves/volume.json.gz"
+    ):
+        raise ValueError("Cave capture requires its retained voxel runs")
+    integer(
+        reference.get("bytes"),
+        "cave compressed bytes",
+        1,
+        budget["limits"]["maxCompressedBytes"],
+    )
+    integer(
+        reference.get("decodedBytes"),
+        "cave decoded bytes",
+        1,
+        budget["limits"]["maxDecodedBytes"],
+    )
+    path = verify_reference(retained, reference)
+    if filesystem_path(path).stat().st_size != reference["bytes"]:
+        raise ValueError("Cave compressed length differs from its receipt")
+    volume = load_volume(
+        path,
+        expected_sha256=reference["sha256"],
+        expected_bounds=budget["blockBounds"],
+        expected_tick=receipt["tick"],
+    )
+    if volume.decoded_bytes != reference["decodedBytes"]:
+        raise ValueError("Cave decoded length differs from its receipt")
+    for key in ("blockBounds", "observedBounds", "haloChunks", "minY", "maxYExclusive"):
+        if volume.metadata.get(key) != budget[key]:
+            raise ValueError(f"Cave voxel header differs from preflight: {key}")
+    if volume.metadata.get("gameTime") != receipt["gameTime"]:
+        raise ValueError("Cave voxel game time differs from the common snapshot")
+    voxel_reference = _reference(output, path)
+    analysis = write_analysis(volume, probe_dir, voxel_reference=voxel_reference)
+    links = [voxel_reference]
+    for item in analysis.get("evidence", []):
+        derived = verify_reference(probe_dir, item)
+        links.append(_reference(output, derived))
+    result.update(
+        status="partial" if analysis["status"] == "incomplete" else "complete",
+        policyVersion=analysis["policyVersion"],
+        outcome=analysis["outcome"],
+        counts=analysis["counts"],
+        findings=analysis["findings"],
+        search=analysis["search"],
+        pathReplay=analysis["pathReplay"],
+        interpretation=analysis["interpretation"],
+        evidence=result["evidence"] + links,
+        fields={
+            "bedStatus": {"units": "classification"},
+            "routeObserved": {"units": "boolean"},
+            "mappedWaterSurfaceY": {"units": "block-Y"},
+            "effectiveSolidTopY": {"units": "block-Y"},
+        },
+    )
+    result["policy"] = dict(
+        result["policy"],
+        caveGeometry="Face-adjacent air and plain water with empty collision only; bounded geometric connectivity does not establish flow, water loss, generation phase or global containment.",
+        initialHead="min(observed surface source Y, mapped head Y)",
+        headPropagation="Lower at mapped water surfaces; dry roofs limit local passage only.",
+    )
+    result["observations"] = [
+        dict(
+            column,
+            recordType="cave-path",
+            worldId=result["worldId"],
+            phase=result["phase"],
+            clock=result["clock"],
+            evidence=links,
+        )
+        for column in analysis["columns"]
+    ]
 
 
 def execute_verification(
@@ -580,6 +690,16 @@ def execute_verification(
             raise ValueError(
                 f"Selection exceeds {spec.id} column budget ({spec.max_columns})"
             )
+    cave_budget = None
+    if "caves" in probes:
+        from cave_drainage import preflight
+
+        cave_budget = preflight(
+            prepared["blockBounds"],
+            halo_chunks,
+            prepared["settings"]["min_y"],
+            prepared["settings"]["min_y"] + prepared["settings"]["height"],
+        )
     accepted_eula(eula)
     identifier = "verify-" + uuid.uuid4().hex
     run_id = identifier + "-primary"
@@ -599,12 +719,16 @@ def execute_verification(
     )
     if any(spec.test_only for spec in selected):
         request["testOnly"] = True
+    if cave_budget is not None:
+        request["caves"] = cave_budget
     cost = dict(
         prepared["cost"],
         expectedWorldCount=1,
         tickBudget=fluid_ticks,
         additionalGeneration="Minecraft also generates spawn and dependency chunks; scored columns exclude halo.",
     )
+    if cave_budget is not None:
+        cost["caves"] = cave_budget
     print(json.dumps(dict(verification=identifier, cost=cost)), file=sys.stderr)
     filesystem_path(output).mkdir(parents=True, exist_ok=False)
     inputs = output / "inputs"
@@ -745,11 +869,23 @@ def execute_verification(
                 result["error"] = record["error"]
             probe_dir = output / "probes" / name
             filesystem_path(probe_dir).mkdir(parents=True)
+            if name == "caves" and record["status"] == "complete":
+                _analyze_caves(
+                    output,
+                    retained,
+                    probe_dir,
+                    record["evidence"],
+                    request,
+                    receipt,
+                    result,
+                )
             atomic_json(probe_dir / "result.json", result)
             index["probes"][name] = {
                 "status": result["status"],
                 "result": _reference(output, probe_dir / "result.json"),
             }
+            if name == "caves":
+                index["probes"][name]["evidence"] = result["evidence"]
         index["registryResourceComparison"] = _resources(retained, receipt, prepared)
         records = _validate_closed(
             retained, prepared, scenario_path, request_path, run_id
@@ -790,10 +926,6 @@ def execute_verification(
                 "at": records["shutdown"].get("stoppedAt"),
             },
         }
-        if receipt.get("status") != "complete" or any(
-            index["probes"][name]["status"] != "complete" for name in probes
-        ):
-            raise ValueError("One or more requested observations failed or are partial")
         if code:
             raise ValueError(f"Minecraft launcher failed with exit code {code}")
         current = prepare_verification_inputs(
@@ -805,6 +937,10 @@ def execute_verification(
         ):
             raise ValueError("Parent preview inputs changed during verification")
         world["status"] = "complete"
+        if receipt.get("status") != "complete" or any(
+            index["probes"][name]["status"] != "complete" for name in probes
+        ):
+            raise ValueError("One or more requested observations failed or are partial")
         index["status"] = "complete"
         code = 0
     except KeyboardInterrupt:

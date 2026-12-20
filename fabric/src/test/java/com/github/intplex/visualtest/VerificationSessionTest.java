@@ -97,6 +97,39 @@ class VerificationSessionTest {
         session.arm(); assertThrows(IllegalArgumentException.class, session::arm);
     }
 
+    @Test void anUnrequestedCaveProbeDoesNotAllocateOrReadWorldState() {
+        JsonObject request = request("synthetic");
+        // There is deliberately no cave preflight and no server in this context.
+        var session = prepare(request, List.of(new CaveDrainageProbe(request), VerificationSession.synthetic()));
+        JsonObject result = session.capture(context(true)); session.writeProbes(result);
+        assertEquals("complete", result.get("status").getAsString());
+        assertFalse(result.getAsJsonObject("probes").has("caves"));
+        assertFalse(java.nio.file.Files.exists(temporary.resolve("verification/caves")));
+    }
+
+    @Test void encodersRunOnlyAfterAllInitialObservationsAndRetainFailures() {
+        AtomicInteger captures = new AtomicInteger();
+        var first = new VerificationSession.Probe() {
+            @Override public String id() { return "first"; }
+            @Override public JsonObject capture(VerificationSession.Context context) { captures.incrementAndGet(); return new JsonObject(); }
+            @Override public JsonObject write(Path run, JsonObject captured) {
+                assertEquals(2, captures.get()); throw new IllegalStateException("Injected encoder failure");
+            }
+        };
+        var second = new VerificationSession.Probe() {
+            @Override public String id() { return "second"; }
+            @Override public JsonObject capture(VerificationSession.Context context) { captures.incrementAndGet(); return new JsonObject(); }
+            @Override public JsonObject write(Path run, JsonObject captured) { captured.addProperty("encoded", true); return captured; }
+        };
+        var session = prepare(request("first", "second"), List.of(first, second));
+        JsonObject result = session.capture(context(true));
+        assertEquals("complete", result.get("status").getAsString());
+        session.writeProbes(result);
+        assertEquals("failed", result.get("status").getAsString());
+        assertTrue(result.getAsJsonObject("probes").getAsJsonObject("first").get("error").getAsString().contains("encoder failure"));
+        assertTrue(result.getAsJsonObject("probes").getAsJsonObject("second").getAsJsonObject("evidence").get("encoded").getAsBoolean());
+    }
+
     @Test void resourceReadFailureRetainsEverySuccessfulInitialProbeObservation() {
         var session = prepare(request("synthetic-one", "synthetic-two"), List.of(
             VerificationSession.synthetic("synthetic-one"), VerificationSession.synthetic("synthetic-two")));

@@ -214,6 +214,7 @@ sourceSets {
         java.include 'com/github/intplex/visualtest/VisualTestObservers.java'
         java.include 'com/github/intplex/visualtest/DedicatedServerExecution.java'
         java.include 'com/github/intplex/visualtest/VerificationSession.java'
+        java.include 'com/github/intplex/visualtest/CaveDrainageProbe.java'
         compileClasspath += sourceSets.gametest.compileClasspath
         runtimeClasspath += sourceSets.main.runtimeClasspath
         runtimeClasspath += sourceSets.gametest.runtimeClasspath - sourceSets.gametest.output

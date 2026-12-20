@@ -911,9 +911,10 @@ def parser() -> argparse.ArgumentParser:
 
     command = commands.add_parser(
         "verify",
-        help="Opt-in Minecraft verification of explicit preview bounds; probes require their implementation",
+        help="Observe cave geometry in Minecraft within explicit preview bounds",
         description="Validate retained preview inputs and run implemented measurements in one fresh dedicated server. "
-        "Plans 13–18 install scientific probes; this runner currently rejects those flags before launch.",
+        "--caves captures bounded voxels and searches geometric drainage paths offline. "
+        "Other scientific probes reject until implemented. No screenshots or extra fluid ticks.",
     )
     command.add_argument(
         "preview", type=input_path, help="Retained numeric preview directory"
@@ -953,7 +954,9 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--" + name,
             action="store_true",
-            help=f"Request {name} measurement (pending plan {plan})",
+            help="Observe mapped bed openings and bounded geometric paths; preserves generation settings"
+            if name == "caves"
+            else f"Request {name} measurement (pending plan {plan})",
         )
     command.add_argument(
         "--fluid-ticks",

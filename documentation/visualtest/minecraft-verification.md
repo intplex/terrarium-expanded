@@ -6,10 +6,10 @@ and budgets; selects observers; and retains their evidence alongside the map,
 save and shutdown outcomes. It uses the supported Fabric **Minecraft 1.21.11**
 backend without a display, GPU or graphical client.
 
-The runner foundation is installed. Scientific measurements remain in
-[plans 13–18](../visualtest-expansion/README.md#choose-one-feature). All six
-scientific flags currently fail before launch because their producers are not
-implemented. The private synthetic observers exercise the real server lifecycle;
+The runner includes [cave drainage geometry](cave-drainage.md) through `--caves`.
+The other scientific measurements remain in
+[plans 14–18](../visualtest-expansion/README.md#choose-one-feature) and reject
+before launch. The private synthetic observers exercise the real server lifecycle;
 they do not measure terrain or prove preview accuracy. See
 [implementation verification](../visualtest-expansion/12-minecraft-verification.md#implementation-verification--2026-12-20)
 for measured acceptance and remaining environments.
@@ -26,12 +26,12 @@ python scripts/visualtest/cli.py status
 `verify` requires a retained preview, a new output directory, explicit half-open
 `--block-bounds X0 Z0 X1 Z1`, and at least one implemented measurement flag.
 Every flag defaults off. The current installation rejects an empty selection
-and all the following pending flags before launching Gradle or Minecraft:
+and pending measurements before launching Gradle or Minecraft:
 
 | Flag | Probe ID | Remaining implementation |
 | --- | --- | --- |
 | `--water-placement` | `water-placement` | [Actual surface water placement](../visualtest-expansion/18-water-placement.md) |
-| `--caves` | `caves` | [Cave drainage](../visualtest-expansion/13-cave-drainage.md) |
+| `--caves` | `caves` | Installed: [bounded cave geometry](cave-drainage.md) |
 | `--aquifers` | `aquifers` | [Paired aquifer control](../visualtest-expansion/14-aquifer-behavior.md) |
 | `--vegetation` | `vegetation` | [Placed vegetation](../visualtest-expansion/15-vegetation.md) |
 | `--structures` | `structures` | [Actual structure starts](../visualtest-expansion/16-structures.md) |
@@ -51,7 +51,9 @@ Selections must be nonempty, inside the parent footprint, and at most **512
 blocks per axis**. `--halo-chunks` declares the extra generation halo, with a
 default of 2 and a supported range of 0–8. Chunk arithmetic uses floor division
 at negative coordinates. Probe registrations can impose smaller column or tick
-budgets. Timed fluid observation and an additional aquifer control are not
+budgets. Cave capture also preflights the full build-height voxel volume,
+queue allowance and output size including halo; see [limits](cave-drainage.md#bounded-capture).
+Timed fluid observation and an additional aquifer control are not
 installed; the current foundation runs one primary world with no timed tick
 interval.
 
@@ -83,7 +85,8 @@ worlds are never modified.
 The lightweight map-mode scenario deliberately has an empty optional
 `expectations` array. The server still performs its unconditional active Earth
 profile and requested-FULL assertions; the runner verifies those receipts and
-the observation footprint. This avoids enabling unrelated diagnostic scans.
+the observation footprint. The cave flag enables its own full-resolution volume;
+unrequested diagnostic scans stay disabled.
 
 Verified retained runtime configuration is installed into the new owned
 runtime before startup. Later cache copies and recorded decoder hashes cannot
@@ -100,7 +103,8 @@ Only selected observers are installed. After the requested chunks are FULL,
 the coordinator arms one initial snapshot at the common
 `server-post-tick-after-full-v1` phase, using the server's `SERVER_POST` end-of-tick
 event while generation tickets remain held. Reads run on the server thread and
-their returned evidence is copied before later serialization. Synthetic
+their returned evidence is copied before later serialization. Cave volume
+capture also retains mapped heads, beds and classifications at this clock. Synthetic
 acceptance can combine two observers in this one primary world.
 
 Rendering, saving and shutdown follow the existing dedicated-server protocol.
@@ -172,7 +176,8 @@ preview, bounds, fresh output and existing accepted EULA arguments. Its default
 `synthetic-one,synthetic-two` selection checks both observers against one primary
 server; `--probes synthetic-exception` exercises a failed observer. Use a small
 bounded pilot and retain its original receipts before expanding acceptance.
-This helper does not install a public scientific measurement.
+This helper exercises lifecycle observers. Use public `verify --caves` for
+the installed geometric measurement.
 
 The [verification workflow](../../.github/workflows/visualtest-verification.yml)
 configures Python fixtures on Ubuntu and Windows, and Java observer/compatibility

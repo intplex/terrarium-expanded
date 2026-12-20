@@ -10,6 +10,8 @@ on:
       - "*.gradle"
       - "gradle/**"
       - "documentation/visualtest-expansion/12-minecraft-verification.md"
+      - "documentation/visualtest-expansion/13-cave-drainage.md"
+      - "documentation/visualtest/cave-drainage.md"
       - "gradle.properties"
   push:
     paths:
@@ -19,6 +21,8 @@ on:
       - "common/**"
       - "*.gradle"
       - "gradle/**"
+      - "documentation/visualtest-expansion/13-cave-drainage.md"
+      - "documentation/visualtest/cave-drainage.md"
       - "gradle.properties"
   workflow_dispatch:
 
@@ -46,6 +50,8 @@ jobs:
           python-version: "3.12"
       - name: Verify inputs, no-launch paths and lifecycle failures without Minecraft
         run: python -m unittest discover -s scripts/visualtest/tests -p 'test_verification*.py' -v
+      - name: Verify bounded cave geometry, path replay and opt-in orchestration
+        run: python -m unittest discover -s scripts/visualtest/tests -p 'test_cave*.py' -v
       - name: Verify existing offline inspection readers
         run: python -m unittest discover -s scripts/visualtest/tests -p 'test_inspect*.py' -v
 
@@ -64,7 +70,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile headless observer dispatch and run bounded Java fixtures
-        run: bash gradlew --console=plain :fabric:test --tests '*VerificationSessionTest' --tests '*HeadlessVisualTestTest' --tests '*RegionGenerationTest'
+        run: bash gradlew --console=plain :fabric:test --tests '*VerificationSessionTest' --tests '*HeadlessVisualTestTest' --tests '*RegionGenerationTest' --tests '*Cave*Test'
       - name: Verify disabled-backend compatibility and finalizers
         run: python scripts/visualtest/cli.py check --group gradle
       - name: Retain Java test results

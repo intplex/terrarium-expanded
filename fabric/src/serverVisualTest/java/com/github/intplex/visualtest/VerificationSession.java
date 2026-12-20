@@ -27,6 +27,8 @@ public final class VerificationSession {
         String id();
         default void beforeWorldLoad(Path run, JsonObject scenario, JsonObject resolvedPreset) throws Exception { }
         JsonObject capture(Context context) throws Exception;
+        /** Encode a copied observation on the coordinator, after every initial observer has run. */
+        default JsonObject write(Path run, JsonObject captured) throws Exception { return captured; }
     }
 
     /** Access is on the server thread, at SERVER_POST, with the requested generation tickets retained. */
@@ -58,6 +60,7 @@ public final class VerificationSession {
         JsonObject request = JsonParser.parseString(Files.readString(input)).getAsJsonObject();
         List<Probe> available = new ArrayList<>(FabricLoader.getInstance()
             .getEntrypoints("terrarium-visual-verification-probe", Probe.class));
+        available.add(new CaveDrainageProbe(request));
         if (request.has("testOnly") && request.get("testOnly").getAsBoolean()) {
             for (String id : List.of("synthetic", "synthetic-one", "synthetic-two", "synthetic-exception")) available.add(synthetic(id));
         }
@@ -196,6 +199,7 @@ public final class VerificationSession {
         }
         require(!Files.exists(run.resolve("verification-observations.json")), "Verification evidence already exists");
         // The immutable copy is encoded on the coordinator, after all initial observations have been taken.
+        writeProbes(result);
         for (var entry : capturedResources.entrySet()) {
             Path destination = run.resolve(entry.getKey());
             Files.createDirectories(destination.getParent());
@@ -204,6 +208,21 @@ public final class VerificationSession {
         FoundationFiles.writeRecord(run.resolve("verification-observations.json"), result);
         require("complete".equals(result.get("status").getAsString()), "One or more requested verification observers failed");
         return result;
+    }
+
+    void writeProbes(JsonObject result) {
+        for (Probe probe : probes) {
+            JsonObject outcome = result.getAsJsonObject("probes").getAsJsonObject(probe.id());
+            if (!"complete".equals(outcome.get("status").getAsString())) continue;
+            try {
+                JsonObject evidence = probe.write(run, outcome.getAsJsonObject("evidence").deepCopy());
+                require(evidence != null, "Verification encoder returned no evidence");
+                outcome.add("evidence", evidence.deepCopy());
+            } catch (Throwable failure) {
+                outcome.addProperty("status", "failed"); outcome.addProperty("error", failure.toString());
+                result.addProperty("status", "failed");
+            }
+        }
     }
 
     static Probe synthetic() { return synthetic("synthetic"); }

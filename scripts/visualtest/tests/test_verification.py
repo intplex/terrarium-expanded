@@ -68,8 +68,8 @@ class VerificationCliTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_empty_request_and_unimplemented_measurements_never_launch(self):
-        # These names are reserved for plans 13–18. A runner is not evidence
-        # that any one of those measurement algorithms has been implemented.
+        # Missing previews and unavailable measurements must never launch.
+        # Cave geometry is installed but still requires valid retained inputs.
         for options in (
             [],
             ["--water-placement"],

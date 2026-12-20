@@ -10,9 +10,11 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -32,6 +34,7 @@ import net.minecraft.tags.BiomeTags;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 
@@ -150,6 +153,228 @@ final class WorldDiagnostics {
         boolean ground = !state.isAir() && fluid.isEmpty() && !cover && !ice && state.isSolid();
         return new Traits(id, fluidId, state.isAir(), cover, ground, water, ice,
             water && !id.equals("minecraft:water"), !fluid.isEmpty() && fluid.isSource(), fluid.isEmpty() ? 0 : fluid.getAmount());
+    }
+
+    static final String CAVE_VOLUME_POLICY = "cave-volume-v1";
+    static final long MAX_CAVE_VOXELS = 4_194_304L;
+    static final long MAX_CAVE_QUEUE_BYTES = 128L * 1024 * 1024;
+    static final long MAX_CAVE_DECODED_BYTES = 320L * 1024 * 1024;
+    static final long MAX_CAVE_COMPRESSED_BYTES = 128L * 1024 * 1024;
+    private static final int MAX_CAVE_PALETTE = 4096;
+
+    record CaveCosts(long columns, long voxels, long queueBytes, long decodedBytes) { }
+    record CaveState(String blockId, String state, String category, String fluidId,
+                     boolean source, int amount, String collision) { }
+    record CaveColumn(int x, int z, TerrainInvestigationEvidence.MappedColumn mapped, int[] runs) {
+        CaveColumn { runs = runs.clone(); }
+        @Override public int[] runs() { return runs.clone(); }
+    }
+    record CaveSnapshot(JsonObject interior, JsonObject observed, int haloChunks, int minY, int maxYExclusive,
+                        int tick, long gameTime, List<CaveState> palette, List<CaveColumn> columns) {
+        CaveSnapshot {
+            interior = interior.deepCopy(); observed = observed.deepCopy();
+            palette = List.copyOf(palette); columns = List.copyOf(columns);
+        }
+        @Override public JsonObject interior() { return interior.deepCopy(); }
+        @Override public JsonObject observed() { return observed.deepCopy(); }
+    }
+
+    /** Checked before generation and again before allocation. Costs include the entire chunk-aligned halo. */
+    static CaveCosts caveCosts(JsonObject observed, int minY, int maxY) {
+        long width = (long) caveInteger(observed, "maxXExclusive") - caveInteger(observed, "minX");
+        long depth = (long) caveInteger(observed, "maxZExclusive") - caveInteger(observed, "minZ");
+        long height = (long) maxY - minY;
+        if (width <= 0 || depth <= 0 || height <= 0 || width > 1024 || depth > 1024 || height > 4096)
+            throw new IllegalArgumentException("Invalid cave capture bounds or dimension height");
+        long columns = Math.multiplyExact(width, depth), voxels = Math.multiplyExact(columns, height);
+        long queue = Math.multiplyExact(voxels, 32), decoded = Math.addExact(Math.multiplyExact(voxels, 64), Math.multiplyExact(columns, 1024));
+        if (voxels > MAX_CAVE_VOXELS || queue > MAX_CAVE_QUEUE_BYTES || decoded > MAX_CAVE_DECODED_BYTES)
+            throw new IllegalArgumentException("Cave capture exceeds voxel, queue or output budget; select a smaller rectangle or halo");
+        return new CaveCosts(columns, voxels, queue, decoded);
+    }
+
+    static int caveInteger(JsonObject record, String field) {
+        try { return record.get(field).getAsBigDecimal().intValueExact(); }
+        catch (RuntimeException failure) { throw new IllegalArgumentException("Cave " + field + " must be a signed integer", failure); }
+    }
+
+    static CaveState caveState(String id, String state, String fluidId, boolean air,
+                               boolean water, boolean source, int amount, String collision) {
+        String category = "unknown".equals(collision) ? "uncertain"
+            : air ? "air" : water && "minecraft:water".equals(id) ? "plain-water"
+            : water ? "waterlogged" : fluidId != null && !"minecraft:empty".equals(fluidId) ? "other-fluid"
+            : "full".equals(collision) ? "solid" : "uncertain";
+        return new CaveState(id, state, category, fluidId, source, amount, collision);
+    }
+
+    /** Owns compact vertical runs and strings only; no world or block-state reference survives. */
+    static CaveSnapshot snapshotCaves(ServerLevel level, JsonObject region, int tick, long gameTime) {
+        if (!level.getServer().isSameThread()) throw new IllegalStateException("Cave capture requires server thread");
+        if (level.getServer().getTickCount() != tick || level.getGameTime() != gameTime)
+            throw new IllegalStateException("Cave capture clock differs from common observation phase");
+        JsonObject interior = region.getAsJsonObject("interior"), observed = region.getAsJsonObject("halo");
+        int minY = level.getMinY(), maxY = minY + level.getHeight();
+        CaveCosts cost = caveCosts(observed, minY, maxY);
+        var generator = (net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator) level.getChunkSource().getGenerator();
+        var profile = ((com.github.intplex.earth.biome.EcoregionBiomeSource) generator.getBiomeSource()).generationProfile();
+        boolean inland = com.github.intplex.earth.terrain.InlandWaterChunkPostProcessor.shouldProcess(generator);
+        List<CaveColumn> columns = new ArrayList<>((int) cost.columns());
+        Map<CaveState, Integer> palette = new LinkedHashMap<>();
+        Map<BlockState, Map<String, CaveState>> states = new IdentityHashMap<>();
+        var collisionView = new CaveBlockView(level, observed);
+        // Collision shapes may depend on neighbours, so evaluate at the actual observed position.
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int z = caveInteger(observed, "minZ"); z < caveInteger(observed, "maxZExclusive"); z++) {
+            for (int x = caveInteger(observed, "minX"); x < caveInteger(observed, "maxXExclusive"); x++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(Math.floorDiv(x, 16), Math.floorDiv(z, 16));
+                requireFull(chunk, x, z);
+                var view = com.github.intplex.earth.terrain.TerrainService.chunkViewAt(x, z);
+                var mapped = TerrainInvestigationEvidence.mappedColumn(view, x, z, inland, profile.seaLevel(), minY, maxY);
+                CaveRuns runs = new CaveRuns(minY, maxY);
+                for (int y = minY; y < maxY; y++) {
+                    BlockState block = chunk.getBlockState(pos.set(x, y, z));
+                    var fluid = block.getFluidState();
+                    String collision;
+                    try {
+                        // The bounded view supplies actual neighbours without causing chunk generation.
+                        var shape = block.getCollisionShape(collisionView, pos);
+                        collision = shape.isEmpty() ? "empty" : Block.isShapeFullBlock(shape) ? "full" : "partial";
+                    } catch (RuntimeException ambiguous) { collision = "unknown"; }
+                    var variants = states.computeIfAbsent(block, ignored -> new LinkedHashMap<>());
+                    CaveState state = variants.get(collision);
+                    if (state == null) {
+                        state = caveState(BuiltInRegistries.BLOCK.getKey(block.getBlock()).toString(), block.toString(),
+                            BuiltInRegistries.FLUID.getKey(fluid.getType()).toString(), block.isAir(),
+                            fluid.is(FluidTags.WATER), !fluid.isEmpty() && fluid.isSource(), fluid.isEmpty() ? 0 : fluid.getAmount(), collision);
+                        variants.put(collision, state);
+                    }
+                    Integer index = palette.get(state);
+                    if (index == null) {
+                        if (palette.size() >= MAX_CAVE_PALETTE || state.state().length() > 4096)
+                            throw new IllegalStateException("Cave state palette exceeds its retained budget");
+                        index = palette.size(); palette.put(state, index);
+                    }
+                    runs.accept(y, index);
+                }
+                columns.add(new CaveColumn(x, z, mapped, runs.finish()));
+            }
+        }
+        return new CaveSnapshot(interior, observed, caveInteger(region, "halo_chunks"), minY, maxY, tick, gameTime,
+            new ArrayList<>(palette.keySet()), columns);
+    }
+
+    /** Unknown neighbours become uncertain collisions rather than causing extra generation or inferred air. */
+    private static final class CaveBlockView implements net.minecraft.world.level.BlockGetter {
+        private final ServerLevel level;
+        private final int minX, minZ, maxX, maxZ;
+        CaveBlockView(ServerLevel level, JsonObject bounds) {
+            this.level = level; minX = caveInteger(bounds, "minX"); minZ = caveInteger(bounds, "minZ");
+            maxX = caveInteger(bounds, "maxXExclusive"); maxZ = caveInteger(bounds, "maxZExclusive");
+        }
+        private LevelChunk chunk(BlockPos position) {
+            if (position.getX() < minX || position.getX() >= maxX || position.getZ() < minZ || position.getZ() >= maxZ)
+                throw new IllegalStateException("Collision requires an unobserved neighbour");
+            LevelChunk chunk = level.getChunkSource().getChunkNow(Math.floorDiv(position.getX(), 16), Math.floorDiv(position.getZ(), 16));
+            requireFull(chunk, position.getX(), position.getZ()); return chunk;
+        }
+        @Override public BlockState getBlockState(BlockPos position) { return chunk(position).getBlockState(position); }
+        @Override public net.minecraft.world.level.material.FluidState getFluidState(BlockPos position) { return chunk(position).getFluidState(position); }
+        @Override public net.minecraft.world.level.block.entity.BlockEntity getBlockEntity(BlockPos position) {
+            return chunk(position).getBlockEntity(position, LevelChunk.EntityCreationType.CHECK);
+        }
+        @Override public int getMinY() { return level.getMinY(); }
+        @Override public int getHeight() { return level.getHeight(); }
+    }
+
+    /** Consecutive states coalesce, while every block's exact state remains replayable. */
+    static final class CaveRuns {
+        private final int minY, maxY;
+        private final int[] values;
+        private int nextY, used;
+        CaveRuns(int minY, int maxY) {
+            if (minY >= maxY) throw new IllegalArgumentException("Empty cave run height");
+            this.minY = minY; this.maxY = maxY; nextY = minY;
+            values = new int[Math.multiplyExact(maxY - minY, 3)];
+        }
+        void accept(int y, int palette) {
+            if (y != nextY || y >= maxY || palette < 0) throw new IllegalArgumentException("Cave run is out of sequence");
+            if (used > 0 && values[used - 1] == palette) values[used - 2] = y + 1;
+            else { values[used++] = y; values[used++] = y + 1; values[used++] = palette; }
+            nextY++;
+        }
+        int[] finish() {
+            if (nextY != maxY) throw new IllegalStateException("Cave run leaves unobserved height at " + nextY);
+            return Arrays.copyOf(values, used);
+        }
+    }
+
+    static JsonObject caveMetadata(CaveSnapshot s) {
+        JsonObject record = new JsonObject(); record.addProperty("schemaVersion", 1);
+        record.addProperty("kind", "cave-volume-evidence"); record.addProperty("policyVersion", CAVE_VOLUME_POLICY);
+        record.addProperty("tick", s.tick); record.addProperty("gameTime", s.gameTime);
+        record.add("blockBounds", caveBounds(s.interior)); record.add("observedBounds", caveBounds(s.observed));
+        record.addProperty("haloChunks", s.haloChunks); record.addProperty("minY", s.minY); record.addProperty("maxYExclusive", s.maxYExclusive);
+        record.addProperty("columnCount", s.columns.size());
+        record.addProperty("voxelCount", (long) s.columns.size() * (s.maxYExclusive - s.minY));
+        record.addProperty("sourceReferencePolicyVersion", TerrainInvestigationEvidence.SOURCE_REFERENCE_POLICY);
+        return record;
+    }
+
+    static JsonObject caveBounds(JsonObject bounds) {
+        JsonObject result = new JsonObject();
+        for (String key : List.of("minX", "minZ", "maxXExclusive", "maxZExclusive")) result.add(key, bounds.get(key).deepCopy());
+        return result;
+    }
+
+    /** Called only on the coordinator after all probes copied their common-tick observations. */
+    static JsonObject writeCaves(CaveSnapshot s, Path run) throws IOException {
+        Path output = run.resolve("verification/caves/volume.json.gz");
+        Files.createDirectories(output.getParent());
+        if (Files.exists(output)) throw new IOException("Cave volume already exists");
+        Path temporary = output.resolveSibling("volume.json.gz.partial");
+        JsonObject metadata = caveMetadata(s);
+        BoundedStream decoded;
+        try (var compressed = new BoundedStream(Files.newOutputStream(temporary, StandardOpenOption.CREATE_NEW), MAX_CAVE_COMPRESSED_BYTES);
+             var gzip = new GZIPOutputStream(compressed)) {
+            decoded = new BoundedStream(gzip, MAX_CAVE_DECODED_BYTES);
+            try (var writer = new JsonWriter(new OutputStreamWriter(decoded, StandardCharsets.UTF_8))) {
+                writer.beginObject();
+                for (var entry : metadata.entrySet()) {
+                    if (entry.getKey().equals("kind")) continue;
+                    writer.name(entry.getKey()); GSON.toJson(entry.getValue(), writer);
+                }
+                writer.name("kind").value("cave-volume-v1");
+                writer.name("palette"); GSON.toJson(s.palette, List.class, writer);
+                writer.name("columns").beginArray();
+                for (CaveColumn column : s.columns) {
+                    writer.beginObject(); writer.name("x").value(column.x); writer.name("z").value(column.z);
+                    JsonObject mapped = GSON.toJsonTree(column.mapped).getAsJsonObject();
+                    for (var entry : mapped.entrySet()) { writer.name(entry.getKey()); GSON.toJson(entry.getValue(), writer); }
+                    writer.name("runs").beginArray();
+                    for (int i = 0; i < column.runs.length; i += 3)
+                        writer.beginArray().value(column.runs[i]).value(column.runs[i + 1]).value(column.runs[i + 2]).endArray();
+                    writer.endArray(); writer.endObject();
+                }
+                writer.endArray(); writer.endObject();
+            }
+        }
+        AtomicFiles.moveReplace(temporary, output);
+        JsonObject reference = new JsonObject(); reference.addProperty("path", "verification/caves/volume.json.gz");
+        reference.addProperty("sha256", FoundationFiles.sha256(output)); reference.addProperty("bytes", Files.size(output));
+        reference.addProperty("decodedBytes", decoded.count); metadata.add("volume", reference);
+        return metadata;
+    }
+
+    private static final class BoundedStream extends java.io.FilterOutputStream {
+        private final long maximum;
+        private long count;
+        BoundedStream(OutputStream output, long maximum) { super(output); this.maximum = maximum; }
+        @Override public void write(int value) throws IOException { check(1); out.write(value); }
+        @Override public void write(byte[] bytes, int offset, int length) throws IOException { check(length); out.write(bytes, offset, length); }
+        private void check(int length) throws IOException {
+            if (length < 0 || count > maximum - length) throw new IOException("Cave encoded output exceeds byte budget");
+            count += length;
+        }
     }
     /** Extra vanilla cover rules include non-replaceable rooted vegetation and snow cover. */
     static boolean vanillaCover(String id) {

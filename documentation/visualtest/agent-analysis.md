@@ -22,10 +22,11 @@ A directory must contain one supported entry point: `preview.json` for a
 single or regional preview, or `comparison.json` for aligned changes. Their
 schema versions, frozen plan, receipt references, hashes, numeric shapes and
 validity policies are checked before values are exposed. The result readers
-for scientific `verification.json` and `parity.json` observations currently
-target explicit fixtures. The [verification runner foundation](minecraft-verification.md)
-is installed; scientific records await the measurement probes in plans 13–18,
-and parity production remains pending plan 19.
+for `verification.json` include installed [cave geometry](cave-drainage.md)
+observations. Other scientific records and `parity.json` currently target
+explicit fixtures. The [verification runner](minecraft-verification.md) is
+installed; the other measurement producers await plans 14–18, and parity
+production remains pending plan 19.
 
 With no selection, `inspect` returns a summary, available fields and ranks,
 coverage and parent outcomes. It returns no sample records. `--at`,
@@ -156,8 +157,9 @@ most 33 × 33 blocks, and an argument list that reproduces the point query. For
 coarse inputs, `nextStep: finer-sampling-first` requests spacing one first.
 At spacing one it includes suggested verification arguments, marked
 `integrationStatus: pending-plan-12`. This retained status label predates the
-runner foundation; scientific follow-ups remain unavailable until their probe
-is implemented. Suggestions do not authorize or launch a game. Water leads can
+runner foundation; cave follow-ups are available explicitly through `--caves`.
+Other scientific follow-ups remain unavailable until their probe is implemented.
+Suggestions do not authorize or launch a game. Water leads can
 include the reserved `--water-placement` argument, which currently rejects
 before launch.
 

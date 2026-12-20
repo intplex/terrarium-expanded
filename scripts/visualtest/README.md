@@ -18,7 +18,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `render PREVIEW --output DIR` | Verify stored numeric planes and redraw selected layers with the offline map viewer using Python only |
 | `compare BEFORE AFTER --output DIR` | Verify and compare retained preview grids offline; `--allow-change` declares exact intended edits and `--require-controlled` enforces attribution |
 | `inspect BUNDLE` | Query retained numbers as one JSON object; select points, transects, rectangles or ranked leads, with pinned continuation and explicit checks |
-| `verify PREVIEW --block-bounds ... --output DIR FLAGS` | Opt-in dedicated-server runner foundation; pending scientific probe flags reject before launch |
+| `verify PREVIEW --block-bounds ... --output DIR FLAGS` | Opt-in dedicated-server cave geometry; other pending scientific probe flags reject before launch |
 | `capture --run PATH --request JSON` | Request a real screenshot in an active review |
 | `finish --run PATH` | Save and close an active review normally |
 | `analyze --run PATH --finding-id ...` | Explain retained terrain by component; optional `--case`, `--geography` and `--expectations` add focused analysis |
@@ -66,14 +66,14 @@ one JSON object at normal and debug logging levels. Its ranked selections cap
 work at 262,144 retained cells and returned pages at 1,000 records. Local report
 viewers can copy PowerShell or POSIX sh point-query commands; those commands
 remain suggestions until explicitly run. Verification/parity fixture readers
-do not install scientific measurements. The verification runner foundation is
-installed; scientific probe producers remain pending plans 13–18, and parity
+do not install scientific measurements. The verification runner and cave
+geometry are installed; other scientific probe producers remain pending plans 14–18, and parity
 production remains pending plan 19.
 
 The [Minecraft verification guide](../../documentation/visualtest/minecraft-verification.md)
 describes `verify`, its strict parent/input hash checks, bounds and halo budgets,
-runtime configuration staging and retained failures. All six scientific flags
-currently reject before launch. Private synthetic lifecycle acceptance uses
+runtime configuration staging and retained failures. The `--caves` flag captures [bounded cave geometry](../../documentation/visualtest/cave-drainage.md); the other scientific flags
+reject before launch. Private synthetic lifecycle acceptance uses
 `tests/check_verification_server.py` and an existing accepted EULA to launch one
 fresh dedicated server; it cannot establish a terrain conclusion. The
 `VerificationSession` observer protocol and its Fabric entrypoint live only in

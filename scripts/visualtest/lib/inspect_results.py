@@ -1,7 +1,7 @@
-"""Fixture contract for future verification/parity producers, read only.
+"""Read-only verification/parity records, including installed cave observations.
 
 These v1 records are deliberately explicit about observation type, world and
-clock. Producer integration remains pending; nothing here generates missing data.
+clock. Other producer integrations remain pending; readers never generate missing data.
 """
 
 from __future__ import annotations
@@ -79,6 +79,7 @@ def _records(root, document, grid, fields, *, probe=None, worlds=None):
     if not isinstance(rows, list) or len(rows) > MAX_OBSERVATIONS:
         raise ValueError("Result observations exceed the bounded fixture contract")
     records = {}
+    verified_evidence = set()
     bounds = grid["blockBounds"]
     for row in rows:
         if not isinstance(row, dict):
@@ -125,7 +126,19 @@ def _records(root, document, grid, fields, *, probe=None, worlds=None):
         if not isinstance(evidence, list) or not 1 <= len(evidence) <= 16:
             raise ValueError("Observation requires 1..16 supporting record references")
         for reference in evidence:
-            verify_reference(root, reference)
+            # Many columns share the same compressed voxel capture. Verify each
+            # distinct path/hash once rather than rereading that volume per row.
+            key = (
+                (reference.get("path"), reference.get("sha256"))
+                if isinstance(reference, dict)
+                and isinstance(reference.get("path"), str)
+                and isinstance(reference.get("sha256"), str)
+                else None
+            )
+            if key is None or key not in verified_evidence:
+                verify_reference(root, reference)
+                if key is not None:
+                    verified_evidence.add(key)
         if "details" in row and not isinstance(row["details"], dict):
             raise ValueError("Type-specific observation details must be an object")
         records[x, z] = {
