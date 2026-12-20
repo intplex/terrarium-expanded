@@ -11,13 +11,13 @@ from dataclasses import dataclass
 import math
 from typing import Sequence
 
-from preview_bundle import SPACINGS, VerifiedTile
+from preview_bundle import MAX_REGIONAL_SAMPLES, SPACINGS, VerifiedTile, tile_axes
 
 ELEVATION_VERSION = "profile-build-elevation-v1"
 HEIGHT_VERSION = "build-range-grayscale-v1"
 WATER_VERSION = "mapped-water-depth-v1"
 SHADING_VERSION = "northwest-315-45-unit-v1"
-MAX_RASTER_SAMPLES = 4 * 1024 * 1024
+MAX_RASTER_SAMPLES = MAX_REGIONAL_SAMPLES
 WATER_STOPS = [
     {"depth": 0, "color": "#a8d8ea"},
     {"depth": 4, "color": "#78b8d9"},
@@ -77,6 +77,70 @@ def _plane(tile: VerifiedTile, name: str, samples: int) -> tuple[list, list]:
     return [value if code == 1 else None for value, code in zip(values, codes)], codes
 
 
+def tile_placement(tile: VerifiedTile, bounds: dict, spacing: int):
+    """Map a tile's retained owner window onto an explicit regional grid."""
+    local = _bounds(tile.receipt["blockBounds"])
+    grid = tile.receipt["grid"]
+    if grid["blocksPerPixel"] != spacing:
+        raise ValueError("Relief tiles must share their retained sample spacing")
+    for axis in ("X", "Z"):
+        lo, hi = local[f"min{axis}"], local[f"max{axis}Exclusive"]
+        if lo < bounds[f"min{axis}"] or hi > bounds[f"max{axis}Exclusive"]:
+            raise ValueError("Relief tile extends outside the requested region")
+        if "globalGrid" not in tile.receipt and (
+            (lo - bounds[f"min{axis}"]) % spacing
+            or (
+                hi != bounds[f"max{axis}Exclusive"]
+                and (hi - bounds[f"min{axis}"]) % spacing
+            )
+        ):
+            raise ValueError(
+                "Relief tile seam is not aligned to the region sample grid"
+            )
+    xs, zs = (
+        tile_axes(tile.receipt)
+        if "globalGrid" in tile.receipt
+        else (_coordinates(local, "X", spacing), _coordinates(local, "Z", spacing))
+    )
+    if grid["width"] != len(xs) or grid["height"] != len(zs):
+        raise ValueError("Relief tile shape disagrees with its block bounds")
+    if (
+        "globalGrid" in tile.receipt
+        and tile.receipt["globalGrid"]["blockBounds"] == bounds
+    ):
+        window = tile.receipt["sampleWindow"]
+        return window["minColumn"], window["minRow"]
+    offset_x = (local["minX"] - bounds["minX"]) // spacing
+    offset_z = (local["minZ"] - bounds["minZ"]) // spacing
+    expected_xs = [
+        min(
+            bounds["maxXExclusive"] - 1,
+            bounds["minX"] + (offset_x + u) * spacing + spacing // 2,
+        )
+        for u in range(len(xs))
+    ]
+    expected_zs = [
+        min(
+            bounds["maxZExclusive"] - 1,
+            bounds["minZ"] + (offset_z + v) * spacing + spacing // 2,
+        )
+        for v in range(len(zs))
+    ]
+    if expected_xs != xs or expected_zs != zs:
+        raise ValueError("Relief tiles do not share the region's sample coordinates")
+    return offset_x, offset_z
+
+
+def tile_destinations(tile: VerifiedTile, bounds: dict, width: int, spacing: int):
+    offset_x, offset_z = tile_placement(tile, bounds, spacing)
+    grid = tile.receipt["grid"]
+    return [
+        (offset_z + v) * width + offset_x + u
+        for v in range(grid["height"])
+        for u in range(grid["width"])
+    ]
+
+
 @dataclass(frozen=True)
 class ReliefRaster:
     """A complete region grid with gaps, assembled without interpolation.
@@ -125,12 +189,20 @@ class ReliefRaster:
         bounds = (
             _bounds(block_bounds)
             if block_bounds is not None
-            else {
-                "minX": min(bounds["minX"] for bounds in tile_bounds),
-                "minZ": min(bounds["minZ"] for bounds in tile_bounds),
-                "maxXExclusive": max(bounds["maxXExclusive"] for bounds in tile_bounds),
-                "maxZExclusive": max(bounds["maxZExclusive"] for bounds in tile_bounds),
-            }
+            else (
+                tiles[0].receipt["globalGrid"]["blockBounds"]
+                if "globalGrid" in tiles[0].receipt
+                else {
+                    "minX": min(bounds["minX"] for bounds in tile_bounds),
+                    "minZ": min(bounds["minZ"] for bounds in tile_bounds),
+                    "maxXExclusive": max(
+                        bounds["maxXExclusive"] for bounds in tile_bounds
+                    ),
+                    "maxZExclusive": max(
+                        bounds["maxZExclusive"] for bounds in tile_bounds
+                    ),
+                }
+            )
         )
         width = (bounds["maxXExclusive"] - bounds["minX"] + spacing - 1) // spacing
         height = (bounds["maxZExclusive"] - bounds["minZ"] + spacing - 1) // spacing
@@ -145,40 +217,7 @@ class ReliefRaster:
         validity = {name: [0] * samples for name in FIELD_ATTRIBUTES}
         occupied = bytearray(samples)
         for tile, local in zip(tiles, tile_bounds):
-            grid = tile.receipt["grid"]
-            if grid["blocksPerPixel"] != spacing:
-                raise ValueError(
-                    "Relief tiles must share their retained sample spacing"
-                )
-            for axis in ("X", "Z"):
-                lo, hi = local[f"min{axis}"], local[f"max{axis}Exclusive"]
-                if lo < bounds[f"min{axis}"] or hi > bounds[f"max{axis}Exclusive"]:
-                    raise ValueError("Relief tile extends outside the requested region")
-                if (lo - bounds[f"min{axis}"]) % spacing or (
-                    hi != bounds[f"max{axis}Exclusive"]
-                    and (hi - bounds[f"min{axis}"]) % spacing
-                ):
-                    raise ValueError(
-                        "Relief tile seam is not aligned to the region sample grid"
-                    )
-            local_xs = _coordinates(local, "X", spacing)
-            local_zs = _coordinates(local, "Z", spacing)
-            if grid["width"] != len(local_xs) or grid["height"] != len(local_zs):
-                raise ValueError("Relief tile shape disagrees with its block bounds")
-            offset_x = (local["minX"] - bounds["minX"]) // spacing
-            offset_z = (local["minZ"] - bounds["minZ"]) // spacing
-            if (
-                xs[offset_x : offset_x + grid["width"]] != local_xs
-                or zs[offset_z : offset_z + grid["height"]] != local_zs
-            ):
-                raise ValueError(
-                    "Relief tiles do not share the region's sample coordinates"
-                )
-            destinations = [
-                (offset_z + v) * width + offset_x + u
-                for v in range(grid["height"])
-                for u in range(grid["width"])
-            ]
+            destinations = tile_destinations(tile, bounds, width, spacing)
             if any(occupied[index] for index in destinations):
                 raise ValueError("Relief tiles overlap on the retained sample grid")
             for index in destinations:

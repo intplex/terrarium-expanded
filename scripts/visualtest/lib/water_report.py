@@ -46,9 +46,12 @@ def water_html(document: dict) -> str:
     else:
         cells, blocks = 1, extent
     title = text(legend["title"])
-    uncertainty = legend["uncertaintyOverlay"]
+    uncertainty = legend.get("uncertaintyOverlay")
+    uncertainty_flags = legend.get(
+        "uncertaintyFlags", (uncertainty or {}).get("flags", {})
+    )
     data = (
-        json.dumps(document, allow_nan=False)
+        json.dumps(document, allow_nan=False, separators=(",", ":"))
         .replace("&", "\\u0026")
         .replace("<", "\\u003c")
         .replace(">", "\\u003e")
@@ -90,17 +93,32 @@ label{margin-right:1rem}.unknown{background:#d946b8}
         f"<p>Block bounds: X [{bounds['minX']}, {bounds['maxXExclusive']}), Z [{bounds['minZ']}, {bounds['maxZExclusive']}) · {width} × {height} samples · sampling interval {spacing} blocks.</p>"
         '<div class="frame"><div class="north" aria-label="North points up">↑ N</div><div class="stack">'
         f'<img class="map" id="map" src="{layer}.png" width="{width}" height="{height}" alt="{title}">'
-        f'<img class="overlay" id="uncertainty" src="{layer}-uncertainty.png" alt="">'
-        f'<svg class="overlay" id="edges" viewBox="0 0 {width} {height}" aria-hidden="true"></svg></div>'
+        + (
+            f'<img class="overlay" id="uncertainty" src="{layer}-uncertainty.png" alt="">'
+            if uncertainty
+            else ""
+        )
+        + f'<svg class="overlay" id="edges" viewBox="0 0 {width} {height}" aria-hidden="true"></svg></div>'
         f'<div class="scale" style="width:{100 * cells / width:.8f}%" aria-hidden="true"></div><p>{blocks} blocks</p></div>'
-        '<p><label><input type="checkbox" id="show-uncertainty" checked>Show uncertainty</label>'
+        "<p>"
+        + (
+            '<label><input type="checkbox" id="show-uncertainty" checked>Show uncertainty</label>'
+            if uncertainty
+            else ""
+        )
         + (
             '<label><input type="checkbox" id="show-edges" checked>Show observed coast edges</label>'
             if layer == "coastline"
             else ""
         )
-        + '</p><p><span class="swatch unknown"></span>Magenta overlay: unobserved or incomplete support. Valid model values may still be retained underneath. '
-        "Transparent numeric pixels include dry/inapplicable samples and unobserved values; inspect the coordinate and counts to distinguish them.</p>"
+        + "</p><p>"
+        + (
+            '<span class="swatch unknown"></span>Magenta overlay: incomplete or unobserved support within sampled tiles. Pending tiles remain transparent. '
+            if uncertainty
+            else "The uncertainty image was not generated. Source support remains recorded in the counts and inspector. "
+        )
+        + "Base water colours show the production model, including models with degraded source support. "
+        "Pending coverage and unresolved model values are transparent. Head and depth layers also leave dry or inapplicable bands transparent.</p>"
         "<p>The PNG and its uncertainty overlay are separate aligned images. Coast outlines belong to this page and mark transitions between observed neighbouring samples, including seams. "
         "No outline is drawn around the map frame or missing tiles. At coarse spacing an edge lies between the two sample coordinates; native-resolution follow-up is needed for finer channels.</p>"
         "<p>The scale bar uses regular cells. Final cells may be clipped; spacing above one leaves unsampled columns. "
@@ -108,18 +126,25 @@ label{margin-right:1rem}.unknown{background:#d946b8}
         "RIVER includes unresolved or oversized water bodies.</p>"
         f"<p>Layer values: {coverage['validSamples']} / {coverage['plannedSamples']} samples; unobserved/unresolved: {coverage['unobservedSamples']}; inapplicable: {coverage['inapplicableSamples']}; uncertain support: {coverage['uncertainSamples']}.</p>"
         '<pre id="coordinate" role="status" aria-live="polite">Click a retained sample to inspect its numeric values, support and neighbouring coast edges.</pre>'
-        f'<p><a href="{layer}.png">Native PNG</a> · <a href="{layer}-uncertainty.png">Aligned uncertainty PNG</a> · <a href="{layer}.json">Numeric values and legend</a></p>'
-        f'<div class="legends"><section>{layer_legend}<p>Palette: <code>{text(legend["paletteVersion"])}</code>.</p></section>'
+        f'<p><a href="{layer}.png">Native PNG</a>'
+        + (
+            f' · <a href="{layer}-uncertainty.png">Aligned uncertainty PNG</a>'
+            if uncertainty
+            else ""
+        )
+        + f' · <a href="{layer}.json">Layer metadata and legend</a></p>'
+        + f'<div class="legends"><section>{layer_legend}<p>Palette: <code>{text(legend["paletteVersion"])}</code>.</p></section>'
         "<section><h2>Water type counts · retained samples</h2><table><thead><tr><th>Type</th><th>Supported</th><th>Model</th></tr></thead>"
         f"<tbody>{count_rows}</tbody></table><p>Supported types become unresolved when required observations or source support are missing. Model counts retain the underlying production decision. "
         "Disabled inland water is reported separately; its default support flags do not certify a source read.</p></section></div>"
         f"<details><summary>Coverage, ranges and recorded support</summary><pre>{text(json.dumps(coverage, indent=2))}</pre></details>"
         f"<details><summary>Water and coordinate conventions</summary><pre>{text(json.dumps(legend['conventions'], indent=2))}</pre></details>"
-        f"<details><summary>Uncertainty flags</summary><pre>{text(json.dumps(uncertainty['flags'], indent=2))}</pre></details>"
+        f"<details><summary>Uncertainty flags</summary><pre>{text(json.dumps(uncertainty_flags, indent=2))}</pre></details>"
         f'<script type="application/json" id="data">{data}</script>'
         r"""<script>
 const data=JSON.parse(document.getElementById('data').textContent),map=document.getElementById('map');
-document.getElementById('show-uncertainty').addEventListener('change',event=>{document.getElementById('uncertainty').hidden=!event.target.checked;});
+const uncertaintyToggle=document.getElementById('show-uncertainty');
+if(uncertaintyToggle)uncertaintyToggle.addEventListener('change',event=>{document.getElementById('uncertainty').hidden=!event.target.checked;});
 const edges=document.getElementById('edges');
 if(data.layer==='coastline'){
  const lines=[];
@@ -146,7 +171,7 @@ map.addEventListener('click',event=>{
  }
  for(const [field,codes]of Object.entries(data.validity))rows.push(`${field} validity: ${codes[i]} (0 unobserved; 1 valid; 2 inapplicable)`);
  const flags=data.values.uncertaintyFlags[i];
- for(const [bit,reason]of Object.entries(data.legend.uncertaintyOverlay.flags))if(flags&Number(bit))rows.push(`Uncertainty: ${reason}`);
+ for(const [bit,reason]of Object.entries(data.legend.uncertaintyFlags||data.legend.uncertaintyOverlay?.flags||{}))if(flags&Number(bit))rows.push(`Uncertainty: ${reason}`);
  if(data.values.coastlineEastEdge[i]===1)rows.push(`Coast edge lies between X ${data.xCoordinates[u]} and ${data.xCoordinates[u+1]} at Z ${data.zCoordinates[v]}`);
  if(data.values.coastlineSouthEdge[i]===1)rows.push(`Coast edge lies between Z ${data.zCoordinates[v]} and ${data.zCoordinates[v+1]} at X ${data.xCoordinates[u]}`);
  document.getElementById('coordinate').textContent=rows.join('\n');

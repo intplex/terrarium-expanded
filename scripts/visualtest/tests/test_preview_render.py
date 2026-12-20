@@ -136,6 +136,8 @@ class PreviewRenderCliTests(unittest.TestCase):
             "4",
             "--output",
             str(output),
+            "--map-details",
+            "all",
         ]
         if layers is not None:
             arguments += ["--layers", layers]
@@ -156,6 +158,8 @@ class PreviewRenderCliTests(unittest.TestCase):
             str(self.rendered if output is None else output),
             "--layers",
             "biomes",
+            "--map-details",
+            "all",
         ]
 
     def tree_hashes(self, root):
@@ -270,9 +274,9 @@ class PreviewRenderCliTests(unittest.TestCase):
         self.assertTrue((self.rendered / "images/topography.png").is_file())
         data = bundle.read_json(self.rendered / "images/topography.json")
         self.assertEqual(5, data["coverage"]["validSamples"])
-        self.assertIsNone(data["values"]["effectiveSolidTopY"][-1])
-        self.assertEqual(-120, data["values"]["effectiveSolidTopY"][-2])
-        self.assertEqual(-100, data["values"]["terrainY"][-2])
+        self.assertNotIn("values", data)
+        self.assertNotIn("xCoordinates", data)
+        self.assertFalse((self.rendered / "images/topography.html").exists())
 
     def test_water_layers_use_base_planes_and_redraw_offline_without_mutation(self):
         names = ("coastline", "water", "water-height", "bathymetry")
@@ -296,6 +300,8 @@ class PreviewRenderCliTests(unittest.TestCase):
                         str(self.rendered),
                         "--layers",
                         ",".join(names),
+                        "--map-details",
+                        "all",
                     ]
                 ),
             )
@@ -347,6 +353,8 @@ class PreviewRenderCliTests(unittest.TestCase):
                         str(reordered_render),
                         "--layers",
                         "biomes",
+                        "--map-details",
+                        "all",
                     ]
                 ),
             )
@@ -406,8 +414,8 @@ class PreviewRenderCliTests(unittest.TestCase):
         self.produce()
         original = preview.render_layers
 
-        def change_parent(tile, output, layers):
-            rendered = original(tile, output, layers)
+        def change_parent(tile, output, layers, **options):
+            rendered = original(tile, output, layers, **options)
             path = self.source / "preview.json"
             path.write_bytes(path.read_bytes() + b"\n")
             return rendered

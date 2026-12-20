@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import html
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -16,23 +17,26 @@ from preview_bundle import (
     SPACINGS,
     block_bounds,
     digest,
+    filesystem_path,
     read_json,
     read_preview,
     verify_worker_result,
 )
 from preview_layers import render_layers, select_layers
+from map_presentation import STYLE, map_cards, render_options
 
 
 def atomic_json(path: Path, document: dict) -> None:
     payload = (json.dumps(document, indent=2, allow_nan=False) + "\n").encode("utf-8")
     temporary = path.with_name(path.name + "." + uuid.uuid4().hex + ".tmp")
     try:
-        with temporary.open("xb") as stream:
+        with filesystem_path(temporary).open("xb") as stream:
             stream.write(payload)
             stream.flush()
-        temporary.replace(path)
+            os.fsync(stream.fileno())
+        filesystem_path(temporary).replace(filesystem_path(path))
     finally:
-        temporary.unlink(missing_ok=True)
+        filesystem_path(temporary).unlink(missing_ok=True)
 
 
 def _reference(root: Path, path: Path) -> dict:
@@ -51,47 +55,41 @@ def _layer_records(rendered: dict, output: Path) -> dict:
 
 
 def _write_report(output: Path, identifier: str, layers: dict) -> None:
-    cards = []
-    for name, layer in layers.items():
-        title = "Surface biome source" if name == "biomes" else name
-        image = html.escape(layer["image"], quote=True)
-        report = layer["legend"].get("report")
-        detail = html.escape(
-            "images/" + report if report else layer["image"], quote=True
-        )
-        coverage = layer["coverage"]
-        map_image = f'<img alt="{html.escape(title)}" src="{image}">'
-        overlay = layer["legend"].get("uncertaintyOverlay")
-        if overlay:
-            uncertainty = html.escape("images/" + overlay["image"], quote=True)
-            map_image = (
-                '<span class="map-stack">'
-                + map_image
-                + f'<img class="uncertainty" alt="Source support uncertainty" src="{uncertainty}"></span>'
-            )
-        cards.append(
-            f'<section><h2>{html.escape(title)}</h2><a href="{detail}">'
-            f"{map_image}</a>"
-            f"<p>{coverage['validSamples']} / {coverage['plannedSamples']} valid retained samples. "
-            f'<a href="{detail}">Inspect coordinates, values and legend</a></p></section>'
-        )
     (output / "report.html").write_text(
         '<!doctype html><meta charset="utf-8"><title>Terrain preview</title>'
         "<style>body{font:16px system-ui;margin:2rem;background:#172029;color:#eee}"
         "a{color:#9ddaff}img{image-rendering:pixelated;max-width:100%;min-width:256px}"
-        ".map-stack{display:inline-grid;max-width:100%}.map-stack img{grid-area:1/1}"
-        ".map-stack .uncertainty{pointer-events:none}</style>"
-        f"<h1>Terrain preview</h1><p>{html.escape(identifier)}</p>"
+        + STYLE
+        + "</style>"
+        + f"<h1>Terrain preview</h1><p>{html.escape(identifier)}</p>"
         "<p>Production surface source samples. Generated chunks may differ at a particular "
         "height or blended boundary. Coarse spacing leaves unsampled columns. "
         "North is up; X east, Z south. Legends and scale bars are outside raw aligned images.</p>"
-        + "".join(cards),
+        + map_cards(layers),
         encoding="utf-8",
     )
 
 
-def execute_render(source: Path, output: Path, layers: str) -> int:
+def execute_render(
+    source: Path,
+    output: Path,
+    layers: str,
+    *,
+    map_details="all",
+    uncertainty_overlay=True,
+) -> int:
     """Redraw verified retained planes without invoking Java or a producer."""
+    if read_json(source / "preview.json").get("kind") == "preview-regional":
+        from regional_preview import execute_regional_render
+
+        return execute_regional_render(
+            source,
+            output,
+            layers,
+            map_details=map_details,
+            uncertainty_overlay=uncertainty_overlay,
+        )
+    render_options(map_details, uncertainty_overlay)
     names = select_layers(layers)
     if not names:
         raise ValueError(
@@ -116,7 +114,16 @@ def execute_render(source: Path, output: Path, layers: str) -> int:
         "status": "failed",
     }
     try:
-        rendered = _layer_records(render_layers(tile, output / "images", names), output)
+        rendered = _layer_records(
+            render_layers(
+                tile,
+                output / "images",
+                names,
+                map_details=map_details,
+                uncertainty_overlay=uncertainty_overlay,
+            ),
+            output,
+        )
         read_preview(source)
         if digest(source / "preview.json") != frozen_index:
             raise ValueError("Parent preview changed during rendering")
@@ -133,6 +140,10 @@ def execute_render(source: Path, output: Path, layers: str) -> int:
             "blockBounds": tile.receipt["blockBounds"],
             "grid": tile.receipt["grid"],
             "layers": rendered,
+            "renderOptions": {
+                "mapDetails": map_details,
+                "uncertaintyOverlay": uncertainty_overlay,
+            },
             "components": {"rendering": "complete", "surfaceBiomes": "not-requested"},
             "wallTimeSeconds": time.monotonic() - started,
             "worldCreated": False,
@@ -158,10 +169,47 @@ def execute_render(source: Path, output: Path, layers: str) -> int:
         atomic_json(output / "status.json", status)
 
 
-def code_identity(project: Path, excluded: Path | None = None) -> dict:
+def code_identity(
+    project: Path, excluded: Path | None = None, *, production_only=False
+) -> dict:
     """Identify actual source bytes, including local changes and untracked code."""
     prefix = ["git", "-c", f"safe.directory={project.as_posix()}", "-C", str(project)]
     try:
+
+        def included(name):
+            if not production_only:
+                return True
+            return (
+                name.startswith(
+                    (
+                        "common/src/main/",
+                        "common/src/preview/",
+                        "common/gradle/",
+                        "buildSrc/",
+                        "datapacks/",
+                        "gradle/",
+                        "scripts/visualtest/lib/",
+                        "scripts/visualtest/java/",
+                        "scripts/visualtest/gradle/",
+                    )
+                )
+                or name
+                in (
+                    "scripts/visualtest/cli.py",
+                    "fabric/src/gametest/resources/scenario.schema.json",
+                    "gradlew",
+                    "gradlew.bat",
+                )
+                or name.endswith(
+                    (
+                        "build.gradle",
+                        "settings.gradle",
+                        "gradle.properties",
+                        "gradle.lockfile",
+                        "gradle-wrapper.jar",
+                    )
+                )
+            )
 
         def git(arguments):
             return subprocess.run(
@@ -184,6 +232,8 @@ def code_identity(project: Path, excluded: Path | None = None) -> dict:
         files = 0
         for raw in paths:
             name = raw.decode("utf-8", errors="strict")
+            if not included(name):
+                continue
             path = project / name
             if excluded is not None and path.resolve().is_relative_to(excluded):
                 continue
@@ -196,10 +246,12 @@ def code_identity(project: Path, excluded: Path | None = None) -> dict:
         untracked = git(["ls-files", "-z", "--others", "--exclude-standard"]).split(
             b"\0"
         )
-        dirty = bool(
-            git(["status", "--porcelain", "--untracked-files=no"]).strip()
+        dirty = any(
+            raw and included(raw.decode("utf-8"))
+            for raw in git(["diff", "--name-only", "HEAD", "-z"]).split(b"\0")
         ) or any(
             raw
+            and included(raw.decode("utf-8"))
             and (
                 excluded is None
                 or not (project / raw.decode("utf-8"))
@@ -215,6 +267,14 @@ def code_identity(project: Path, excluded: Path | None = None) -> dict:
             "sourceTreeSha256": content.hexdigest(),
             "filesHashed": files,
             "policy": "git tracked and nonignored untracked paths, sorted UTF-8 path plus SHA-256 of actual file bytes",
+            **(
+                {
+                    "scope": "preview-production-v1",
+                    "scopePolicy": "Production/common preview sources, datapacks, visualtest executables, Gradle configuration and wrapper; excludes docs and test fixtures",
+                }
+                if production_only
+                else {}
+            ),
         }
     except (OSError, subprocess.CalledProcessError, UnicodeError) as error:
         return {"status": "unavailable", "reason": str(error)}
@@ -229,8 +289,11 @@ def prepare_preview(
     spacing: int,
     layers: str | None,
     source_provenance: bool = False,
+    map_details="all",
+    uncertainty_overlay=True,
 ) -> tuple[dict, tuple[str, ...]]:
     names = select_layers(layers)
+    render_options(map_details, uncertainty_overlay)
     if output.exists():
         raise FileExistsError(f"Preview output must be a new directory: {output}")
     if type(spacing) is not int or spacing not in SPACINGS:
@@ -282,6 +345,10 @@ def prepare_preview(
         "layers": list(names),
         "codeIdentity": identity,
         "sourceProvenance": source_provenance,
+        "renderOptions": {
+            "mapDetails": map_details,
+            "uncertaintyOverlay": uncertainty_overlay,
+        },
     }
     if provenance_sampling is not None:
         request["provenanceSampling"] = provenance_sampling
@@ -303,6 +370,7 @@ def prepare_preview(
         "layers": list(names),
         "codeIdentity": identity,
         "sourceProvenance": source_provenance,
+        "renderOptions": request["renderOptions"],
         "components": {
             "sampling": "not-requested",
             "rendering": "not-requested",
@@ -331,6 +399,8 @@ def execute_preview(
     layers: str | None,
     runner,
     source_provenance: bool = False,
+    map_details="all",
+    uncertainty_overlay=True,
 ) -> int:
     request, names = prepare_preview(
         output,
@@ -340,6 +410,8 @@ def execute_preview(
         spacing=spacing,
         layers=layers,
         source_provenance=source_provenance,
+        map_details=map_details,
+        uncertainty_overlay=uncertainty_overlay,
     )
     frozen_plan = digest(output / "plan.json")
     frozen_request = digest(output / "request.json")
@@ -364,7 +436,17 @@ def execute_preview(
             or digest(output / "request.json") != frozen_request
         ):
             raise ValueError("Frozen preview plan or request changed during execution")
-        rendered = render_layers(tile, output / "images", names) if names else {}
+        rendered = (
+            render_layers(
+                tile,
+                output / "images",
+                names,
+                map_details=map_details,
+                uncertainty_overlay=uncertainty_overlay,
+            )
+            if names
+            else {}
+        )
         if digest(scenario) != request["scenarioSha256"]:
             raise ValueError("Scenario changed during preview execution")
         if (
@@ -375,7 +457,9 @@ def execute_preview(
                 "Source checkout changed during preview execution; retain this failed attempt and run with a new output"
             )
         retained = sum(
-            path.stat().st_size for path in output.rglob("*") if path.is_file()
+            path.stat().st_size
+            for path in filesystem_path(output).rglob("*")
+            if path.is_file()
         )
         index = {
             "schemaVersion": 1,
@@ -395,9 +479,9 @@ def execute_preview(
             "retainedBytesBeforeIndex": retained,
             "components": {
                 "sampling": "complete",
-                "surfaceBiomes": "complete"
-                if "biomeId" in tile.planes
-                else "not-requested",
+                "surfaceBiomes": (
+                    "complete" if "biomeId" in tile.planes else "not-requested"
+                ),
                 "rendering": "complete" if rendered else "not-requested",
                 "sourceQuality": "complete" if tile.quality else "not-requested",
                 "sourceProvenance": result.get("components", {}).get(
@@ -407,6 +491,7 @@ def execute_preview(
                 "captures": "not-requested",
             },
             "layers": _layer_records(rendered, output),
+            "renderOptions": request["renderOptions"],
         }
         if rendered:
             _write_report(output, request["id"], index["layers"])

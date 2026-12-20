@@ -66,7 +66,7 @@ sourceSets.test {
 
 tasks.register('javaPreview', JavaExec) {
     group = 'verification'
-    description = 'Samples one bounded Earth scene without starting Minecraft or creating a world.'
+    description = 'Samples a bounded Earth scene or regional batch in one JVM without creating a world.'
     classpath = sourceSets.preview.runtimeClasspath
     mainClass = 'com.github.intplex.visualtest.PreviewWorker'
     systemProperty 'java.awt.headless', 'true'

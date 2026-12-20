@@ -17,6 +17,7 @@ The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibi
 | Check or disable the version-specific backend | [Compatibility](compatibility.md) |
 | Develop a consumer of production terrain decisions | [Shared terrain sampling](shared-terrain-sampling.md) |
 | Sample production terrain or map surface biomes without a game or world | [Standalone Java preview](java-preview.md) |
+| Plan and resume large production terrain maps without a game or world | [Regional previews](regional-previews.md) |
 | Read elevation, slope, hillshade and topography without Minecraft | [Relief maps](relief-maps.md) |
 | Inspect ocean classification, water types, heads and ocean depths | [Water maps](water-maps.md) |
 | Inspect source coverage, consumed inputs and bounded recovery replay | [Source quality](source-quality.md) |
@@ -30,11 +31,15 @@ python scripts/visualtest/cli.py survey plan --help
 ```
 
 Use `preview --scenario ID --output DIR` for a bounded topographic map without
-a client, server or save. Its static report shows coordinates, numeric ground,
-mapped water, exact scales and shading coverage. Select
+a client, server or save. Its compact static report shows maps, legends and
+coverage. New previews and offline renders default to `--map-details none`,
+omitting duplicate per-sample map arrays and coordinate pages while retaining
+verified numeric planes. Choose `--map-details json` for full map JSON, `html`
+for offline coordinate inspectors, or `all` for both full outputs. Select
 `--layers topography,height,hillshade,slope` for the separate relief views;
 `--layers none` retains numeric planes alone. `--layers biomes` adds a
-**Surface biome source** map with searchable registry IDs and swatches;
+**Surface biome source** map with registry ID swatches; an optional HTML inspector
+adds coordinate inspection and searchable IDs;
 `--layers coastline,water,water-height,bathymetry` adds the four
 [water views](water-maps.md); `--layers quality` adds [source coverage](source-quality.md).
 `--layers all` selects all ten installed layers. Optional `preview --source-provenance`
@@ -44,6 +49,21 @@ to redraw topography with Python alone, or choose available stored layers with
 `--layers`. Both commands require a new output directory. See
 [relief maps](relief-maps.md) and the [preview guide](java-preview.md) for bounds,
 supported presets and model-versus-generated observations.
+
+Water uncertainty overlays are enabled by default, leave unobserved areas
+transparent and can be toggled in the report. `--uncertainty-overlay off` omits
+those PNGs while keeping source-support counts. Detailed map JSON/HTML can be
+large over a regional grid; generate it only when a consumer needs those copies.
+
+Use `preview --plan-only` with an area or scenario to freeze a
+[regional preview](regional-previews.md) without Java or geographic downloads.
+`preview --resume DIRECTORY --max-tiles N` processes a bounded batch with one JVM
+and shared production caches, verifies receipts and publishes partial coverage.
+Execution defaults to one tile. Layers use the global retained grid across seams;
+missing tiles remain holes. Reports fit sampled tile extents initially and offer
+**Show entire planned area**. New regional plans freeze the map detail/overlay
+choices; older plans inherit their full-detail behavior. Regional previews create
+no Minecraft world.
 
 For a regional map, plan the geographic bounds and output resolution, execute a bounded batch, then open its report. See the [survey guide](surveys.md) for complete examples, resume behavior and storage policies. New surveys use map evidence; `--evidence diagnostics` opts into full block diagnostics. `run` and diagnostic surveys take no initial in-game screenshots unless `--screenshots` is supplied.
 
@@ -56,7 +76,7 @@ Console output defaults to `--output-level normal`: outcomes, evidence locations
 | Requirement | Commands that need it |
 | --- | --- |
 | Python 3.11+ and its standard library | Every CLI command |
-| Java 21+ and normal Gradle dependencies | `preview`, `run`, backend `status`, and the Gradle check group |
+| Java 21+ and normal Gradle dependencies | Executing `preview` (planning is Python only), `run`, backend `status`, and the Gradle check group |
 | PowerShell 7 (`pwsh`) | `capture`, `finish`, `export`, run/session `status`, PowerShell checks and probes |
 | A graphical desktop capable of rendering Minecraft | Client backend, screenshots and live review |
 

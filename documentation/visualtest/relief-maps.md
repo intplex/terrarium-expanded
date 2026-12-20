@@ -28,24 +28,34 @@ Omit the bounds to sample the scenario's actual geographic region. See
 | `biomes` | Optional surface-source registry IDs | [Surface biome source](java-preview.md#surface-biome-source) |
 
 `--layers topography,height,hillshade,slope` requests all relief views.
-`--layers all` selects all nine installed layers, including [water maps](water-maps.md) and biome sampling in
+`--layers all` selects all ten installed layers, including [water maps](water-maps.md) and biome sampling in
 a new preview. Offline `render --layers all` requires stored biome planes;
 it cannot add them to an older numeric preview. `preview --layers none` retains
 base numeric planes without maps. Unavailable names fail before sampling.
 
-Open `report.html`, then a layer's `images/NAME.html`. Each standalone page
-opens locally with no web server or network dependencies. It shows the north
-arrow, half-open block bounds, sampling interval, scale bar, colour stops and
-coverage outside the raw image. Click a pixel to inspect its actual sample
-X/Z, effective solid top, pre-bed `terrainY`, derivatives, slope, illumination,
-stored mapped head and displayed water depth.
+Open `report.html` for compact maps, exact colour stops and coverage. New
+`preview` and `render` commands use `--map-details none` by default: PNGs and
+small JSON summaries, with no duplicated per-sample arrays or coordinate pages.
+The verified parent numeric planes remain available for machine analysis.
+
+Use `--map-details html` to add each layer's `images/NAME.html` inspector.
+Standalone inspectors open locally with no web server or network dependencies.
+They show a north arrow, half-open block bounds, sampling interval, scale bar,
+colour stops and coverage outside the raw image. Click a pixel to inspect its
+actual sample X/Z, effective solid top, pre-bed `terrainY`, derivatives, slope,
+illumination, stored mapped head and displayed water depth. `--map-details json`
+exports those arrays in JSON without an inspector; `all` writes both full copies.
+The `html` mode writes full values only inside the inspector and keeps its JSON
+sidecar compact. These choices preserve the same PNG pixels.
 
 Each `images/NAME.png` is north-up and has exactly one pixel per retained
 sample. Annotations and the page's missing-data checkerboard are absent from
-the PNG, preserving overlay alignment. `images/NAME.json` retains the
-coordinates, derived values, exact legends and coverage counts. Numeric fields
-in the parent bundle remain unchanged. A derived `render.json` pins the parent
-preview ID and index digest.
+the PNG, preserving overlay alignment. `images/NAME.json` always retains bounds,
+grid, exact legends and coverage counts. Full coordinate and derived-value arrays
+are present only with `--map-details json` or `all`. The compact grid's anchor,
+spacing and clamped sample rule recover coordinates without retaining repeated
+axis lists. Numeric fields in the parent bundle remain unchanged. A derived
+`render.json` pins the parent preview ID and index digest.
 
 ## Elevation and shading conventions
 
@@ -102,14 +112,21 @@ shared primitives also supply the [water-map layers](water-maps.md). Water recei
 depth colour without ground hillshading, so a flat mapped water surface is
 visually flat. This observes mapped candidates rather than actual fluids.
 
-The public producer and offline reader currently accept one bounded tile.
-Regional resume remains plan 08. The reusable `ReliefRaster.from_tiles` and
+The public producer and offline reader accept bounded scenes and
+[resumable regional previews](regional-previews.md). The reusable `ReliefRaster.from_tiles` and
 `ReliefRenderer.render_tiles` accept aligned adjoining tiles with one global
 sample grid and identical effective settings. They use neighbours across seams
 and recompute derivatives when coverage changes. Supply the full region bounds
 when outer tiles are absent; otherwise the supplied union defines the edge.
 Missing tiles stay gaps. Misaligned seams, overlapping tiles and incompatible
 spacing/settings fail rather than inventing coverage.
+
+Regional reports initially fit the view to sampled tile bounds and offer
+**Show entire planned area**. Raw PNG dimensions stay aligned to the planned
+grid. A one-tile pilot contains only that tile's observations. Uncertainty
+overlays in separate water views leave unobserved tiles transparent; their
+**Show source uncertainty** control toggles the overlay without changing support
+counts. `--uncertainty-overlay off` omits those overlay PNGs at generation time.
 
 The [raster arithmetic](../../scripts/visualtest/lib/relief.py),
 [renderer](../../scripts/visualtest/lib/relief_renderer.py) and

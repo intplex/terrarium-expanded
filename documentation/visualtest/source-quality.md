@@ -7,27 +7,46 @@ or creates a world.
 
 ```console
 python scripts/visualtest/cli.py preview --scenario gibraltar-z10-vanilla --layers quality --source-provenance --output documentation/visualtest/evidence/quality-a
-python scripts/visualtest/cli.py render documentation/visualtest/evidence/quality-a --layers quality --output documentation/visualtest/evidence/quality-render-a
+python scripts/visualtest/cli.py render documentation/visualtest/evidence/quality-a --layers quality --map-details html --output documentation/visualtest/evidence/quality-render-a
 ```
 
-Open `report.html`, then `images/quality.html`. Coverage distinguishes **valid**,
+Open `report.html` for the selected coverage PNG, legend and counts. New previews
+and offline renders default to `--map-details none`: `images/quality.json` is a
+compact summary of bounds, grid, legends and coverage. It omits repeated sample
+arrays, dataset records and inspector pages. The original numeric planes and
+consumed-input inventories remain in the verified preview bundle.
+
+Use `--map-details html` for `images/quality.html` and `quality-records.html`,
+with the decoded sample and record data embedded for offline inspection; its JSON
+sidecar remains compact. `--map-details json` instead writes the full decoded map
+JSON without inspector pages, while `all` writes both detailed copies. See the
+[map detail settings](java-preview.md#choose-map-detail-output). `--layers none`
+disables all map outputs while retaining base planes and consumed-input evidence.
+`--source-provenance` independently controls whether the producer performs the
+additional recovery replay.
+
+Coverage distinguishes **valid**,
 **degraded**, **unavailable**, **outside coverage** and **pending**. Degraded
 samples have valid model heights, but enabled water inputs may be unavailable,
 contain an unknown pixel, or leave snapshot halo/lake support incomplete.
 Disabled inland water remains explicit and requires no water inputs. Observed
 outside coverage uses `columnValid: 2`; older bundles with only code zero keep
 their unavailable interpretation. Pending applies to absent adjoining tiles in
-the shared renderer; public production still handles one bounded tile.
+[regional previews](regional-previews.md) as well as offline regional renders.
 
 The separate recovery overlay classifies only successful replay observations.
 It distinguishes configured recovery that preserved an input, OSM shallow
 channels, changed elevations with an applied recovery, and other examined
 decisions. Configuration and batch identity alone never classify a sample.
 Unexamined, failed and insufficiently supported decisions remain transparent.
-Coverage and recovery have separate legends and counts. Click a sample for its
-coordinates, original support flags, replay values and exact record link. The
-dataset list links each inventory entry. Offline renders retain portable decoded
-record copies with original paths and hashes identifying their source receipts.
+Coverage and recovery have separate legends and counts. Selecting the quality
+layer generates `quality-recovery.png` when classified replay decisions are
+available, independently of coordinate inspector generation. With `html` or
+`all` details, click a sample for its coordinates, original support flags, replay
+values and exact record link. The inspector's dataset list links each inventory
+entry. Those requested inspector pages retain portable decoded record copies
+with original paths and hashes identifying their source receipts. Compact output
+does not duplicate those records; they remain in the verified parent evidence.
 
 ## Consumed input identity
 
@@ -68,7 +87,9 @@ The immutable request and plan retain `provenanceSampling`: parent grid, strides
 sample indexes and exact X/Z coordinates. Policy `retained-grid-stride-v1` uses
 `ceil(width/64)` and `ceil(height/64)` strides on the original retained grid,
 selecting at most **4,096** points across the plan. Selection occurs once; divided
-execution must reuse those indexes. Regional execution/resume remains plan 08.
+execution must reuse those indexes. Regional maps and resume are available, but
+regional `--source-provenance` is explicitly unsupported; use a bounded
+single-scene preview for replay so the sampling cap is not reset at tile edges.
 
 Each point retains a production `TerrainSampleProvenance` or its error. The phase
 is **`preview-replay`**, with its own clock and input inventory. Raw/effective

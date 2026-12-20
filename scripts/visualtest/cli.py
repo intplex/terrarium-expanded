@@ -235,33 +235,134 @@ def preview(args: argparse.Namespace) -> int:
     from preview import execute_preview
     from preview_bundle import BOUND_KEYS
 
-    scenario = input_path(args.scenario)
-    if not scenario.is_file():
-        filename = (
-            args.scenario
-            if args.scenario.endswith(".json")
-            else args.scenario + ".json"
-        )
-        scenario = PROJECT_ROOT / "fabric/src/gametest/resources/scenarios" / filename
-    if not scenario.is_file():
-        raise CommandError(f"Scenario not found: {args.scenario}")
-    bounds = dict(zip(BOUND_KEYS, args.block_bounds)) if args.block_bounds else None
+    from regional_preview import execute_regional_preview, plan_regional_preview
+    import json
 
     def launch(request):
-        # Keep stdout available for the final JSON outcome.
         with contextlib.redirect_stdout(sys.stderr):
             return gradle(
                 args, [":common:javaPreview"], {"previewRequest": str(request)}
             )
+
+    if args.max_tiles is not None and not 1 <= args.max_tiles <= 4096:
+        raise CommandError("--max-tiles must be strictly positive and at most 4096")
+    if args.workers is not None and not 1 <= args.workers <= 8:
+        raise CommandError("--workers must be in 1..8")
+    if args.resume:
+        if (
+            any(
+                value is not None
+                for value in (
+                    args.scenario,
+                    args.output,
+                    args.bounds,
+                    args.block_bounds,
+                    args.preset,
+                    args.zoom,
+                    args.tile_blocks,
+                    args.blocks_per_pixel,
+                    args.layers,
+                    args.map_details,
+                    args.uncertainty_overlay,
+                )
+            )
+            or args.plan_only
+            or args.source_provenance
+        ):
+            raise CommandError(
+                "--resume inherits the frozen plan; do not supply scenario, area, zoom, resolution, layers, output or --plan-only"
+            )
+        return execute_regional_preview(
+            args.resume,
+            project=PROJECT_ROOT,
+            runner=launch,
+            max_tiles=args.max_tiles or 1,
+            workers=args.workers,
+            retry_failed=args.retry_failed,
+            retry_interrupted=args.retry_interrupted,
+            tile_ids=args.tile,
+        )
+    if not args.output:
+        raise CommandError("A new preview requires --output")
+    if args.retry_failed or args.retry_interrupted or args.tile:
+        raise CommandError("Retry and tile selection options require --resume")
+    if not args.scenario and not any((args.bounds, args.block_bounds, args.preset)):
+        raise CommandError("Supply --scenario or an explicit area selector")
+    scenario_name = args.scenario or "gibraltar-z10-vanilla"
+    scenario = input_path(scenario_name)
+    if not scenario.is_file():
+        filename = (
+            scenario_name
+            if scenario_name.endswith(".json")
+            else scenario_name + ".json"
+        )
+        scenario = PROJECT_ROOT / "fabric/src/gametest/resources/scenarios" / filename
+    if not scenario.is_file():
+        raise CommandError(f"Scenario not found: {scenario_name}")
+    bounds = dict(zip(BOUND_KEYS, args.block_bounds)) if args.block_bounds else None
+    regional = (
+        args.plan_only
+        or args.bounds is not None
+        or args.preset is not None
+        or args.zoom is not None
+        or args.tile_blocks is not None
+        or args.max_tiles is not None
+        or args.workers is not None
+        or args.scenario is None
+        or bounds is not None
+        and (
+            bounds["maxXExclusive"] - bounds["minX"] > 512
+            or bounds["maxZExclusive"] - bounds["minZ"] > 512
+        )
+    )
+    if regional:
+        plan = plan_regional_preview(
+            args.output,
+            scenario=scenario.resolve(),
+            project=PROJECT_ROOT,
+            bounds=args.bounds,
+            block_bounds=bounds,
+            preset=args.preset,
+            zoom=args.zoom,
+            spacing=args.blocks_per_pixel or 1,
+            tile_blocks=512 if args.tile_blocks is None else args.tile_blocks,
+            layers=args.layers,
+            workers=args.workers or 1,
+            source_provenance=args.source_provenance,
+            map_details=args.map_details or "none",
+            uncertainty_overlay=args.uncertainty_overlay != "off",
+        )
+        print(
+            json.dumps(
+                {
+                    "plan": str(args.output / "plan.json"),
+                    "id": plan["id"],
+                    "grid": plan["globalGrid"],
+                    "cost": plan["cost"],
+                    "executionTileBudget": args.max_tiles or 1,
+                }
+            )
+        )
+        if args.plan_only:
+            return 0
+        return execute_regional_preview(
+            args.output,
+            project=PROJECT_ROOT,
+            runner=launch,
+            max_tiles=args.max_tiles or 1,
+            workers=args.workers,
+        )
 
     return execute_preview(
         args.output,
         scenario=scenario.resolve(),
         project=PROJECT_ROOT,
         bounds=bounds,
-        spacing=args.blocks_per_pixel,
+        spacing=args.blocks_per_pixel or 1,
         layers=args.layers,
         source_provenance=args.source_provenance,
+        map_details=args.map_details or "none",
+        uncertainty_overlay=args.uncertainty_overlay != "off",
         runner=launch,
     )
 
@@ -270,7 +371,13 @@ def render(args: argparse.Namespace) -> int:
     """Render retained verified planes without invoking a terrain producer."""
     from preview import execute_render
 
-    return execute_render(args.preview, args.output, args.layers)
+    return execute_render(
+        args.preview,
+        args.output,
+        args.layers,
+        map_details=args.map_details,
+        uncertainty_overlay=args.uncertainty_overlay != "off",
+    )
 
 
 def check(args: argparse.Namespace) -> int:
@@ -330,9 +437,11 @@ def survey(args: argparse.Namespace) -> int:
             json.dumps(
                 {
                     "report": str(args.directory / "report.html"),
-                    "summary": summary
-                    if args.output_level == "debug"
-                    else {key: summary[key] for key in fields if key in summary},
+                    "summary": (
+                        summary
+                        if args.output_level == "debug"
+                        else {key: summary[key] for key in fields if key in summary}
+                    ),
                 }
             )
         )
@@ -375,9 +484,9 @@ def survey(args: argparse.Namespace) -> int:
             evidence_mode=args.evidence,
             captures=args.screenshots,
             blocks_per_pixel=args.blocks_per_pixel,
-            structures=None
-            if args.structures == "scenario"
-            else args.structures == "on",
+            structures=(
+                None if args.structures == "scenario" else args.structures == "on"
+            ),
             backend=args.backend,
         )
         print(
@@ -401,9 +510,9 @@ def survey(args: argparse.Namespace) -> int:
 
         runner_options = {
             "java_home": str(args.java_home) if args.java_home else None,
-            "gradle_user_home": str(args.gradle_user_home)
-            if args.gradle_user_home
-            else None,
+            "gradle_user_home": (
+                str(args.gradle_user_home) if args.gradle_user_home else None
+            ),
             "eula": str(args.eula) if args.eula else None,
             "offline": args.offline,
             "visual_tests": args.visual_tests,
@@ -482,9 +591,11 @@ def output_options(command: argparse.ArgumentParser, *, root=False) -> None:
     command.add_argument(
         "--output-level",
         choices=("normal", "debug"),
-        default=os.environ.get("VISUALTEST_OUTPUT_LEVEL", "normal")
-        if root
-        else argparse.SUPPRESS,
+        default=(
+            os.environ.get("VISUALTEST_OUTPUT_LEVEL", "normal")
+            if root
+            else argparse.SUPPRESS
+        ),
         help="Normal: outcomes, warnings and crashes; debug: full diagnostics (default: normal)",
     )
     for action in command._actions:
@@ -498,6 +609,21 @@ def wait_seconds(value: str) -> int:
     if not 1 <= number <= 3600:
         raise argparse.ArgumentTypeError("wait seconds must be between 1 and 3600")
     return number
+
+
+def map_output_options(command, *, resumable=False):
+    command.add_argument(
+        "--map-details",
+        choices=("none", "json", "html", "all"),
+        default=None if resumable else "none",
+        help="Optional per-sample map inspectors: none (default, PNG and compact legend only), json, html or all. Verified numeric planes remain retained.",
+    )
+    command.add_argument(
+        "--uncertainty-overlay",
+        choices=("on", "off"),
+        default=None if resumable else "on",
+        help="Generate source-uncertainty PNG overlays (default on); reports can toggle them. Off retains uncertainty counts.",
+    )
 
 
 def parser() -> argparse.ArgumentParser:
@@ -523,24 +649,81 @@ def parser() -> argparse.ArgumentParser:
         help="Sample production Earth terrain without a client, server or world",
     )
     command.add_argument(
-        "--scenario", required=True, help="Catalogue ID or scenario JSON file"
+        "--scenario",
+        help="Catalogue ID or scenario JSON file; area-only requests use gibraltar-z10-vanilla",
     )
     command.add_argument(
         "--block-bounds",
         nargs=4,
         type=int,
         metavar=("X0", "Z0", "X1", "Z1"),
-        help="Override only scored half-open bounds; at most 512 blocks per axis",
+        help="Scored half-open bounds; regional requests use one frozen profile across tiles",
     )
     command.add_argument(
         "--blocks-per-pixel",
         type=int,
         choices=(1, 2, 4, 8, 16, 32, 64),
-        default=1,
+        default=None,
         help="Retained sample spacing (default: 1); larger values leave unsampled columns",
     )
     command.add_argument(
-        "--output", type=input_path, required=True, help="New preview bundle directory"
+        "--output",
+        type=input_path,
+        help="New preview bundle directory (required unless resuming)",
+    )
+    command.add_argument(
+        "--bounds",
+        nargs=4,
+        type=float,
+        metavar=("WEST", "SOUTH", "EAST", "NORTH"),
+        help="Nonwrapping geographic bounds in degrees",
+    )
+    command.add_argument(
+        "--preset",
+        choices=("canadian-arctic",),
+        help="Geographic area preset; generation settings still come from the scenario",
+    )
+    command.add_argument(
+        "--zoom",
+        type=int,
+        choices=range(8, 13),
+        help="Override zoom on an editable server-earth template; otherwise inherit",
+    )
+    command.add_argument(
+        "--tile-blocks",
+        type=int,
+        help="Regional tile edge, multiples of 16 in 16..512 (default 512)",
+    )
+    command.add_argument(
+        "--plan-only",
+        action="store_true",
+        help="Freeze a regional workload offline without starting Java or downloading geographic data",
+    )
+    command.add_argument(
+        "--resume", type=input_path, help="Continue a frozen regional preview"
+    )
+    command.add_argument(
+        "--max-tiles",
+        type=int,
+        help="Strictly positive bounded batch budget; execution defaults to one tile",
+    )
+    command.add_argument(
+        "--workers",
+        type=int,
+        help="Maximum in-flight production snapshots, 1..8 (default one or frozen plan)",
+    )
+    command.add_argument(
+        "--tile", action="append", help="Select a planned tile ID on resume; repeatable"
+    )
+    command.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help="Retry failed regional attempts with fresh immutable attempt IDs",
+    )
+    command.add_argument(
+        "--retry-interrupted",
+        action="store_true",
+        help="Retry interrupted attempts after their owners exit; preserve stale locks and attempts",
     )
     command.add_argument(
         "--layers",
@@ -552,6 +735,7 @@ def parser() -> argparse.ArgumentParser:
         help="Replay at most 4096 frozen retained points; separate source inventory and clock",
     )
     build_options(command)
+    map_output_options(command, resumable=True)
     command.set_defaults(handler=preview)
 
     command = commands.add_parser(
@@ -568,6 +752,7 @@ def parser() -> argparse.ArgumentParser:
         "--layers",
         help="Comma-separated topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality; default: topography; all requires every installed layer's retained planes",
     )
+    map_output_options(command)
     command.set_defaults(handler=render)
 
     command = commands.add_parser(

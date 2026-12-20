@@ -14,6 +14,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `status` | Check version support; `status --run PATH` reads a run/session instead |
 | `run SCENARIO` | Generate a fresh world and overhead maps; `--screenshots` opts into initial camera views, `--live` keeps it open |
 | `preview --scenario ID-OR-PATH --output DIR` | Sample bounded production terrain and default topography in plain Java; `--layers none` retains numeric planes alone; no world |
+| `preview --plan-only` / `preview --resume DIR --max-tiles N` | Freeze an offline regional grid, then sample at most N pending tiles with one shared JVM/cache per batch; default one |
 | `render PREVIEW --output DIR` | Verify stored numeric planes and redraw default topography or selected available layers using Python only |
 | `capture --run PATH --request JSON` | Request a real screenshot in an active review |
 | `finish --run PATH` | Save and close an active review normally |
@@ -35,6 +36,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `lib/survey_png.py` | Bounded, validated PNG previews for large atlases; original maps remain intact |
 | `lib/map_retention.py` | Verified compact map publication and cleanup of newly owned closed map runtimes |
 | `lib/preview.py`, `lib/preview_bundle.py`, `lib/preview_layers.py` | Single-tile preview orchestration, streaming verification and optional renderer interface |
+| `lib/regional_preview.py` | Offline regional plans, one global sampling grid, exclusive ownership, immutable attempts, source/profile checks, bounded Java batches and partial reports |
 | `lib/biome_renderer.py`, `lib/biome_palette.py` | Surface-source biome PNG, searchable ID legend and coordinate inspection; versioned palette matched to shared Java fixtures |
 | `lib/relief.py`, `lib/relief_renderer.py`, `lib/relief_report.py`, `lib/raster_png.py` | Fixed relief/water palettes, seam-aware numeric derivatives, aligned PNGs and static coordinate/legend pages |
 | `lib/water_renderer.py`, `lib/water_report.py` | Ocean masks, water types, heads, ocean depth, observed-neighbour boundaries and visible support uncertainty |
@@ -49,7 +51,8 @@ Call the CLI rather than guessing a private backend filename. Adding a user oper
 
 The [optional diagnostics guide](../../documentation/visualtest/diagnostics.md) describes source replay, geographic reference inputs, clear component outcomes and declared numeric checks. Extra diagnostics are disabled until requested; default analysis retains observations without approving terrain or historical issue reproduction.
 
-The [preview guide](../../documentation/visualtest/java-preview.md) and
+The [preview guide](../../documentation/visualtest/java-preview.md),
+[regional preview guide](../../documentation/visualtest/regional-previews.md) and
 [relief guide](../../documentation/visualtest/relief-maps.md) describe the map
 layers. Omitting layers selects `topography`; `--layers none` retains numeric
 planes alone. `--layers all` selects `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality`.
@@ -63,9 +66,11 @@ producer. Offline `all` requires those biome planes already stored. Open
 `report.html` and select a map for its exact legend, sample coverage and
 click-to-inspect coordinates/values. PNGs contain only aligned sample pixels;
 north arrows, scales and keys live outside them in each static page. The public
-preview/render commands retain their single-tile limit while shared relief
-arithmetic supports adjoining tiles. Preview and render outputs must be new
-directories.
+preview command retains its original single-scene form and adds immutable regional
+planning with bounded resume. Rendering accepts either form and recomputes
+neighbours across verified adjoining tiles. New preview plans and derived render
+outputs require new directories; regional resume updates its existing index under
+an exclusive lock.
 
 [Source quality](../../documentation/visualtest/source-quality.md) describes
 the always-retained consumed-input inventory and optional `preview --source-provenance`

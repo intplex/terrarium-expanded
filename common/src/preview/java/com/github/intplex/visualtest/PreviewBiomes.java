@@ -14,7 +14,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Objects;
@@ -35,7 +35,11 @@ public final class PreviewBiomes {
     public static final String TEMPERATURE_RESOURCE = "/data/terrarium_expanded/ocean/woa23_sst_1deg_surface_annual_1991_2020.i16le";
     private final EcoregionBiomeSource source;
     private final HolderGetter<Biome> registry;
-    private final Map<Long, String> cells = new HashMap<>();
+    // Retain locality without growing with the entire regional area.
+    private final Map<Long, String> cells = new LinkedHashMap<>(32768, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<Long, String> entry) { return size() > 32768; }
+    };
+    private int quartCellsSampled;
     private final JsonObject identity = new JsonObject();
 
     /** The source must use its constructor without an underground delegate. */
@@ -125,6 +129,7 @@ public final class PreviewBiomes {
         try {
             String id = registeredId(source.getNoiseBiome(quartX, 0, quartZ, null));
             cells.put(key, id);
+            quartCellsSampled++;
             return id;
         } catch (RuntimeException failure) {
             throw new IllegalStateException("Surface biome source failed: blockX=" + blockX + " blockZ=" + blockZ
@@ -134,7 +139,7 @@ public final class PreviewBiomes {
     }
 
     public int quartCellsSampled() {
-        return cells.size();
+        return quartCellsSampled;
     }
 
     public JsonObject identity() {

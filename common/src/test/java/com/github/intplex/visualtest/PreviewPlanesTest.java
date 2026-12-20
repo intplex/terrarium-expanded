@@ -134,6 +134,68 @@ class PreviewPlanesTest {
     }
 
     @Test
+    void globalGridMatchesFourSplitTilesForNegativeUnalignedBoundsCoarseSpacingAndWorkerOrders() throws Exception {
+        PreviewPlanes.Bounds full = new PreviewPlanes.Bounds(-21, -19, 43, 45);
+        for (int spacing : new int[] {1, 4, 64}) {
+            PreviewPlanes whole = new PreviewPlanes(full, spacing);
+            whole.sample((x, z) -> new FixtureSnapshot(Math.floorDiv(x, 16) * 16, Math.floorDiv(z, 16) * 16), 63);
+            JsonObject global = new JsonObject();
+            global.add("blockBounds", full.toJson());
+            global.addProperty("width", whole.width);
+            global.addProperty("height", whole.height);
+            global.addProperty("blocksPerPixel", spacing);
+            for (int workers : new int[] {1, 4, 8}) {
+                Set<Integer> owners = new HashSet<>();
+                // Reverse the execution order, as when pending tiles resume out of order.
+                for (int tile = 3; tile >= 0; tile--) {
+                    int minX = full.minX() + (tile % 2) * 32, minZ = full.minZ() + (tile / 2) * 32;
+                    int c0 = 0, c1 = 0, r0 = 0, r1 = 0;
+                    while (c0 < whole.width && whole.sampleX(c0) < minX) c0++;
+                    c1 = c0;
+                    while (c1 < whole.width && whole.sampleX(c1) < minX + 32) c1++;
+                    while (r0 < whole.height && whole.sampleZ(r0) < minZ) r0++;
+                    r1 = r0;
+                    while (r1 < whole.height && whole.sampleZ(r1) < minZ + 32) r1++;
+                    if (c0 == c1 || r0 == r1) continue;
+                    JsonObject window = new JsonObject();
+                    window.addProperty("minColumn", c0); window.addProperty("maxColumnExclusive", c1);
+                    window.addProperty("minRow", r0); window.addProperty("maxRowExclusive", r1);
+                    PreviewPlanes split = new PreviewPlanes(new PreviewPlanes.Bounds(minX, minZ, minX + 32, minZ + 32), spacing, global, window);
+                    split.sample((x, z) -> new FixtureSnapshot(Math.floorDiv(x, 16) * 16, Math.floorDiv(z, 16) * 16), 63, workers);
+                    for (int v = 0; v < split.height; v++) for (int u = 0; u < split.width; u++) {
+                        int local = v * split.width + u, scored = (v + r0) * whole.width + u + c0;
+                        assertTrue(owners.add(scored), "A retained global sample has multiple tile owners");
+                        assertEquals(whole.sampleX(u + c0), split.sampleX(u));
+                        assertEquals(whole.sampleZ(v + r0), split.sampleZ(v));
+                        whole.integers.forEach((name, values) -> assertEquals(values[scored], split.integers.get(name)[local], name));
+                        whole.bytes.forEach((name, values) -> assertEquals(values[scored], split.bytes.get(name)[local], name));
+                    }
+                    if (spacing == 4 && workers == 4 && tile == 0) {
+                        JsonObject reference = new PreviewBundleWriter(output).writeTile(split, 0);
+                        JsonObject receipt = JsonParser.parseString(Files.readString(output.resolve(reference.get("path").getAsString()))).getAsJsonObject();
+                        assertEquals(global, receipt.getAsJsonObject("globalGrid"));
+                        assertEquals(window, receipt.getAsJsonObject("sampleWindow"));
+                        assertEquals(-21, receipt.getAsJsonObject("grid").get("anchorX").getAsInt());
+                    }
+                }
+                assertEquals(whole.width * whole.height, owners.size());
+            }
+        }
+    }
+
+    @Test
+    void regionalWindowsRejectOutOfOwnerSamplesAndMismatchedDimensions() {
+        JsonObject global = JsonParser.parseString("{\"blockBounds\":{\"minX\":-21,\"minZ\":-19,\"maxXExclusive\":43,\"maxZExclusive\":45},\"width\":16,\"height\":16,\"blocksPerPixel\":4}").getAsJsonObject();
+        JsonObject window = JsonParser.parseString("{\"minColumn\":0,\"maxColumnExclusive\":8,\"minRow\":0,\"maxRowExclusive\":8}").getAsJsonObject();
+        assertThrows(IllegalArgumentException.class, () -> new PreviewPlanes(new PreviewPlanes.Bounds(11, 13, 43, 45), 4, global, window));
+        global.addProperty("width", 17);
+        assertThrows(IllegalArgumentException.class, () -> new PreviewPlanes(new PreviewPlanes.Bounds(-21, -19, 11, 13), 4, global, window));
+        PreviewPlanes local = new PreviewPlanes(new PreviewPlanes.Bounds(0, 0, 1, 1), 1);
+        assertThrows(IllegalArgumentException.class, () -> local.sample((x, z) -> null, 63, 0));
+        assertThrows(IllegalArgumentException.class, () -> local.sample((x, z) -> null, 63, 9));
+    }
+
+    @Test
     void cancellationStopsBeforeAcquiringAnotherSnapshot() {
         PreviewPlanes planes = new PreviewPlanes(new PreviewPlanes.Bounds(0, 0, 32, 32), 1);
         Thread.currentThread().interrupt();

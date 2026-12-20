@@ -31,7 +31,16 @@ rejected explicitly. Preview uses the same mountain-height cap as the production
 generator. Requested preset bytes and the effective decoded profile are distinct
 records.
 
-Each scene is limited to 512 blocks per axis. `--blocks-per-pixel` accepts 1
+The original single-scene command is limited to 512 blocks per axis.
+For larger areas or bounded resumable work, use the
+[regional preview workflow](regional-previews.md): `preview --plan-only` freezes
+the global grid and `preview --resume DIRECTORY --max-tiles N` executes a batch.
+`--bounds`, `--preset`, `--zoom`, `--tile-blocks`, `--workers` and `--max-tiles`
+also select regional production. A scenario with explicit bounds larger than
+512 blocks per axis selects it automatically. Every tile keeps the same preset,
+including spawn. Planning needs only Python and downloads no geographic data.
+
+`--blocks-per-pixel` accepts 1
 (default), 2, 4, 8, 16, 32 or 64. These are retained samples, not continuous block
 coverage: narrow features can fall between samples. The north-up grid runs east
 along X and south along Z, with each sample at its cell centre, clipped to the
@@ -61,8 +70,39 @@ Use `--layers topography,height,hillshade,slope` for all relief views, or
 biome IDs and render their map. `--layers coastline,water,water-height,bathymetry`
 selects the [water maps](water-maps.md). `--layers quality` adds
 [source coverage and recovery evidence](source-quality.md); `--layers all` selects
-all ten installed layers. Regional resume and strict comparison remain later
-plans. An unavailable requested layer fails before sampling.
+all ten installed layers. Regional resume is available; strict before/after
+comparison remains a later plan. An unavailable requested layer fails before sampling.
+
+## Choose map detail output
+
+New `preview` and offline `render` commands default to `--map-details none`:
+selected PNGs, small JSON summaries with bounds/grid/legends/coverage, and a
+compact `report.html`. Lossless numeric planes stay in the verified parent
+bundle. The default omits duplicate per-sample coordinates and values from map
+sidecars, and omits the standalone coordinate inspector pages.
+
+| `--map-details` | Per-layer JSON | Per-layer HTML inspector |
+| --- | --- | --- |
+| `none` (default) | Compact summary | Omitted |
+| `json` | Full coordinates and sample values | Omitted |
+| `html` | Compact summary | Full values embedded for offline inspection |
+| `all` | Full coordinates and sample values | Full values embedded |
+
+Choose `json` for a consumer that requires decoded map arrays, or `html` for
+clickable sample inspection. `all` retains both detailed copies and can be large
+for regional grids. These options do not change PNG pixels or production
+sampling. `--layers none` disables maps altogether while retaining base planes.
+
+`--uncertainty-overlay on` (default) generates a separate uncertainty PNG for
+water layers. The report has a **Show source uncertainty** checkbox; hiding the
+overlay reveals the model colours and preserves uncertainty counts. Use
+`--uncertainty-overlay off` to omit those overlay files. Pending regional tiles
+stay transparent in the overlay; uncertain observed samples can still be pink.
+
+Regional plans freeze both choices under `renderOptions`; resume inherits them
+and rejects edits. Older plans without this field retain `all` details and enabled
+overlays. To make a compact view of existing evidence, use `render` with a new
+output directory rather than editing its plan or receipts.
 
 ## Relief and offline rendering
 
@@ -71,33 +111,43 @@ python scripts/visualtest/cli.py render documentation/visualtest/evidence/previe
 ```
 
 `render` defaults to `topography`. It verifies the stored preview, then produces
-aligned PNGs, exact numeric legends and a static local report with coordinate
-inspection. It needs only Python's standard library. Relief uses effective
+aligned PNGs, exact legends and a compact static local report. Add
+`--map-details html` for coordinate inspection. It needs only Python's standard library. Relief uses effective
 ground and mapped water with fixed profile/build-range scales; it retains the
 pre-bed terrain value and exposes missing shading coverage. See
 [relief maps](relief-maps.md) for palettes, water eligibility and derivative
-conventions. Both public commands currently handle one bounded tile.
+conventions. `render` also accepts verified regional bundles, preserving pending
+holes and recalculating seam neighbours from completed tiles.
 
 Water maps use the same stored fields and shared policy: `coastline` shows
 accepted ocean classification, `water` separates dry/ocean/LAKE/RIVER/unresolved,
 `water-height` shows the eligible combined mapped head and `bathymetry` measures
-the eligible ocean surface above the effective bed. Their pages retain exact
-numeric values, source-support uncertainty and observed-neighbour coast edges.
+the eligible ocean surface above the effective bed. Optional detailed outputs
+retain exact numeric values; compact summaries retain source-support counts,
+legends and conventions for observed-neighbour coast edges.
 See [water maps](water-maps.md) for eligibility, legends and limits.
 
 ## Surface biome source
 
 ```console
 python scripts/visualtest/cli.py preview --scenario gibraltar-z10-vanilla --block-bounds -32 -32 32 32 --layers biomes --output documentation/visualtest/evidence/preview-biomes-a
-python scripts/visualtest/cli.py render documentation/visualtest/evidence/preview-biomes-a --layers biomes --output documentation/visualtest/evidence/preview-biomes-render-a
+python scripts/visualtest/cli.py render documentation/visualtest/evidence/preview-biomes-a --layers biomes --map-details html --output documentation/visualtest/evidence/preview-biomes-render-a
 ```
 
-Open `report.html`, then select the map to inspect `images/biomes.html`. The
-**Surface biome source** layer includes a north-up PNG, labelled colour swatches,
-sample counts, coverage and a searchable list of fully qualified registry IDs.
-Click a retained sample to read its ID, world X/Z, quart coordinates and source
-block origin. Similar colours can represent different IDs. Unobserved or
-inapplicable samples remain transparent.
+Open `report.html` for the **Surface biome source** PNG, labelled swatches, sample
+counts and coverage. With `--map-details html` or `all`, its coordinate inspector
+also provides a searchable list of fully qualified registry IDs. Click a retained
+sample there to read its ID, world X/Z, quart coordinates and source block origin.
+Similar colours can represent different IDs. Unobserved or inapplicable samples
+remain transparent.
+
+The default `biomes.json` contains compact map metadata, swatches, counts and
+coverage without a repeated grid of dictionary indexes and validity values.
+`--map-details json` or `all` includes those full decoded arrays; `html` embeds
+them only in the requested inspector and leaves its JSON summary compact. The
+parent bundle's lossless `biomeId`, validity plane and per-tile registry-ID
+dictionary remain unchanged by these map detail settings. `--layers none` omits
+maps and requests no optional surface biome sampling for a new preview.
 
 The worker loads real vanilla worldgen biome holders through the mapped
 Minecraft registry bootstrap only when biome sampling is requested. It checks
@@ -142,6 +192,12 @@ contains its decoded `settings` object, including `min_y`, `height`,
 `sea_level` and capped `max_mountain_y`. Relief requires this context rather
 than inferring a scale from numeric extrema.
 
+Regional bundles use `preview_bundle.read_regional_preview(Path(...))`, returning
+the verified regional index and a list of `VerifiedTile` objects. Their receipts
+retain `globalGrid` and `sampleWindow` so local row/column offsets recover the same
+global coordinates after splitting, reversed execution or resume. See the
+[regional guide](regional-previews.md) for its immutable plan and attempt layout.
+
 | File | Kind and required content |
 | --- | --- |
 | `request.json` | `preview-request`: absolute worker arguments, scenario digest, spacing, selected layers, optional bounds and source identity |
@@ -154,9 +210,10 @@ than inferring a scale from numeric extrema.
 | `worker-result.json` | `preview-worker-result`: complete/failed status, verified tile/input references, counts, timing and retained bytes; failure includes its error |
 | `preview.json` | `preview`: independently verified index, parent references, seed, effective bounds/grid/statistics, component outcomes and measured clocks |
 | `status.json` | `preview-status`: CLI outcome, child exit status and wall time; a failed attempt has no published index |
-| `images/biomes.png`, `images/biomes.html`, `images/biomes.json` | Optional surface-source image, searchable legend/coordinate inspector and decoded IDs with grid, bounds, palette and coverage |
-| `images/NAME.png`, `images/NAME.html`, `images/NAME.json` | Selected relief layer (`topography`, `height`, `hillshade`, `slope`), fixed legend, coverage and coordinate-linked numeric values |
-| `report.html` | Local map entry point when layers are selected, linking each layer inspector |
+| `images/biomes.png`, `images/biomes.json` | Selected surface-source image and compact metadata; full decoded IDs require `--map-details json` or `all` |
+| `images/NAME.png`, `images/NAME.json` | Selected relief layer (`topography`, `height`, `hillshade`, `slope`), fixed legend, coverage and grid; full arrays require `--map-details json` or `all` |
+| `images/NAME.html` | Optional coordinate inspector when `--map-details html` or `all` is selected |
+| `report.html` | Compact local map entry point, linking requested inspectors and metadata |
 
 Tile `grid` records width, height, `blocksPerPixel`, `anchorX`, `anchorZ`,
 `sampleRule: clamped-cell-centre-v1` and `rowOrder: z-south-x-east`. Each field
@@ -186,6 +243,8 @@ Source identity includes Git commit, dirty state and a digest of actual tracked
 and nonignored source bytes, including local changes. Missing Git identity is
 explicit. The output directory is excluded from that digest. Changes to the
 source tree, scenario, request or plan during execution prevent publication.
+Regional resume scopes its code digest to production sources, preview tools,
+build configuration and datapacks; documentation and tests are excluded.
 Each new preview also retains separate conservative consumed-input inventories
 for generation and optional `--source-provenance` replay. The immutable plan
 selects at most 4,096 retained coordinates; replay uses `preview-replay` before

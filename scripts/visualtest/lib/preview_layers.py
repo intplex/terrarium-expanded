@@ -14,6 +14,7 @@ from preview_bundle import VerifiedTile
 from quality import QualityRenderer
 from relief_renderer import ReliefRenderer
 from water_renderer import WaterRenderer
+from map_presentation import render_options
 
 LAYER_NAMES = (
     "topography",
@@ -37,7 +38,24 @@ class LayerResult:
 
 
 class LayerRenderer(Protocol):
-    def render(self, tile: VerifiedTile, output: Path) -> LayerResult: ...
+    def render(
+        self,
+        tile: VerifiedTile,
+        output: Path,
+        *,
+        map_details="all",
+        uncertainty_overlay=True,
+    ) -> LayerResult: ...
+
+    def render_tiles(
+        self,
+        tiles: list[VerifiedTile],
+        output: Path,
+        block_bounds: dict | None = None,
+        *,
+        map_details="all",
+        uncertainty_overlay=True,
+    ) -> LayerResult: ...
 
 
 _RENDERERS: dict[str, LayerRenderer] = {
@@ -89,6 +107,50 @@ def select_layers(value: str | None) -> tuple[str, ...]:
 
 
 def render_layers(
-    tile: VerifiedTile, output: Path, names: tuple[str, ...]
+    tile: VerifiedTile,
+    output: Path,
+    names: tuple[str, ...],
+    *,
+    map_details="all",
+    uncertainty_overlay=True,
 ) -> dict[str, LayerResult]:
-    return {name: _RENDERERS[name].render(tile, output) for name in names}
+    render_options(map_details, uncertainty_overlay)
+    return {
+        name: _RENDERERS[name].render(
+            tile,
+            output,
+            map_details=map_details,
+            uncertainty_overlay=uncertainty_overlay,
+        )
+        for name in names
+    }
+
+
+def render_regional_layers(
+    tiles: list[VerifiedTile],
+    output: Path,
+    names: tuple[str, ...],
+    block_bounds: dict,
+    *,
+    map_details="all",
+    uncertainty_overlay=True,
+) -> dict[str, LayerResult]:
+    """Rebuild regional maps from verified samples, including seam neighbours.
+
+    The full bounds keep pending outer tiles visible as missing coverage. With
+    no verified tile there is no observed terrain to render; the caller retains
+    the plan and coverage report until the first receipt is published.
+    """
+    render_options(map_details, uncertainty_overlay)
+    if not tiles:
+        return {}
+    return {
+        name: _RENDERERS[name].render_tiles(
+            tiles,
+            output,
+            block_bounds,
+            map_details=map_details,
+            uncertainty_overlay=uncertainty_overlay,
+        )
+        for name in names
+    }

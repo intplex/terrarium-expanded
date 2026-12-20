@@ -528,7 +528,7 @@ class PreviewCliTests(unittest.TestCase):
         tile = bundle.verify_tile(fixture, ref)
 
         class Layer:
-            def render(self, verified, output):
+            def render(self, verified, output, **options):
                 self.asserted = verified is tile
                 return preview_layers.LayerResult(
                     output / "height.png", {"units": "block-y"}, {"validSamples": 5}

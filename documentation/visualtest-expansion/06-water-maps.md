@@ -1,6 +1,17 @@
 # 06 · Water and coastline maps
 
-**Status** — Implemented. Requires [03](03-java-preview.md) and shares the raster, mapped-water policy and depth palette with [05](05-relief-maps.md). Read the [handoff index](README.md), [contract](contract.md) and [operator guide](../visualtest/water-maps.md). Windows automated and bounded coastal acceptance passed; Linux runtime acceptance remains pending. Public production/rendering remains single-tile; adjoining-tile coast boundaries are tested with fixtures.
+**Status** — Implemented. Requires [03](03-java-preview.md) and shares the raster, mapped-water policy and depth palette with [05](05-relief-maps.md). Read the [handoff index](README.md), [contract](contract.md) and [operator guide](../visualtest/water-maps.md). Windows automated and bounded coastal acceptance passed; Linux runtime acceptance remains pending. [Plan 08](08-regional-previews.md) now supplies regional production/rendering and resume.
+
+Current output policy defaults to compact map metadata (`--map-details none`).
+Full per-sample JSON, inline HTML inspectors or both are opt-in with `json`,
+`html` or `all`. `--uncertainty-overlay off` omits the aligned uncertainty image;
+recorded support counts and warnings remain available. The
+`mapped-water-model-types-v2` base palette shows production model colours, with
+pending coverage and unresolved model values transparent. The top-level report's
+**Show source uncertainty** control starts unchecked; detailed water inspectors
+show the optional overlay initially. This display policy does not certify support
+for uncertain model values. The historical verification below records the
+earlier detailed-output defaults and palette; its evidence is preserved.
 
 ## Outcome
 

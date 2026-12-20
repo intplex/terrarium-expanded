@@ -1,6 +1,6 @@
 # Shared contract for the expansion
 
-**Status** — The single-tile numeric preview is implemented by plan 03. Plan 04 adds surface biome IDs, their map and offline `render`. Plan 05 adds height, slope, hillshade and default topography with a static report. Plan 06 adds ocean classification, water types, mapped heads and ocean bathymetry with uncertainty overlays. Plan 07 adds [source quality](../visualtest/source-quality.md) and bounded production replay. Other operations below remain proposals until their feature plans ship. The [operator guide](../visualtest/java-preview.md), [relief guide](../visualtest/relief-maps.md) and [water guide](../visualtest/water-maps.md) describe the current format and limits. These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
+**Status** — The single-tile numeric preview is implemented by plan 03. Plan 04 adds surface biome IDs, their map and offline `render`. Plan 05 adds height, slope, hillshade and default topography with a static report. Plan 06 adds ocean classification, water types, mapped heads and ocean bathymetry with uncertainty overlays. Plan 07 adds [source quality](../visualtest/source-quality.md) and bounded production replay. Plan 08 adds [bounded regional planning and resume](../visualtest/regional-previews.md), shared Java batches and partial regional rendering. Other operations below remain proposals until their feature plans ship. The [operator guide](../visualtest/java-preview.md), [relief guide](../visualtest/relief-maps.md) and [water guide](../visualtest/water-maps.md) describe the current format and limits. These conventions let independent producers and readers interoperate. Preserve historical evidence formats.
 
 ## Command boundaries
 
@@ -40,6 +40,46 @@ report.html                       local view when a renderer is installed
 
 Use this layout even for one tile. Every JSON entry point carries `schemaVersion`, `kind` and a stable ID. Validate paths under the bundle root, lengths, hashes, enums, finite ranges and required fields. Keep published attempts immutable. Write temporary files before atomic publication. Resume may replace the index and derived overview atomically. Pin downstream analyses to the index digest and referenced immutable receipts.
 
+Plan 08 retains that single-tile format within each immutable regional attempt.
+Its root `plan.json` has kind `preview-regional-plan`; `preview.json` has kind
+`preview-regional`, a matching plan reference and `tiles` records containing
+`id`, `request` and `workerResult` references. Attempt-local references resolve
+under `tiles/<id>/attempt-<id>/`, with the original worker's numeric files under
+that attempt's `tiles/0000/attempt-1/`. Batch requests/results live under
+`batches/<id>/`; derived overviews live under immutable
+`renders/<id>/images/` generations selected by the published index.
+
+New regional plans declare `derivedOverviewRetention: current-only-v1`. After
+publishing a successful replacement index/report, the producer may release only
+the previous published render generation with a matching plan owner marker.
+Numeric attempts remain immutable; foreign/orphaned/failed renders are preserved.
+Plans without this policy retain earlier render generations. Offline `render`
+creates a separate retained visual product; analyses requiring an old image must
+retain that product rather than relying on a replaced producer overview.
+
+Regional `globalGrid` records scored `blockBounds`, width, height and spacing.
+Each tile's `sampleWindow` records `minColumn`, `maxColumnExclusive`, `minRow`
+and `maxRowExclusive`; tile-grid anchors refer to the global minimum. Boundary
+owners are physically clipped and may have fewer samples than a locally restarted
+grid. Consumers recover sample positions from global indexes and clamp against
+the global maximum. Empty owners are omitted, and every planned sample has
+exactly one owner. `alignedBlockBounds` records outward chunk working bounds
+separately from scored requested bounds.
+
+Coverage records planned/complete/failed/interrupted tiles and planned/completed/
+valid/missing samples. Index `status: partial` is valid for a successful bounded
+batch. Observed source versions, effective settings and runtime/resource identities
+must remain compatible; missing source identity supplies no equality proof. Resume
+uses an exclusive local owner lock and never rewrites a completed numeric attempt.
+
+New plans freeze `renderOptions` with `mapDetails: none|json|html|all` and boolean
+`uncertaintyOverlay`. New public previews/renders default to `none` and enabled
+overlays. An absent `renderOptions` in a historical regional plan means
+`mapDetails: all`, `uncertaintyOverlay: true`; resume must preserve that policy.
+Map options change derived presentation only, keeping the retained numeric planes
+and sample ownership unchanged. Resume rejects new map settings; offline `render`
+can select another policy in a new output directory.
+
 Record exact scenario bytes, effective settings, requested and effective biome integration, seed, dimension limits, sea level, structure option, pack order and hashes, runtime versions, production code identity including local changes, input tile identities, sampling policy, layers, clocks and component outcomes. Mark unavailable identities explicitly. A Git branch or URL alone cannot establish matching inputs.
 
 Use one gzip stream per plane with row-major order `v*width+u`, little-endian signed 32-bit block heights, unsigned 8-bit masks and enum codes, unsigned 32-bit dictionary indexes for namespaced biome IDs. Store shape, primitive type, units, dictionary, compressed SHA-256 and exact decoded length in the tile receipt. Bound decompression by validated dimensions. Use a byte validity plane per nullable field, shared when identical. Code 1 means valid, 0 unobserved, 2 observed but inapplicable. Ignore payload bytes for codes 0 and 2. Retain reasons for degraded input.
@@ -66,24 +106,41 @@ Distinguish missing inputs, observed dry columns, disabled features and out-of-r
 
 ## Layers and results
 
-The installed layer set is `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality`; `--layers all` selects all ten. Omitting layers selects `topography`; `preview --layers none` retains base numeric planes without maps. Always retain base planes. Unavailable names fail before sampling. Quality uses recorded evidence from 07. Even `all` excludes Minecraft probes, screenshots and extra provenance replays. Rendering a missing plane explains the missing requirement without launching a producer: offline `all` requires retained biome planes. `render` currently handles one verified preview tile, publishes `render.json` with its parent ID/index digest, and preserves the parent numeric bundle.
+The installed layer set is `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality`; `--layers all` selects all ten. Omitting layers selects `topography`; `preview --layers none` retains base numeric planes without maps. Always retain base planes. Unavailable names fail before sampling. Quality uses recorded evidence from 07. Even `all` excludes Minecraft probes, screenshots and extra provenance replays. Rendering a missing plane explains the missing requirement without launching a producer: offline `all` requires retained biome planes. `render` handles a verified single-tile or regional preview, publishes `render.json` with its parent ID/index digest, and preserves the parent numeric bundle.
+
+Selected layers always retain their aligned PNG and compact JSON metadata with
+bounds, grid, legends/conventions and coverage. `--map-details none` omits map
+coordinate/value/validity arrays and standalone inspector HTML. `json` writes
+full map JSON without inspector HTML; `html` embeds full values in the inspector
+and retains a compact JSON sidecar; `all` writes both full products. A legend's
+`data` references its JSON metadata, and `report` is present only when an inspector
+was generated. Compact grid anchors, spacing, bounds and the clamped cell-centre
+rule recover the coordinates without storing repeated X/Z lists. Dense detailed
+products can be large even when most planned samples are unobserved.
+
+Regional indexes may record `observedSampleWindow: [column,row,width,height]`
+enclosing completed tile windows. The report initially fits this extent and can
+toggle the entire planned grid; PNGs retain full dimensions and holes. Fitting
+the display does not expand observed coverage.
 
 Relief consumes the verified effective settings attached to `VerifiedTile.settings`
 and the stored `effectiveSolidTopY`, `terrainY` and mapped-water planes.
-`images/NAME.json` carries explicit X/Z coordinates, unmodified ground and
+Full detail output carries explicit X/Z coordinates, unmodified ground and
 pre-bed heights, optional derivatives/slope/illumination, stored and displayed
 water heads/depths, exact versioned stops, conventions and coverage. Raw PNGs
 retain sample alignment; report annotations live outside them. Missing relief
 does not remove a valid topography base colour. The shared raster supports
 aligned adjoining tiles, recalculating one-sample seam neighbours as coverage
-changes; public regional production/resume remains plan 08. Full bounds are
+changes; public regional production/resume is implemented by plan 08. Full bounds are
 required when absent outer tiles must remain gaps.
 
 Water maps consume those same verified settings and retained water planes.
-`images/NAME.json` preserves the accepted masks, inland head, combined candidate,
+Their full detail output preserves the accepted masks, inland head, combined candidate,
 eligible surfaces, ocean-only depth, production kind codes, validity and source
-support. The separate aligned `NAME-uncertainty.png` is displayed by default in
-the report. Coast outlines use observed neighbouring masks across tile seams;
+support. Enabled separate aligned `NAME-uncertainty.png` overlays mark uncertain
+observed samples and leave pending tiles transparent. The report displays them
+with a toggle; `--uncertainty-overlay off` omits their files while counts and
+uncertainty conventions remain explicit. Coast outlines use observed neighbouring masks across tile seams;
 they never enclose the map frame or absent coverage. Bathymetry uses the
 independent eligible ocean surface even when the combined candidate is higher.
 Counts distinguish supported and model water types, applicable values,

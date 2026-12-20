@@ -94,11 +94,15 @@ final class PreviewBundleWriter {
         grid.addProperty("width", planes.width);
         grid.addProperty("height", planes.height);
         grid.addProperty("blocksPerPixel", planes.spacing);
-        grid.addProperty("anchorX", planes.bounds.minX());
-        grid.addProperty("anchorZ", planes.bounds.minZ());
+        grid.addProperty("anchorX", planes.anchorX);
+        grid.addProperty("anchorZ", planes.anchorZ);
         grid.addProperty("sampleRule", "clamped-cell-centre-v1");
         grid.addProperty("rowOrder", "z-south-x-east");
         receipt.add("grid", grid);
+        if (planes.globalGrid != null) {
+            receipt.add("globalGrid", planes.globalGrid.deepCopy());
+            receipt.add("sampleWindow", planes.sampleWindow.deepCopy());
+        }
         receipt.add("fields", fields);
         receipt.add("statistics", planes.statistics());
         if (planes.biomeDictionary != null) {

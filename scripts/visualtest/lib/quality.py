@@ -14,7 +14,7 @@ from pathlib import Path
 
 from preview_bundle import VerifiedTile
 from raster_png import rgba_png, write_new
-from relief import ReliefRaster
+from relief import ReliefRaster, tile_destinations
 
 COVERAGE_STOPS = [
     {
@@ -186,76 +186,124 @@ def _coverage_category(raster, index, column_code):
 
 
 class QualityRenderer:
-    def render(self, tile: VerifiedTile, output: Path):
-        return self.render_tiles([tile], output)
+    def render(
+        self,
+        tile: VerifiedTile,
+        output: Path,
+        *,
+        map_details="all",
+        uncertainty_overlay=True,
+    ):
+        return self.render_tiles(
+            [tile],
+            output,
+            map_details=map_details,
+            uncertainty_overlay=uncertainty_overlay,
+        )
 
     def render_tiles(
-        self, tiles: list[VerifiedTile], output: Path, block_bounds: dict | None = None
+        self,
+        tiles: list[VerifiedTile],
+        output: Path,
+        block_bounds: dict | None = None,
+        *,
+        map_details="all",
+        uncertainty_overlay=True,
     ):
         from preview_layers import LayerResult
 
+        if map_details not in ("none", "json", "html", "all"):
+            raise ValueError("map_details must be none, json, html or all")
+        detailed = map_details != "none"
+        detailed_json = map_details in ("json", "all")
+        detailed_html = map_details in ("html", "all")
+
         raster = ReliefRaster.from_tiles(tiles, block_bounds)
         samples = raster.width * raster.height
-        categories = ["pending"] * samples
-        reasons = [
-            ["no attempted tile retained at this sample"] for _ in range(samples)
-        ]
-        recovery = ["unclassified"] * samples
-        observations = [None] * samples
-        observation_links = [None] * samples
+        categories = ["pending"] * samples if detailed else None
+        reasons = (
+            [["no attempted tile retained at this sample"] for _ in range(samples)]
+            if detailed
+            else None
+        )
+        recovery = ["unclassified"] * samples if detailed else None
+        observations = {}
+        observation_links = [None] * samples if detailed else None
+        counts = Counter({"pending": samples})
+        recovery_counts = Counter({"unclassified": samples})
+        colors = {
+            stop["category"]: bytes.fromhex(stop["color"][1:]) + b"\xff"
+            for stop in COVERAGE_STOPS
+        }
+        pixels = bytearray(colors["pending"] * samples) if not detailed else None
+        recovery_pixels = None
+        recovery_colors = {
+            stop["category"]: (
+                bytes.fromhex(stop["color"][1:]) + bytes([210])
+                if stop["color"]
+                else bytes(4)
+            )
+            for stop in RECOVERY_STOPS
+        }
         records, datasets = [], []
         source_quality_available = False
         for number, tile in enumerate(tiles):
-            bounds, grid = tile.receipt["blockBounds"], tile.receipt["grid"]
-            offset_x = (bounds["minX"] - raster.bounds["minX"]) // grid[
-                "blocksPerPixel"
-            ]
-            offset_z = (bounds["minZ"] - raster.bounds["minZ"]) // grid[
-                "blocksPerPixel"
-            ]
-            destinations = [
-                (offset_z + v) * raster.width + offset_x + u
-                for v in range(grid["height"])
-                for u in range(grid["width"])
-            ]
+            grid = tile.receipt["grid"]
+            destinations = tile_destinations(
+                tile, raster.bounds, raster.width, grid["blocksPerPixel"]
+            )
             column_codes = list(tile.planes["columnValid"].iter_values())
             for local, destination in enumerate(destinations):
-                categories[destination], reasons[destination] = _coverage_category(
+                category, sample_reasons = _coverage_category(
                     raster, destination, column_codes[local]
                 )
+                counts["pending"] -= 1
+                counts[category] += 1
+                if detailed:
+                    categories[destination], reasons[destination] = (
+                        category,
+                        sample_reasons,
+                    )
+                else:
+                    pixels[destination * 4 : destination * 4 + 4] = colors[category]
             quality = getattr(tile, "quality", None)
             if not quality:
                 continue
             source_quality_available = True
             prefix = f"tile-{number}"
-            raw_quality = {
-                key: value
-                for key, value in quality.items()
-                if key
-                not in (
-                    "generationInventory",
-                    "replayInventory",
-                    "provenance",
-                    "provenanceReference",
-                )
-            }
-            provenance_ref = quality.get("provenanceReference")
-            if provenance_ref:
-                raw_quality["provenance"] = provenance_ref
-            records.append(
+            raw_quality = (
                 {
-                    "anchor": prefix + "-source-quality",
-                    "role": "source-quality",
-                    "document": raw_quality,
-                    "reference": tile.receipt.get("sourceQuality"),
+                    key: value
+                    for key, value in quality.items()
+                    if key
+                    not in (
+                        "generationInventory",
+                        "replayInventory",
+                        "provenance",
+                        "provenanceReference",
+                    )
                 }
+                if detailed
+                else None
             )
+            provenance_ref = quality.get("provenanceReference")
+            if detailed and provenance_ref:
+                raw_quality["provenance"] = provenance_ref
+            if detailed:
+                records.append(
+                    {
+                        "anchor": prefix + "-source-quality",
+                        "role": "source-quality",
+                        "document": raw_quality,
+                        "reference": tile.receipt.get("sourceQuality"),
+                    }
+                )
             inventory_refs = quality.get("inventory") or {}
             for key, role in (
                 ("generationInventory", "generation"),
                 ("replayInventory", "replay"),
             ):
-                wrapper = quality.get(key)
+                wrapper = quality.get(key) if detailed else None
                 if not isinstance(wrapper, dict):
                     continue
                 inventory = wrapper["inventory"]
@@ -274,7 +322,11 @@ class QualityRenderer:
                             "dataset": entry.get("dataset"),
                             "phase": role,
                             "scope": inventory.get("scope"),
-                            "record": f"quality-records.html#{anchor}-entry-{entry_number}",
+                            "record": (
+                                f"quality-records.html#{anchor}-entry-{entry_number}"
+                                if detailed_html
+                                else None
+                            ),
                             "input": entry,
                         }
                     )
@@ -282,14 +334,15 @@ class QualityRenderer:
             if not isinstance(provenance, dict):
                 continue
             anchor = prefix + "-provenance"
-            records.append(
-                {
-                    "anchor": anchor,
-                    "role": "provenance",
-                    "document": provenance,
-                    "reference": provenance_ref,
-                }
-            )
+            if detailed:
+                records.append(
+                    {
+                        "anchor": anchor,
+                        "role": "provenance",
+                        "document": provenance,
+                        "reference": provenance_ref,
+                    }
+                )
             for record_number, observation in enumerate(
                 provenance.get("observations", [])
             ):
@@ -299,36 +352,33 @@ class QualityRenderer:
                         "Replay sample index falls outside the quality tile"
                     )
                 destination = destinations[local]
-                u, v = local % grid["width"], local // grid["width"]
                 expected = (
-                    min(
-                        bounds["maxXExclusive"] - 1,
-                        bounds["minX"]
-                        + u * grid["blocksPerPixel"]
-                        + grid["blocksPerPixel"] // 2,
-                    ),
-                    min(
-                        bounds["maxZExclusive"] - 1,
-                        bounds["minZ"]
-                        + v * grid["blocksPerPixel"]
-                        + grid["blocksPerPixel"] // 2,
-                    ),
+                    raster.x_coordinates[destination % raster.width],
+                    raster.z_coordinates[destination // raster.width],
                 )
                 if (observation.get("x"), observation.get("z")) != expected:
                     raise ValueError(
                         "Replay coordinates do not match the retained quality sample"
                     )
-                if observations[destination] is not None:
+                if destination in observations:
                     raise ValueError("Duplicate replay observation in quality tile")
                 observations[destination] = observation
-                recovery[destination] = recovery_category(observation)
-                observation_links[destination] = (
-                    f"quality-records.html#{anchor}-observation-{record_number}"
-                )
-        counts, recovery_counts = Counter(categories), Counter(recovery)
-        retained_observations = [
-            observation for observation in observations if observation is not None
-        ]
+                category = recovery_category(observation)
+                recovery_counts["unclassified"] -= 1
+                recovery_counts[category] += 1
+                if detailed:
+                    recovery[destination] = category
+                    if detailed_html:
+                        observation_links[destination] = (
+                            f"quality-records.html#{anchor}-observation-{record_number}"
+                        )
+                elif category != "unclassified":
+                    if recovery_pixels is None:
+                        recovery_pixels = bytearray(samples * 4)
+                    recovery_pixels[destination * 4 : destination * 4 + 4] = (
+                        recovery_colors[category]
+                    )
+        retained_observations = list(observations.values())
         coverage = {
             "plannedSamples": samples,
             "validSamples": counts["valid"] + counts["degraded"],
@@ -355,9 +405,11 @@ class QualityRenderer:
                 stop["category"]: recovery_counts[stop["category"]]
                 for stop in RECOVERY_STOPS
             },
-            "sourceIdentity": "recorded-batch-inventory"
-            if source_quality_available
-            else "unobserved in this historical bundle",
+            "sourceIdentity": (
+                "recorded-batch-inventory"
+                if source_quality_available
+                else "unobserved in this historical bundle"
+            ),
             "units": "retained samples",
         }
         overlay = (
@@ -368,61 +420,89 @@ class QualityRenderer:
             "paletteVersion": "source-quality-categorical-v1",
             "coverageSwatches": COVERAGE_STOPS,
             "recoverySwatches": RECOVERY_STOPS,
-            "recoveryOverlay": {"image": overlay, "phase": "preview-replay"}
-            if overlay
-            else None,
+            "recoveryOverlay": (
+                {"image": overlay, "phase": "preview-replay"} if overlay else None
+            ),
             "conventions": CONVENTIONS,
-            "report": "quality.html",
             "data": "quality.json",
         }
-        document = {
+        if detailed_html:
+            legend["report"] = "quality.html"
+        summary = {
             "schemaVersion": 1,
             "kind": "preview-source-quality-map",
             "id": tiles[0].receipt["id"],
             "layer": "quality",
             "blockBounds": raster.bounds,
             "grid": raster.grid,
-            "xCoordinates": raster.x_coordinates,
-            "zCoordinates": raster.z_coordinates,
             "legend": legend,
             "coverage": coverage,
-            "datasets": datasets,
-            "records": records,
-            "values": {
-                "coverageCategory": categories,
-                "supportReasons": reasons,
-                "inlandWaterEnabled": raster.inland_water_enabled,
-                "waterDataComplete": raster.water_data_complete,
-                "sourceWaterDataAvailable": raster.source_water_data_available,
-                "sourceWaterPixelKnown": raster.source_water_pixel_known,
-                "recoveryCategory": recovery,
-                "replayObservation": observations,
-                "replayRecord": observation_links,
-            },
+            "mapDetails": map_details,
         }
+        document = (
+            dict(
+                summary,
+                xCoordinates=raster.x_coordinates,
+                zCoordinates=raster.z_coordinates,
+                datasets=datasets,
+                records=records,
+                values={
+                    "coverageCategory": categories,
+                    "supportReasons": reasons,
+                    "inlandWaterEnabled": raster.inland_water_enabled,
+                    "waterDataComplete": raster.water_data_complete,
+                    "sourceWaterDataAvailable": raster.source_water_data_available,
+                    "sourceWaterPixelKnown": raster.source_water_pixel_known,
+                    "recoveryCategory": recovery,
+                    "replayObservation": [observations.get(i) for i in range(samples)],
+                    "replayRecord": observation_links,
+                },
+            )
+            if detailed
+            else summary
+        )
         output.mkdir(parents=True, exist_ok=True)
         image = output / "quality.png"
         write_new(
             image,
-            rgba_png(raster.width, raster.height, _pixels(categories, COVERAGE_STOPS)),
+            rgba_png(
+                raster.width,
+                raster.height,
+                _pixels(categories, COVERAGE_STOPS) if detailed else pixels,
+            ),
         )
         if overlay:
             write_new(
                 output / overlay,
                 rgba_png(
-                    raster.width, raster.height, _pixels(recovery, RECOVERY_STOPS, 210)
+                    raster.width,
+                    raster.height,
+                    (
+                        _pixels(recovery, RECOVERY_STOPS, 210)
+                        if detailed
+                        else recovery_pixels
+                    ),
                 ),
             )
         write_new(
             output / "quality.json",
             (
-                json.dumps(document, allow_nan=False, separators=(",", ":")) + "\n"
+                json.dumps(
+                    document if detailed_json else summary,
+                    allow_nan=False,
+                    separators=(",", ":"),
+                )
+                + "\n"
             ).encode("utf-8"),
         )
-        write_new(output / "quality.html", _html(document).encode("utf-8"))
-        write_new(
-            output / "quality-records.html", _records_html(records).encode("utf-8")
-        )
+        if detailed_html:
+            write_new(
+                output / "quality.html",
+                _html(document, detailed_json=detailed_json).encode("utf-8"),
+            )
+            write_new(
+                output / "quality-records.html", _records_html(records).encode("utf-8")
+            )
         return LayerResult(image, legend, coverage)
 
 
@@ -450,7 +530,7 @@ def _records_html(records: list[dict]) -> str:
     )
 
 
-def _html(document: dict) -> str:
+def _html(document: dict, *, detailed_json=True) -> str:
     legend, coverage = document["legend"], document["coverage"]
 
     def swatches(stops, counts):
@@ -521,4 +601,7 @@ map.addEventListener('click',event=>{
  if(data.values.replayRecord[i]){const a=document.createElement('a');a.href=data.values.replayRecord[i];a.textContent='Exact retained replay observation';links.appendChild(a);}
 });
 </script></html>"""
+    ).replace(
+        "Coordinates, values and legend",
+        "Coordinates, values and legend" if detailed_json else "Map summary and legend",
     )

@@ -6,8 +6,9 @@ import json
 from pathlib import Path
 
 from biome_palette import VERSION, biome_color
-from preview_bundle import VerifiedTile
+from preview_bundle import MAX_REGIONAL_SAMPLES, VerifiedTile
 from raster_png import rgba_png as _png, write_new as _write
+from relief import _bounds, tile_destinations
 
 TITLE = "Surface biome source"
 POLICY = (
@@ -19,35 +20,130 @@ POLICY = (
 
 
 class SurfaceBiomeRenderer:
-    def render(self, tile: VerifiedTile, output: Path):
+    def render(
+        self,
+        tile: VerifiedTile,
+        output: Path,
+        *,
+        map_details="all",
+        uncertainty_overlay=True,
+    ):
+        return self.render_tiles(
+            [tile],
+            output,
+            map_details=map_details,
+            uncertainty_overlay=uncertainty_overlay,
+        )
+
+    def render_tiles(
+        self,
+        tiles: list[VerifiedTile],
+        output: Path,
+        block_bounds: dict | None = None,
+        *,
+        map_details="all",
+        uncertainty_overlay=True,
+    ):
         from preview_layers import LayerResult
 
-        if "biomeId" not in tile.planes:
+        if map_details not in ("none", "json", "html", "all"):
+            raise ValueError("map_details must be none, json, html or all")
+        detailed = map_details != "none"
+        detailed_json = map_details in ("json", "all")
+        detailed_html = map_details in ("html", "all")
+
+        if not tiles or any("biomeId" not in tile.planes for tile in tiles):
             raise ValueError(
                 "Surface biome source requires a stored biomeId plane. "
                 "Create a new preview with --layers biomes; rendering never "
                 "loads registry data or starts a producer."
             )
-        plane = tile.planes["biomeId"]
-        dictionary = plane.metadata["dictionary"]
-        grid = tile.receipt["grid"]
-        width, height = grid["width"], grid["height"]
-        codes = list(tile.planes[plane.metadata["validity"]].iter_values())
-        indexes = list(plane.iter_values())
+        tile = tiles[0]
+        bounds = _bounds(
+            block_bounds
+            or tile.receipt.get("globalGrid", {}).get("blockBounds")
+            or {
+                "minX": min(t.receipt["blockBounds"]["minX"] for t in tiles),
+                "minZ": min(t.receipt["blockBounds"]["minZ"] for t in tiles),
+                "maxXExclusive": max(
+                    t.receipt["blockBounds"]["maxXExclusive"] for t in tiles
+                ),
+                "maxZExclusive": max(
+                    t.receipt["blockBounds"]["maxZExclusive"] for t in tiles
+                ),
+            }
+        )
+        spacing = tile.receipt["grid"]["blocksPerPixel"]
+        width = (bounds["maxXExclusive"] - bounds["minX"] + spacing - 1) // spacing
+        height = (bounds["maxZExclusive"] - bounds["minZ"] + spacing - 1) // spacing
+        if width * height > MAX_REGIONAL_SAMPLES:
+            raise ValueError("Biome raster exceeds 16,777,216 retained samples")
+        grid = (
+            dict(tile.receipt["grid"])
+            if len(tiles) == 1 and bounds == tile.receipt["blockBounds"]
+            else dict(
+                tile.receipt["grid"],
+                width=width,
+                height=height,
+                anchorX=bounds["minX"],
+                anchorZ=bounds["minZ"],
+            )
+        )
+        dictionary = (
+            tile.planes["biomeId"].metadata["dictionary"]
+            if len(tiles) == 1
+            else sorted(
+                {
+                    identifier
+                    for t in tiles
+                    for identifier in t.planes["biomeId"].metadata["dictionary"]
+                }
+            )
+        )
+        dictionary_indexes = {identifier: i for i, identifier in enumerate(dictionary)}
+        samples = width * height
+        # The image itself is needed in every mode. Dense dictionary indexes
+        # and validity arrays belong only to the optional coordinate inspectors.
+        codes = [0] * samples if detailed else None
+        indexes = [0] * samples if detailed else None
+        pixels = bytearray(samples * 4)
         counts = Counter()
-        pixels = bytearray()
-        colors = [biome_color(identifier) for identifier in dictionary]
-        for index, code in zip(indexes, codes, strict=True):
-            if code == 1:
-                counts[dictionary[index]] += 1
-                pixels.extend(bytes.fromhex(colors[index][1:]) + b"\xff")
-            else:
-                pixels.extend(b"\0\0\0\0")
+        inapplicable = 0
+        colors = [
+            bytes.fromhex(biome_color(identifier)[1:]) + b"\xff"
+            for identifier in dictionary
+        ]
+        occupied = bytearray(width * height)
+        for current in tiles:
+            plane = current.planes["biomeId"]
+            remap = [
+                dictionary_indexes[identifier]
+                for identifier in plane.metadata["dictionary"]
+            ]
+            destinations = tile_destinations(current, bounds, width, spacing)
+            if any(occupied[i] for i in destinations):
+                raise ValueError("Biome tiles overlap on the retained sample grid")
+            for destination, index, code in zip(
+                destinations,
+                plane.iter_values(),
+                current.planes[plane.metadata["validity"]].iter_values(),
+                strict=True,
+            ):
+                occupied[destination] = 1
+                mapped = remap[index] if code == 1 else index
+                if detailed:
+                    codes[destination] = code
+                    indexes[destination] = mapped
+                if code == 1:
+                    counts[dictionary[mapped]] += 1
+                    pixels[destination * 4 : destination * 4 + 4] = colors[mapped]
+                elif code == 2:
+                    inapplicable += 1
         coverage = {
-            "plannedSamples": width * height,
+            "plannedSamples": samples,
             "validSamples": sum(counts.values()),
-            "missingSamples": codes.count(0),
-            "inapplicableSamples": codes.count(2),
+            "missingSamples": samples - sum(counts.values()) - inapplicable,
+            "inapplicableSamples": inapplicable,
             "units": "retained samples",
         }
         swatches = [
@@ -59,42 +155,58 @@ class SurfaceBiomeRenderer:
             }
             for identifier in sorted(dictionary)
         ]
-        document = {
-            "schemaVersion": 1,
-            "kind": "preview-surface-biomes",
-            "id": tile.receipt["id"],
-            "title": TITLE,
-            "paletteVersion": VERSION,
-            "policy": POLICY,
-            "blockBounds": tile.receipt["blockBounds"],
-            "grid": grid,
-            "dictionary": dictionary,
-            "indexes": indexes,
-            "validity": codes,
-            "coverage": coverage,
-            "swatches": swatches,
-        }
-        output.mkdir(parents=True, exist_ok=True)
-        image = output / "biomes.png"
-        _write(image, _png(width, height, pixels))
-        _write(
-            output / "biomes.json",
-            (json.dumps(document, indent=2, allow_nan=False) + "\n").encode("utf-8"),
-        )
-        _write(output / "biomes.html", _html(document).encode("utf-8"))
         legend = {
             "title": TITLE,
             "paletteVersion": VERSION,
             "policy": POLICY,
             "unknown": "transparent",
             "swatches": swatches,
-            "report": "biomes.html",
             "data": "biomes.json",
         }
+        if detailed_html:
+            legend["report"] = "biomes.html"
+        summary = {
+            "schemaVersion": 1,
+            "kind": "preview-surface-biomes",
+            "id": tile.receipt["id"],
+            "title": TITLE,
+            "paletteVersion": VERSION,
+            "policy": POLICY,
+            "blockBounds": bounds,
+            "grid": grid,
+            "coverage": coverage,
+            "swatches": swatches,
+            "legend": legend,
+            "mapDetails": map_details,
+        }
+        document = (
+            dict(summary, dictionary=dictionary, indexes=indexes, validity=codes)
+            if detailed
+            else summary
+        )
+        output.mkdir(parents=True, exist_ok=True)
+        image = output / "biomes.png"
+        _write(image, _png(width, height, pixels))
+        _write(
+            output / "biomes.json",
+            (
+                json.dumps(
+                    document if detailed_json else summary,
+                    allow_nan=False,
+                    separators=(",", ":"),
+                )
+                + "\n"
+            ).encode("utf-8"),
+        )
+        if detailed_html:
+            _write(
+                output / "biomes.html",
+                _html(document, detailed_json=detailed_json).encode("utf-8"),
+            )
         return LayerResult(image, legend, coverage)
 
 
-def _html(document: dict) -> str:
+def _html(document: dict, *, detailed_json=True) -> str:
     coverage = document["coverage"]
     swatches = "".join(
         f'<tr data-id="{escape(row["id"], quote=True)}"><td>'
@@ -162,4 +274,12 @@ document.getElementById('search').addEventListener('input',event=>{
         .replace("SWATCHES", swatches)
         .replace("VERSION", escape(VERSION))
         .replace("DATA", data)
+        .replace(
+            "Lossless IDs and coordinates",
+            (
+                "Lossless IDs and coordinates"
+                if detailed_json
+                else "Map summary and legend"
+            ),
+        )
     )

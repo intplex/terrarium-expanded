@@ -36,6 +36,12 @@ public final class PreviewWorker {
     }
 
     static int run(Path requestPath) {
+        try {
+            JsonObject request = JsonParser.parseString(Files.readString(requestPath, StandardCharsets.UTF_8)).getAsJsonObject();
+            if ("preview-batch-request".equals(request.get("kind").getAsString())) return PreviewBatchWorker.run(requestPath);
+        } catch (Exception invalid) {
+            // Preserve the ordinary worker's inspectable error handling below.
+        }
         long started = System.nanoTime();
         Path output = null;
         String id = "unavailable";
@@ -259,7 +265,7 @@ public final class PreviewWorker {
             "Frozen provenance bounds differ from the production scenario projection and resolved zoom");
     }
 
-    private static void verifyEffectiveProfile(PreviewScenario scenario) {
+    static void verifyEffectiveProfile(PreviewScenario scenario) {
         var profile = scenario.profile();
         require(EarthGenConfig.activeZoom() == profile.zoom()
                 && EarthGenConfig.activeSeaLevel() == profile.seaLevel()
@@ -272,6 +278,11 @@ public final class PreviewWorker {
     }
 
     private static void writeRuntimeConfiguration(Path data, PreviewScenario scenario) throws IOException {
+        Files.createDirectories(data.resolve("config"));
+        Files.write(data.resolve("config").resolve(TerrariumRuntimeConfig.FILE_NAME), runtimeConfiguration(scenario));
+    }
+
+    static byte[] runtimeConfiguration(PreviewScenario scenario) throws IOException {
         Properties configuration = new Properties();
         configuration.setProperty(TerrariumRuntimeConfig.KEY_TOTAL_BUDGET_MB, "96");
         configuration.setProperty(TerrariumRuntimeConfig.KEY_SHARED_TILE_THREADS, "4");
@@ -281,8 +292,6 @@ public final class PreviewWorker {
         configuration.setProperty(TerrariumRuntimeConfig.KEY_ECOREGION_PREFETCH_RADIUS, "0");
         // Freeze the profile URL explicitly rather than inheriting an environment override.
         configuration.setProperty(TerrariumRuntimeConfig.KEY_COASTLINE_BASE_URL, scenario.profile().coastlineBaseUrl());
-        Path path = data.resolve("config").resolve(TerrariumRuntimeConfig.FILE_NAME);
-        Files.createDirectories(path.getParent());
         // Properties.store injects a date comment. Preserve its escaping but
         // sort entries and omit that clock so identical settings have identical
         // consumed bytes in independent preview runs.
@@ -291,10 +300,10 @@ public final class PreviewWorker {
         String stable = bytes.toString(StandardCharsets.ISO_8859_1).lines()
             .filter(line -> !line.startsWith("#")).sorted()
             .collect(java.util.stream.Collectors.joining("\n", "", "\n"));
-        Files.writeString(path, stable, StandardCharsets.ISO_8859_1);
+        return stable.getBytes(StandardCharsets.ISO_8859_1);
     }
 
-    private static JsonObject inventory(Path output, Path data, PreviewScenario scenario, String id, JsonObject request) throws IOException {
+    static JsonObject inventory(Path output, Path data, PreviewScenario scenario, String id, JsonObject request) throws IOException {
         PreviewBundleWriter writer = new PreviewBundleWriter(output);
         JsonObject inventory = PreviewBundleWriter.record("preview-input-inventory", id);
         inventory.addProperty("javaVersion", System.getProperty("java.version"));
@@ -328,7 +337,7 @@ public final class PreviewWorker {
         }
         inventory.add("resources", resources);
         JsonArray files = new JsonArray();
-        try (var paths = Files.walk(data)) {
+        if (data.startsWith(output)) try (var paths = Files.walk(data)) {
             for (Path path : paths.filter(Files::isRegularFile).sorted().toList()) {
                 require(path.toRealPath().equals(path.toAbsolutePath().normalize()), "Runtime data contains a redirected input");
                 JsonObject value = writer.reference(path);
@@ -337,11 +346,13 @@ public final class PreviewWorker {
             }
         }
         inventory.add("retainedRuntimeInputs", files);
+        if (!data.startsWith(output)) inventory.addProperty("sharedRuntimeInputs",
+            "Retained under the regional plan runtime-data directory; not immutable per-tile artifacts. Consumed source identities are recorded in sourceQuality.");
         inventory.addProperty("sourceIdentityScope", "Consumed input bytes are recorded separately in sourceQuality.inventory by phase with conservative batch scope including shared snapshots, halos and lake lookups. Retained cache files certify a later copy only; hashes do not reconstruct bytes or prove per-column equality.");
         return inventory;
     }
 
-    private static JsonObject archiveSourceInventory(Path output, String id, SourceInputInventory sources,
+    static JsonObject archiveSourceInventory(Path output, String id, SourceInputInventory sources,
                                                     String phase, double seconds, String status) throws IOException {
         Path path = output.resolve("inputs/" + (phase.equals("preview-generation") ? "generation" : "replay")
             + "-source-inventory.json");
@@ -356,7 +367,7 @@ public final class PreviewWorker {
         return new PreviewBundleWriter(output).reference(path);
     }
 
-    private static JsonObject sourceQuality(String id, JsonObject generation, JsonObject replay,
+    static JsonObject sourceQuality(String id, JsonObject generation, JsonObject replay,
                                           JsonObject provenance, double generationSeconds,
                                           double replaySeconds, String generationStatus) {
         JsonObject quality = PreviewBundleWriter.record("preview-source-quality", id);
@@ -377,7 +388,7 @@ public final class PreviewWorker {
         return quality;
     }
 
-    private static long retainedBytes(Path output) throws IOException {
+    static long retainedBytes(Path output) throws IOException {
         try (var paths = Files.walk(output)) {
             long total = 0;
             for (Path path : paths.filter(Files::isRegularFile).toList()) total += Files.size(path);
@@ -385,7 +396,7 @@ public final class PreviewWorker {
         }
     }
 
-    private static void writeFailure(Path output, String id, long started, String error, JsonObject components) {
+    static void writeFailure(Path output, String id, long started, String error, JsonObject components) {
         try {
             JsonObject result = PreviewBundleWriter.record("preview-worker-result", id);
             result.addProperty("status", "failed");
@@ -398,13 +409,13 @@ public final class PreviewWorker {
         }
     }
 
-    private static Path absolute(JsonObject request, String key) {
+    static Path absolute(JsonObject request, String key) {
         Path path = Path.of(request.get(key).getAsString());
         require(path.isAbsolute(), key + " must be an absolute path");
         return path.normalize();
     }
 
-    private static double elapsed(long started) {
+    static double elapsed(long started) {
         return (System.nanoTime() - started) / 1_000_000_000.0;
     }
 

@@ -50,14 +50,37 @@ class ReliefRenderer:
             raise ValueError(f"Unknown relief layer: {name}")
         self.name = name
 
-    def render(self, tile: VerifiedTile, output: Path):
-        return self.render_tiles([tile], output)
+    def render(
+        self,
+        tile: VerifiedTile,
+        output: Path,
+        *,
+        map_details: str = "all",
+        uncertainty_overlay: bool = True,
+    ):
+        return self.render_tiles(
+            [tile],
+            output,
+            map_details=map_details,
+            uncertainty_overlay=uncertainty_overlay,
+        )
 
     def render_tiles(
-        self, tiles: list[VerifiedTile], output: Path, block_bounds: dict | None = None
+        self,
+        tiles: list[VerifiedTile],
+        output: Path,
+        block_bounds: dict | None = None,
+        *,
+        map_details: str = "all",
+        uncertainty_overlay: bool = True,
     ):
         from preview_layers import LayerResult
 
+        if map_details not in ("none", "json", "html", "all"):
+            raise ValueError("map_details must be none, json, html or all")
+        retain_values = map_details != "none"
+        write_values = map_details in ("json", "all")
+        write_inspector = map_details in ("html", "all")
         if not tiles or tiles[0].settings is None:
             raise ValueError(
                 "Relief requires verified effective settings (build range and sea level)"
@@ -74,9 +97,15 @@ class ReliefRenderer:
         sea = settings["sea_level"]
         stops = elevation_stops(minimum, palette_max, sea)
         dx, dz = raster.gradients()
-        slopes = [slope_degrees(x, z) for x, z in zip(dx, dz, strict=True)]
+        slopes = (
+            [slope_degrees(x, z) for x, z in zip(dx, dz, strict=True)]
+            if retain_values or self.name == "slope"
+            else None
+        )
         shades = [hillshade(x, z) for x, z in zip(dx, dz, strict=True)]
-        heads, depths = [], []
+        heads = [] if retain_values else None
+        depths = [] if retain_values or self.name == "topography" else None
+        mapped_water = 0
         suppressed = out_of_range = 0
         for i, bed in enumerate(raster.heights):
             stored = raster.mapped_water_heights[i]
@@ -92,8 +121,11 @@ class ReliefRenderer:
                 build_max,
                 inland_enabled=raster.inland_water_enabled[i],
             )
-            heads.append(head)
-            depths.append(head - bed if head is not None else None)
+            mapped_water += head is not None
+            if heads is not None:
+                heads.append(head)
+            if depths is not None:
+                depths.append(head - bed if head is not None else None)
             if stored is not None and head is None:
                 suppressed += 1
                 if not minimum <= stored < build_max:
@@ -114,7 +146,7 @@ class ReliefRenderer:
             "reliefMissingSamples": planned - relief_valid,
             "groundWithoutReliefSamples": ground_valid - relief_valid,
             "shadedGroundSamples": shaded_ground,
-            "mappedWaterSamples": sum(head is not None for head in heads),
+            "mappedWaterSamples": mapped_water,
             "suppressedWaterCandidateSamples": suppressed,
             "outOfBuildRangeWaterHeadSamples": out_of_range,
             "outOfScaleGroundSamples": sum(
@@ -124,39 +156,57 @@ class ReliefRenderer:
             "units": "retained samples",
         }
         legend = self._legend(minimum, palette_max - 1, stops)
-        document = {
+        if not write_inspector:
+            legend.pop("report")
+        summary = {
             "schemaVersion": 1,
             "kind": "preview-relief",
             "id": tiles[0].receipt["id"],
             "layer": self.name,
             "blockBounds": raster.bounds,
             "grid": raster.grid,
-            "xCoordinates": raster.x_coordinates,
-            "zCoordinates": raster.z_coordinates,
             "legend": legend,
             "coverage": coverage,
-            "values": {
-                "effectiveSolidTopY": raster.heights,
-                "terrainY": raster.terrain_heights,
-                "dx": dx,
-                "dz": dz,
-                "slopeDegrees": slopes,
-                "hillshade": shades,
-                "mappedWaterSurfaceY": raster.mapped_water_heights,
-                "displayedWaterSurfaceY": heads,
-                "displayedWaterDepth": depths,
-            },
+            "mapDetails": map_details,
+            "containsSampleValues": False,
         }
+        document = None
+        if retain_values:
+            document = {
+                **summary,
+                "containsSampleValues": True,
+                "xCoordinates": raster.x_coordinates,
+                "zCoordinates": raster.z_coordinates,
+                "values": {
+                    "effectiveSolidTopY": raster.heights,
+                    "terrainY": raster.terrain_heights,
+                    "dx": dx,
+                    "dz": dz,
+                    "slopeDegrees": slopes,
+                    "hillshade": shades,
+                    "mappedWaterSurfaceY": raster.mapped_water_heights,
+                    "displayedWaterSurfaceY": heads,
+                    "displayedWaterDepth": depths,
+                },
+            }
         output.mkdir(parents=True, exist_ok=True)
         image = output / f"{self.name}.png"
         write_new(image, rgba_png(raster.width, raster.height, pixels))
         write_new(
             output / f"{self.name}.json",
             (
-                json.dumps(document, allow_nan=False, separators=(",", ":")) + "\n"
+                json.dumps(
+                    document if write_values else summary,
+                    allow_nan=False,
+                    separators=(",", ":"),
+                )
+                + "\n"
             ).encode("utf-8"),
         )
-        write_new(output / f"{self.name}.html", relief_html(document).encode("utf-8"))
+        if write_inspector:
+            write_new(
+                output / f"{self.name}.html", relief_html(document).encode("utf-8")
+            )
         return LayerResult(image, legend, coverage)
 
     def _pixels(self, raster, slopes, shades, depths, minimum, maximum, stops):

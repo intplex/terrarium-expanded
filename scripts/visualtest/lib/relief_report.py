@@ -21,6 +21,11 @@ def relief_html(document: dict) -> str:
         raise ValueError("Relief report requires positive integer raster dimensions")
     legend, coverage = document["legend"], document["coverage"]
     title = escape(str(legend.get("title", layer.title())))
+    json_label = (
+        "Numeric values and legend"
+        if document.get("mapDetails", "all") in ("json", "all")
+        else "Map summary and legend"
+    )
 
     def text(value):
         return escape(str(value))
@@ -90,7 +95,7 @@ def relief_html(document: dict) -> str:
     # Inline JSON keeps file:// use independent of fetch/CORS. Escape markup
     # delimiters even inside JSON strings so a field cannot close the script.
     data = (
-        json.dumps(document, allow_nan=False)
+        json.dumps(document, allow_nan=False, separators=(",", ":"))
         .replace("&", "\\u0026")
         .replace("<", "\\u003c")
         .replace(">", "\\u003e")
@@ -140,7 +145,7 @@ pre{white-space:pre-wrap;background:#f2f4f3;padding:.7rem}
         "<p>Valid topography keeps its base colour where relief is unavailable. Mapped water colours show "
         "depth without hillshading the water surface.</p>"
         '<pre id="coordinate" role="status" aria-live="polite">Click a retained sample to inspect its stored values.</pre>'
-        f'<p><a href="{layer}.png">Native PNG</a> · <a href="{layer}.json">Numeric values and legend</a></p>'
+        f'<p><a href="{layer}.png">Native PNG</a> · <a href="{layer}.json">{json_label}</a></p>'
         '<div class="legends">'
         f"{height_legend}{elevation_legend}{water_legend}"
         '<section><h2>Slope · degrees</h2><div class="ramp grayscale"></div>'
