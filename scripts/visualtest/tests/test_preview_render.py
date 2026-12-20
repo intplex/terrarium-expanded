@@ -192,7 +192,17 @@ class PreviewRenderCliTests(unittest.TestCase):
         self.produce(layers="all")
         _, numeric = self.produce(self.root / "numeric only", layers="none")
         self.assertEqual(
-            ["topography", "height", "hillshade", "slope", "biomes"],
+            [
+                "topography",
+                "height",
+                "hillshade",
+                "slope",
+                "water",
+                "water-height",
+                "coastline",
+                "bathymetry",
+                "biomes",
+            ],
             self.requests[0]["layers"],
         )
         self.assertEqual([], self.requests[1]["layers"])
@@ -262,6 +272,57 @@ class PreviewRenderCliTests(unittest.TestCase):
         self.assertIsNone(data["values"]["effectiveSolidTopY"][-1])
         self.assertEqual(-120, data["values"]["effectiveSolidTopY"][-2])
         self.assertEqual(-100, data["values"]["terrainY"][-2])
+
+    def test_water_layers_use_base_planes_and_redraw_offline_without_mutation(self):
+        names = ("coastline", "water", "water-height", "bathymetry")
+        index, tile = self.produce(layers=",".join(names))
+        self.assertEqual(list(names), self.requests[0]["layers"])
+        self.assertNotIn("biomeId", tile.planes)
+        self.assertEqual("not-requested", index["components"]["surfaceBiomes"])
+        before = self.tree_hashes(self.source)
+        with (
+            patch.object(cli, "gradle") as child,
+            patch.object(preview.subprocess, "run") as processes,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(
+                0,
+                cli.main(
+                    [
+                        "render",
+                        str(self.source),
+                        "--output",
+                        str(self.rendered),
+                        "--layers",
+                        ",".join(names),
+                    ]
+                ),
+            )
+            child.assert_not_called()
+            processes.assert_not_called()
+        self.assertEqual(before, self.tree_hashes(self.source))
+        result = bundle.read_json(self.rendered / "render.json")
+        self.assertFalse(result["worldCreated"])
+        self.assertEqual(index["id"], result["parent"]["id"])
+        self.assertEqual(before["preview.json"], result["parent"]["indexSha256"])
+        self.assertEqual(list(names), list(result["layers"]))
+        for name in names:
+            for suffix in ("png", "json", "html"):
+                filename = f"{name}.{suffix}"
+                self.assertEqual(
+                    (self.source / "images" / filename).read_bytes(),
+                    (self.rendered / "images" / filename).read_bytes(),
+                )
+            coverage = result["layers"][name]["coverage"]
+            self.assertEqual(6, coverage["plannedSamples"])
+            self.assertEqual(6, coverage["validSamples"] + coverage["missingSamples"])
+            self.assertIn(
+                f"images/{name}.html", (self.rendered / "report.html").read_text()
+            )
+            self.assertIn(
+                f"images/{name}-uncertainty.png",
+                (self.rendered / "report.html").read_text(),
+            )
 
     def test_render_decodes_ids_consistently_across_dictionary_orderings(self):
         self.produce()

@@ -543,7 +543,7 @@ def parser() -> argparse.ArgumentParser:
     )
     command.add_argument(
         "--layers",
-        help="Comma-separated topography,height,hillshade,slope,biomes; default: topography; all selects installed layers; none retains numeric planes only",
+        help="Comma-separated topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes; default: topography; all selects installed layers; none retains numeric planes only",
     )
     build_options(command)
     command.set_defaults(handler=preview)
@@ -560,7 +560,7 @@ def parser() -> argparse.ArgumentParser:
     )
     command.add_argument(
         "--layers",
-        help="Comma-separated topography,height,hillshade,slope,biomes; default: topography; all requires every installed layer's retained planes",
+        help="Comma-separated topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes; default: topography; all requires every installed layer's retained planes",
     )
     command.set_defaults(handler=render)
 

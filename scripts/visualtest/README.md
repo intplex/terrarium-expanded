@@ -37,6 +37,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `lib/preview.py`, `lib/preview_bundle.py`, `lib/preview_layers.py` | Single-tile preview orchestration, streaming verification and optional renderer interface |
 | `lib/biome_renderer.py`, `lib/biome_palette.py` | Surface-source biome PNG, searchable ID legend and coordinate inspection; versioned palette matched to shared Java fixtures |
 | `lib/relief.py`, `lib/relief_renderer.py`, `lib/relief_report.py`, `lib/raster_png.py` | Fixed relief/water palettes, seam-aware numeric derivatives, aligned PNGs and static coordinate/legend pages |
+| `lib/water_renderer.py`, `lib/water_report.py` | Ocean masks, water types, heads, ocean depth, observed-neighbour boundaries and visible support uncertainty |
 | `java/`, `common/src/preview/java/` | Shared test-tool scenario resolution and standalone worker; excluded from production JARs |
 | `lib/outcomes.py` | Separate component explanations, supported metrics and explicit expectation evaluation |
 | `lib/geography.py` | Opt-in structure-masked discontinuities, mapped plateaus, documented shoreline classification and derived figures |
@@ -50,7 +51,7 @@ The [optional diagnostics guide](../../documentation/visualtest/diagnostics.md) 
 The [preview guide](../../documentation/visualtest/java-preview.md) and
 [relief guide](../../documentation/visualtest/relief-maps.md) describe the map
 layers. Omitting layers selects `topography`; `--layers none` retains numeric
-planes alone. `--layers all` selects `topography,height,hillshade,slope,biomes`.
+planes alone. `--layers all` selects `topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes`.
 `--layers biomes` loads real vanilla biome holders and records their registry
 and mapping identities. Biome IDs are
 optional uint32 dictionary indexes with a separate validity plane. The source

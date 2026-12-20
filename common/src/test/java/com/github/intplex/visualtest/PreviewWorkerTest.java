@@ -35,14 +35,15 @@ class PreviewWorkerTest {
     Path temporary;
 
     @Test
-    void reliefLayersUseBasePlanesAndOnlyBiomesRequestsTheBiomeProducer() {
+    void reliefAndWaterLayersUseBasePlanesAndOnlyBiomesRequestsTheBiomeProducer() {
         JsonObject request = new JsonObject();
         assertFalse(PreviewWorker.biomesRequested(request));
-        request.add("layers", JsonParser.parseString("[\"topography\",\"height\",\"hillshade\",\"slope\"]"));
+        request.add("layers", JsonParser.parseString(
+            "[\"topography\",\"height\",\"hillshade\",\"slope\",\"water\",\"water-height\",\"coastline\",\"bathymetry\"]"));
         assertFalse(PreviewWorker.biomesRequested(request));
         request.getAsJsonArray("layers").add("biomes");
         assertTrue(PreviewWorker.biomesRequested(request));
-        request.add("layers", JsonParser.parseString("[\"water\"]"));
+        request.add("layers", JsonParser.parseString("[\"quality\"]"));
         assertThrows(IllegalArgumentException.class, () -> PreviewWorker.biomesRequested(request));
     }
 

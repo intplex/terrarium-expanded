@@ -348,6 +348,76 @@ class ReliefTests(unittest.TestCase):
             candidate(40, False, True, 1, 75, 75, 63, -64, 320, inland_enabled=False)
         )
 
+    def test_water_decisions_keep_ocean_inland_and_combined_heads_separate(self):
+        decision = relief.mapped_water_decision(40, True, True, 1, 75, 75, 63, -64, 320)
+        self.assertEqual(62, decision.ocean_candidate)
+        self.assertEqual(75, decision.inland_candidate)
+        self.assertEqual(75, decision.combined_candidate)
+        self.assertEqual(62, decision.eligible_ocean_surface)
+        self.assertEqual(75, decision.eligible_inland_surface)
+        self.assertEqual(75, decision.eligible_surface)
+        self.assertEqual("eligible", decision.status)
+        # A higher invalid inland candidate does not erase the independent
+        # ocean-only depth or fabricate a usable combined water head.
+        decision = relief.mapped_water_decision(
+            40, True, True, 1, 320, 320, 63, -64, 320
+        )
+        self.assertEqual(62, decision.eligible_ocean_surface)
+        self.assertIsNone(decision.eligible_inland_surface)
+        self.assertIsNone(decision.eligible_surface)
+        self.assertEqual(320, decision.combined_candidate)
+        self.assertEqual("out-of-build-range", decision.status)
+
+    def test_corrected_channel_uses_accepted_ocean_mask_despite_identical_beds(self):
+        # A source correction can change the accepted coast while preserving
+        # the bed and NONE inland kind. No correction provenance is inferred.
+        channel = relief.mapped_water_decision(
+            0, True, False, 0, None, 62, 63, -64, 320
+        )
+        depression = relief.mapped_water_decision(
+            0, False, False, 0, None, None, 63, -64, 320
+        )
+        self.assertEqual(62, channel.eligible_ocean_surface)
+        self.assertEqual(62, channel.eligible_surface)
+        self.assertIsNone(depression.ocean_candidate)
+        self.assertIsNone(depression.eligible_surface)
+        self.assertEqual("dry", depression.status)
+
+    def test_water_decision_status_never_infers_a_recovery_action(self):
+        cases = (
+            # observed shallow ocean classification without a water band
+            ((62, True, False, 0, None, None), "dry"),
+            # interior eligibility alone supplies neither a head nor a band
+            ((40, False, True, 0, None, None), "dry"),
+            ((40, False, True, 1, 75, None), "missing-candidate"),
+            ((40, True, False, 0, None, 61), "inconsistent-candidate"),
+            ((80, False, True, 1, 75, 75), "ineligible-band"),
+            ((40, False, True, 1, -65, -65), "out-of-build-range"),
+            ((None, True, False, 0, None, 62), "unobserved"),
+            # A known inland head cannot certify an unknown combined candidate.
+            ((40, None, True, 1, 75, 75), "unobserved"),
+        )
+        for values, expected in cases:
+            with self.subTest(values=values):
+                decision = relief.mapped_water_decision(*values, 63, -64, 320)
+                self.assertEqual(expected, decision.status)
+                self.assertIsNone(decision.eligible_surface)
+
+    def test_water_decision_thresholds_follow_nondefault_and_negative_sea_levels(self):
+        for sea in (-63, 0, 63, 81):
+            with self.subTest(sea_level=sea):
+                shallow = relief.mapped_water_decision(
+                    sea - 1, True, False, 0, None, None, sea, -128, 320
+                )
+                self.assertIsNone(shallow.ocean_candidate)
+                self.assertEqual("dry", shallow.status)
+                one_block = relief.mapped_water_decision(
+                    sea - 2, True, False, 0, None, sea - 1, sea, -128, 320
+                )
+                self.assertEqual(sea - 1, one_block.eligible_ocean_surface)
+                self.assertEqual(sea - 1, one_block.eligible_surface)
+                self.assertEqual(1, one_block.eligible_ocean_surface - (sea - 2))
+
     def test_profile_palettes_are_fixed_and_support_negative_narrow_ranges(self):
         for minimum, maximum, sea_level in ((-64, 320, 63), (-8, 0, -4), (5, 6, 5)):
             with self.subTest(profile=(minimum, maximum, sea_level)):
@@ -383,6 +453,9 @@ class ReliefTests(unittest.TestCase):
         self.assertEqual(3, result.coverage["validSamples"])
         self.assertEqual(0, result.coverage["reliefValidSamples"])
         self.assertEqual(3, result.coverage["reliefMissingSamples"])
+        page = result.image.with_suffix(".html").read_text(encoding="utf-8")
+        self.assertIn(r"rows.join('\n')", page)
+        self.assertNotIn("rows.join('\n')", page)
 
     def test_actual_pngs_match_for_one_and_four_adjoining_tiles(self):
         from relief_renderer import ReliefRenderer

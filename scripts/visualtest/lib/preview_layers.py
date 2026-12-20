@@ -12,6 +12,7 @@ from typing import Protocol
 from biome_renderer import SurfaceBiomeRenderer
 from preview_bundle import VerifiedTile
 from relief_renderer import ReliefRenderer
+from water_renderer import WaterRenderer
 
 LAYER_NAMES = (
     "topography",
@@ -42,6 +43,10 @@ _RENDERERS: dict[str, LayerRenderer] = {
     **{
         name: ReliefRenderer(name)
         for name in ("topography", "height", "hillshade", "slope")
+    },
+    **{
+        name: WaterRenderer(name)
+        for name in ("water", "water-height", "coastline", "bathymetry")
     },
     "biomes": SurfaceBiomeRenderer(),
 }
@@ -76,7 +81,7 @@ def select_layers(value: str | None) -> tuple[str, ...]:
     unavailable = [name for name in names if name not in _RENDERERS]
     if unavailable:
         raise ValueError(
-            f"Preview layers are not implemented: {', '.join(unavailable)}. Use --layers none for numeric planes; see plans 06–07."
+            f"Preview layers are not implemented: {', '.join(unavailable)}. Use --layers none for numeric planes; see plan 07."
         )
     return names
 

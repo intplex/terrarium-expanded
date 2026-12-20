@@ -386,12 +386,22 @@ class PreviewCliTests(unittest.TestCase):
         self.assertEqual(("topography",), preview_layers.select_layers(None))
         self.assertEqual((), preview_layers.select_layers("none"))
         self.assertEqual(
-            ("topography", "height", "hillshade", "slope", "biomes"),
+            (
+                "topography",
+                "height",
+                "hillshade",
+                "slope",
+                "water",
+                "water-height",
+                "coastline",
+                "bathymetry",
+                "biomes",
+            ),
             preview_layers.select_layers("all"),
         )
 
     def test_unavailable_layers_explain_requirement_before_launch(self):
-        for names in ("water", "all,height", "height,height"):
+        for names in ("quality", "all,height", "height,height"):
             with (
                 self.subTest(names=names),
                 patch.object(cli, "gradle") as child,

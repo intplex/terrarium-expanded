@@ -153,7 +153,7 @@ pre{white-space:pre-wrap;background:#f2f4f3;padding:.7rem}
         f"{text(legend.get('interpolation', ''))}</p>"
         f"<details><summary>Coordinate and derivative conventions</summary><pre>{text(conventions)}</pre></details>"
         f'<script type="application/json" id="data">{data}</script>'
-        """
+        r"""
 <script>
 const data=JSON.parse(document.getElementById('data').textContent);
 const map=document.getElementById('map');

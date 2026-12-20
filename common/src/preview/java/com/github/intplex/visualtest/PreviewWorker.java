@@ -177,7 +177,8 @@ public final class PreviewWorker {
         boolean biomes = false;
         for (var layer : request.getAsJsonArray("layers")) {
             String name = layer.getAsString();
-            require(Set.of("topography", "height", "hillshade", "slope", "biomes").contains(name),
+            require(Set.of("topography", "height", "hillshade", "slope", "water", "water-height",
+                "coastline", "bathymetry", "biomes").contains(name),
                 "Unsupported Java preview layer: " + name);
             biomes |= name.equals("biomes");
         }

@@ -336,6 +336,101 @@ def shade_color(
     return tuple(math.floor(component * factor + 0.5) for component in color)
 
 
+@dataclass(frozen=True)
+class MappedWaterDecision:
+    """Production candidates, eligible bands and retained-head validation.
+
+    The ocean-only band remains separate even when an inland candidate is
+    higher. Neither a candidate nor an eligible band establishes placed fluids.
+    ``status`` describes the retained combined head, not a recovery action.
+    """
+
+    ocean_candidate: int | None
+    inland_candidate: int | None
+    combined_candidate: int | None
+    eligible_surface: int | None
+    eligible_ocean_surface: int | None
+    eligible_inland_surface: int | None
+    status: str
+
+
+def mapped_water_decision(
+    bed: int | None,
+    ocean: bool | int | None,
+    interior: bool | int | None,
+    kind: int | None,
+    inland_head: int | None,
+    stored_surface: int | None,
+    sea_level: int,
+    min_y: int,
+    max_y: int,
+    *,
+    inland_enabled: bool | int | None = True,
+) -> MappedWaterDecision:
+    """Keep ocean, inland and combined candidates independently inspectable.
+
+    Mirrors ``MappedWaterPolicy`` and the producer's valid inland-head rule.
+    Interior classification is retained for consumers but cannot create a band
+    or suppress an already resolved production head. ``max_y`` is exclusive.
+    An ocean band needs its classified bed below sea level minus one and an
+    in-range head; its bed may lie below the build range. An inland band also
+    requires the bed in range, matching ``hasInlandWaterBand``. Ineligible or
+    out-of-range stored candidates are unpainted, rather than being clamped
+    into a fictional band. These are mapped candidates, not fluids.
+    """
+    ocean_head = (
+        sea_level - 1
+        if ocean is not None and ocean and bed is not None and bed < sea_level - 1
+        else None
+    )
+    inland_head = (
+        inland_head
+        if inland_enabled and kind in (1, 2) and inland_head is not None
+        else None
+    )
+    candidates = [head for head in (ocean_head, inland_head) if head is not None]
+    combined = (
+        max(candidates)
+        if candidates and bed is not None and ocean is not None
+        else None
+    )
+    eligible_ocean = (
+        ocean_head if ocean_head is not None and min_y <= ocean_head < max_y else None
+    )
+    eligible_inland = (
+        inland_head
+        if (
+            inland_head is not None
+            and bed is not None
+            and min_y <= bed < max_y
+            and min_y <= inland_head < max_y
+            and bed < inland_head
+        )
+        else None
+    )
+    if bed is None or ocean is None:
+        status = "unobserved"
+    elif stored_surface is None:
+        status = "dry" if combined is None else "missing-candidate"
+    elif stored_surface != combined:
+        status = "inconsistent-candidate"
+    elif not min_y <= stored_surface < max_y:
+        status = "out-of-build-range"
+    elif stored_surface not in (eligible_ocean, eligible_inland):
+        status = "ineligible-band"
+    else:
+        status = "eligible"
+    return MappedWaterDecision(
+        ocean_candidate=ocean_head,
+        inland_candidate=inland_head,
+        combined_candidate=combined,
+        eligible_surface=stored_surface if status == "eligible" else None,
+        eligible_ocean_surface=eligible_ocean,
+        eligible_inland_surface=eligible_inland,
+        status=status,
+    )
+
+
 def mapped_water_surface(
     bed: int | None,
     ocean: bool | int | None,
@@ -349,38 +444,16 @@ def mapped_water_surface(
     *,
     inland_enabled: bool | int | None = True,
 ) -> int | None:
-    """Return a stored, eligible mapped water band, with no fabricated head.
-
-    Mirrors ``MappedWaterPolicy`` and the producer's valid inland-head rule.
-    Interior classification is retained for consumers but cannot create a band
-    or suppress an already resolved production head. ``max_y`` is exclusive.
-    An ocean band needs its classified bed below sea level minus one and an
-    in-range head; its bed may lie below the build range. An inland band also
-    requires the bed in range, matching ``hasInlandWaterBand``. Ineligible or
-    out-of-range stored candidates are unpainted, rather than being clamped
-    into a fictional band. These are mapped candidates, not fluids.
-    """
-    if bed is None or stored_surface is None or ocean is None:
-        return None
-    ocean_head = sea_level - 1 if ocean and bed < sea_level - 1 else None
-    inland_head = (
-        inland_head
-        if inland_enabled and kind in (1, 2) and inland_head is not None
-        else None
-    )
-    candidates = [head for head in (ocean_head, inland_head) if head is not None]
-    eligible_ocean = ocean_head is not None and stored_surface == ocean_head
-    eligible_inland = (
-        inland_head is not None
-        and stored_surface == inland_head
-        and min_y <= bed < max_y
-        and bed < inland_head
-    )
-    if (
-        not candidates
-        or stored_surface != max(candidates)
-        or not min_y <= stored_surface < max_y
-        or not (eligible_ocean or eligible_inland)
-    ):
-        return None
-    return stored_surface
+    """Return the stored eligible combined head, preserving historical readers."""
+    return mapped_water_decision(
+        bed,
+        ocean,
+        interior,
+        kind,
+        inland_head,
+        stored_surface,
+        sea_level,
+        min_y,
+        max_y,
+        inland_enabled=inland_enabled,
+    ).eligible_surface

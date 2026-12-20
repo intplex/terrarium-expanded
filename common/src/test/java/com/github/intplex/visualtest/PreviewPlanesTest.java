@@ -147,6 +147,91 @@ class PreviewPlanesTest {
         }
     }
 
+    @Test
+    void oceanClassificationAndOneBlockBandRemainDistinctAtDifferentSeaLevels() {
+        for (int seaLevel : new int[] {63, 81}) {
+            PreviewPlanes shallow = waterColumn(new WaterColumnSnapshot(
+                seaLevel - 1, true, false, WaterBodyKind.NONE, 0, true, true, true, true), seaLevel);
+            assertEquals(1, shallow.bytes.get("oceanMask")[0]);
+            assertEquals(2, shallow.bytes.get("mappedWaterSurfaceYValid")[0]);
+            PreviewPlanes deeper = waterColumn(new WaterColumnSnapshot(
+                seaLevel - 2, true, false, WaterBodyKind.NONE, 0, true, true, true, true), seaLevel);
+            assertEquals(1, deeper.bytes.get("oceanMask")[0]);
+            assertEquals(1, deeper.bytes.get("mappedWaterSurfaceYValid")[0]);
+            assertEquals(seaLevel - 1, deeper.integers.get("mappedWaterSurfaceY")[0]);
+        }
+    }
+
+    @Test
+    void overlappingOutOfRangeHeadsAndMissingSupportAreRetainedWithoutErasingOcean() {
+        PreviewPlanes planes = waterColumn(new WaterColumnSnapshot(
+            40, true, true, WaterBodyKind.LAKE, 320, true, false, false, false), 63);
+        assertEquals(1, planes.bytes.get("oceanMask")[0]);
+        assertEquals(1, planes.bytes.get("inlandWaterInterior")[0]);
+        assertEquals(1, planes.bytes.get("waterBodyKind")[0]);
+        assertEquals(320, planes.integers.get("inlandWaterY")[0]);
+        assertEquals(320, planes.integers.get("mappedWaterSurfaceY")[0]);
+        assertEquals(1, planes.bytes.get("mappedWaterSurfaceYValid")[0]);
+        assertEquals(0, planes.bytes.get("waterDataComplete")[0]);
+        assertEquals(0, planes.bytes.get("sourceWaterDataAvailable")[0]);
+        assertEquals(0, planes.bytes.get("sourceWaterPixelKnown")[0]);
+        assertEquals(1, planes.statistics().get("degradedSamples").getAsInt());
+    }
+
+    @Test
+    void dryInteriorDepressionAndDisabledInlandWaterDoNotInventAHead() {
+        PreviewPlanes depression = waterColumn(new WaterColumnSnapshot(
+            -20, false, true, WaterBodyKind.NONE, -64, true, true, true, true), 63);
+        assertEquals(1, depression.bytes.get("inlandWaterInterior")[0]);
+        assertEquals(2, depression.bytes.get("inlandWaterYValid")[0]);
+        assertEquals(2, depression.bytes.get("mappedWaterSurfaceYValid")[0]);
+        PreviewPlanes disabled = waterColumn(new WaterColumnSnapshot(
+            40, true, true, WaterBodyKind.LAKE, 75, false, true, true, true), 63);
+        assertEquals(0, disabled.bytes.get("inlandWaterEnabled")[0]);
+        assertEquals(2, disabled.bytes.get("inlandWaterYValid")[0]);
+        assertEquals(62, disabled.integers.get("mappedWaterSurfaceY")[0]);
+        assertEquals(0, disabled.statistics().get("degradedSamples").getAsInt());
+    }
+
+    @Test
+    void anApplicableInlandCandidateIsRetainedEvenWhenBedHasNoEligibleBand() {
+        PreviewPlanes planes = waterColumn(new WaterColumnSnapshot(
+            80, false, true, WaterBodyKind.RIVER, 75, true, true, true, false), 63);
+        assertEquals(2, planes.bytes.get("waterBodyKind")[0]);
+        assertEquals(75, planes.integers.get("inlandWaterY")[0]);
+        assertEquals(75, planes.integers.get("mappedWaterSurfaceY")[0]);
+        assertEquals(1, planes.bytes.get("inlandWaterYValid")[0]);
+        assertEquals(1, planes.bytes.get("mappedWaterSurfaceYValid")[0]);
+        assertEquals(1, planes.bytes.get("sourceWaterDataAvailable")[0]);
+        assertEquals(0, planes.bytes.get("sourceWaterPixelKnown")[0]);
+    }
+
+    private static PreviewPlanes waterColumn(TerrainChunkView snapshot, int seaLevel) {
+        PreviewPlanes planes = new PreviewPlanes(new PreviewPlanes.Bounds(0, 0, 1, 1), 1);
+        planes.sample((x, z) -> snapshot, seaLevel);
+        return planes;
+    }
+
+    private record WaterColumnSnapshot(
+        int bed, boolean ocean, boolean interior, WaterBodyKind kind, int head,
+        boolean enabled, boolean complete, boolean available, boolean known
+    ) implements TerrainChunkView {
+        public int chunkMinX() { return 0; }
+        public int chunkMinZ() { return 0; }
+        public boolean containsBlock(int x, int z) { return x >= 0 && x < 16 && z >= 0 && z < 16; }
+        public boolean inBounds(int x, int z) { return containsBlock(x, z); }
+        public int terrainY(int x, int z) { return bed; }
+        public int effectiveSolidTopY(int x, int z) { return bed; }
+        public boolean oceanAt(int x, int z) { return ocean; }
+        public boolean inlandWaterInteriorAt(int x, int z) { return interior; }
+        public int inlandWaterSurfaceY(int x, int z) { return head; }
+        public WaterBodyKind waterBodyKind(int x, int z) { return kind; }
+        public boolean inlandWaterEnabled() { return enabled; }
+        public boolean waterDataComplete() { return complete; }
+        public boolean sourceWaterDataAvailableAt(int x, int z) { return available; }
+        public boolean sourceWaterPixelKnownAt(int x, int z) { return known; }
+    }
+
     private record FixtureSnapshot(int chunkMinX, int chunkMinZ) implements TerrainChunkView {
         public boolean containsBlock(int x, int z) { return x >= chunkMinX && x < chunkMinX + 16 && z >= chunkMinZ && z < chunkMinZ + 16; }
         public boolean inBounds(int x, int z) { return containsBlock(x, z) && !(x == 4 && z == 3); }

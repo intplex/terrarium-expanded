@@ -58,8 +58,9 @@ degraded source support.
 The default retains numeric terrain and water planes and renders `topography`.
 Use `--layers topography,height,hillshade,slope` for all relief views, or
 `--layers none` for numeric planes alone. Add `--layers biomes` to retain surface
-biome IDs and render their map. `--layers all` selects all five installed layers.
-Water and quality layers, regional resume and strict source identity comparison
+biome IDs and render their map. `--layers coastline,water,water-height,bathymetry`
+selects the [water maps](water-maps.md). `--layers all` selects all nine installed layers.
+Quality layers, regional resume and strict source identity comparison
 remain later expansion plans. An unavailable requested layer fails before sampling.
 
 ## Relief and offline rendering
@@ -75,6 +76,13 @@ ground and mapped water with fixed profile/build-range scales; it retains the
 pre-bed terrain value and exposes missing shading coverage. See
 [relief maps](relief-maps.md) for palettes, water eligibility and derivative
 conventions. Both public commands currently handle one bounded tile.
+
+Water maps use the same stored fields and shared policy: `coastline` shows
+accepted ocean classification, `water` separates dry/ocean/LAKE/RIVER/unresolved,
+`water-height` shows the eligible combined mapped head and `bathymetry` measures
+the eligible ocean surface above the effective bed. Their pages retain exact
+numeric values, source-support uncertainty and observed-neighbour coast edges.
+See [water maps](water-maps.md) for eligibility, legends and limits.
 
 ## Surface biome source
 

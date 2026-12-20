@@ -60,16 +60,27 @@ def _write_report(output: Path, identifier: str, layers: dict) -> None:
             "images/" + report if report else layer["image"], quote=True
         )
         coverage = layer["coverage"]
+        map_image = f'<img alt="{html.escape(title)}" src="{image}">'
+        overlay = layer["legend"].get("uncertaintyOverlay")
+        if overlay:
+            uncertainty = html.escape("images/" + overlay["image"], quote=True)
+            map_image = (
+                '<span class="map-stack">'
+                + map_image
+                + f'<img class="uncertainty" alt="Source support uncertainty" src="{uncertainty}"></span>'
+            )
         cards.append(
             f'<section><h2>{html.escape(title)}</h2><a href="{detail}">'
-            f'<img alt="{html.escape(title)}" src="{image}"></a>'
+            f"{map_image}</a>"
             f"<p>{coverage['validSamples']} / {coverage['plannedSamples']} valid retained samples. "
             f'<a href="{detail}">Inspect coordinates, values and legend</a></p></section>'
         )
     (output / "report.html").write_text(
         '<!doctype html><meta charset="utf-8"><title>Terrain preview</title>'
         "<style>body{font:16px system-ui;margin:2rem;background:#172029;color:#eee}"
-        "a{color:#9ddaff}img{image-rendering:pixelated;max-width:100%;min-width:256px}</style>"
+        "a{color:#9ddaff}img{image-rendering:pixelated;max-width:100%;min-width:256px}"
+        ".map-stack{display:inline-grid;max-width:100%}.map-stack img{grid-area:1/1}"
+        ".map-stack .uncertainty{pointer-events:none}</style>"
         f"<h1>Terrain preview</h1><p>{html.escape(identifier)}</p>"
         "<p>Production surface source samples. Generated chunks may differ at a particular "
         "height or blended boundary. Coarse spacing leaves unsampled columns. "

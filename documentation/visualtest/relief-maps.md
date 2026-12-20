@@ -28,7 +28,7 @@ Omit the bounds to sample the scenario's actual geographic region. See
 | `biomes` | Optional surface-source registry IDs | [Surface biome source](java-preview.md#surface-biome-source) |
 
 `--layers topography,height,hillshade,slope` requests all relief views.
-`--layers all` selects all five installed layers, including biome sampling in
+`--layers all` selects all nine installed layers, including [water maps](water-maps.md) and biome sampling in
 a new preview. Offline `render --layers all` requires stored biome planes;
 it cannot add them to an older numeric preview. `preview --layers none` retains
 base numeric planes without maps. Unavailable names fail before sampling.
@@ -98,7 +98,7 @@ unpainted as water.
 `mapped-water-depth-v1` interpolates blue RGB stops at depths 0, 4, 16, 64,
 256 and 1024 blocks: `#a8d8ea`, `#78b8d9`, `#3a90c1`, `#236a9d`, `#12385e`
 and `#0b203a`. Depth is displayed eligible head minus effective bed. These
-shared primitives are available to the future water-map layers. Water receives
+shared primitives also supply the [water-map layers](water-maps.md). Water receives
 depth colour without ground hillshading, so a flat mapped water surface is
 visually flat. This observes mapped candidates rather than actual fluids.
 
