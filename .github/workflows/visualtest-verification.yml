@@ -16,6 +16,8 @@ on:
       - "documentation/visualtest/aquifer-behavior.md"
       - "documentation/visualtest-expansion/15-vegetation.md"
       - "documentation/visualtest/vegetation.md"
+      - "documentation/visualtest-expansion/16-structures.md"
+      - "documentation/visualtest/structures.md"
       - "gradle.properties"
   push:
     paths:
@@ -31,6 +33,8 @@ on:
       - "documentation/visualtest/aquifer-behavior.md"
       - "documentation/visualtest-expansion/15-vegetation.md"
       - "documentation/visualtest/vegetation.md"
+      - "documentation/visualtest-expansion/16-structures.md"
+      - "documentation/visualtest/structures.md"
       - "gradle.properties"
   workflow_dispatch:
 
@@ -64,6 +68,8 @@ jobs:
         run: python -m unittest discover -s scripts/visualtest/tests -p 'test_aquifer*.py' -v
       - name: Verify vegetation cover, canopy alignment and retained coordinate observations
         run: python -m unittest discover -s scripts/visualtest/tests -p 'test_vegetation*.py' -v
+      - name: Verify actual structure starts, crossing boxes and halo neighbors
+        run: python -m unittest discover -s scripts/visualtest/tests -p 'test_structures*.py' -v
       - name: Verify existing offline inspection readers
         run: python -m unittest discover -s scripts/visualtest/tests -p 'test_inspect*.py' -v
 
@@ -82,7 +88,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile headless observer dispatch and run bounded Java fixtures
-        run: bash gradlew --console=plain :fabric:test --tests '*VerificationSessionTest' --tests '*HeadlessVisualTestTest' --tests '*RegionGenerationTest' --tests '*Cave*Test' --tests '*Aquifer*Test' --tests '*Vegetation*Test' --tests '*WorldDiagnosticsTest' --tests '*EarthWorldEvidenceTest' :common:test --tests '*EarthAquifer*Test'
+        run: bash gradlew --console=plain :fabric:test --tests '*VerificationSessionTest' --tests '*HeadlessVisualTestTest' --tests '*RegionGenerationTest' --tests '*Cave*Test' --tests '*Aquifer*Test' --tests '*Vegetation*Test' --tests '*Structure*Test' --tests '*RegionArtifactsTest' --tests '*RegionReportTest' --tests '*WorldDiagnosticsTest' --tests '*EarthWorldEvidenceTest' :common:test --tests '*EarthAquifer*Test'
       - name: Verify disabled-backend compatibility and finalizers
         run: python scripts/visualtest/cli.py check --group gradle
       - name: Retain Java test results

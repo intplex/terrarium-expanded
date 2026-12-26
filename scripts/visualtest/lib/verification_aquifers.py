@@ -170,7 +170,9 @@ def _load_capture(attempt, prepared):
     expected_mode = (
         "off"
         if not generation["aquifers"]
-        else "water_and_lava" if generation["lava_aquifers"] else "water_only"
+        else "water_and_lava"
+        if generation["lava_aquifers"]
+        else "water_only"
     )
     manifest = read_json(retained / "manifest.json", max_bytes=32 * 1024 * 1024)
     saved = read_json(retained / "saved-settings.json")
@@ -379,6 +381,12 @@ def _publish_primary_probe(output, attempt, name, record):
     if name == "vegetation":
         if "columns" in original:
             original["columns"] = relocate(original["columns"])
+        if "maps" in original:
+            original["maps"] = [relocate(ref) for ref in original["maps"]]
+    if name == "structures":
+        for key in ("startRecords", "monumentConfiguration"):
+            if key in original:
+                original[key] = relocate(original[key])
         if "maps" in original:
             original["maps"] = [relocate(ref) for ref in original["maps"]]
     for observation in original.get("observations", []):

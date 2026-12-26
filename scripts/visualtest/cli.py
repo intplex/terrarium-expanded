@@ -912,11 +912,12 @@ def parser() -> argparse.ArgumentParser:
 
     command = commands.add_parser(
         "verify",
-        help="Observe caves, vegetation or paired aquifer behavior in Minecraft",
+        help="Observe caves, vegetation, structure starts or paired aquifers in Minecraft",
         description="Validate retained preview inputs and run implemented measurements in fresh dedicated servers. "
         "--caves captures bounded voxels and searches geometric drainage paths offline. "
         "--aquifers budgets two sequential fresh worlds, toggling only generation.aquifers; other probes run on the primary. "
         "--vegetation scans placed plants above measured ground and writes cover/canopy maps. "
+        "--structures counts actual starts and crossing boxes, preserving structure and village settings. "
         "Other scientific probes reject until implemented. No screenshots or extra fluid ticks.",
     )
     command.add_argument(
@@ -966,7 +967,11 @@ def parser() -> argparse.ArgumentParser:
                     else (
                         "Observe placed plant categories, overlapping cover and canopy heights above measured ground"
                         if name == "vegetation"
-                        else f"Request {name} measurement (pending plan {plan})"
+                        else (
+                            "Observe actual deduplicated structure starts and crossing boxes; preserves generation and village settings"
+                            if name == "structures"
+                            else f"Request {name} measurement (pending plan {plan})"
+                        )
                     )
                 )
             ),

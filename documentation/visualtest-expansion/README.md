@@ -2,7 +2,7 @@
 
 These are proposed implementation plans. The [current operator guide](../visualtest/README.md) describes what works today. Commands added by these plans are examples for their acceptance tests. Run commands from the repository root. The target checkout uses Minecraft 1.21.11 on Fabric.
 
-Plan 01 is implemented with automated checks and a successful Windows dedicated-server render/export/resume pilot; its generated-world Linux acceptance remains pending. See its [verification status](01-headless-squaremap.md#implementation-verification--2026-12-19) for the completed checks and environment limits. Plan 02 implements the [shared terrain sampling boundary](../visualtest/shared-terrain-sampling.md); see its [verification status](02-shared-terrain-sampling.md#implementation-verification--2026-12-19). Plan 03 implements the [standalone numeric Java preview](../visualtest/java-preview.md), with Windows acceptance and automated protocol checks; its Linux runtime acceptance remains pending. Plan 04 adds [surface biome IDs, maps and offline rendering](04-surface-biomes.md). Plan 05 implements [height, slope, hillshade and default topography](../visualtest/relief-maps.md), with a static offline report. See its [verification status](05-relief-maps.md#implementation-verification--2026-12-19) for measured acceptance and environment limits. Plan 06 adds [ocean classification, water types, heads and bathymetry](../visualtest/water-maps.md), with observed-neighbour boundaries and visible uncertainty. Plan 13 adds [bounded cave drainage geometry](../visualtest/cave-drainage.md). Plan 14 adds [paired aquifer observations](../visualtest/aquifer-behavior.md). Plan 15 adds [placed vegetation and canopy observations](../visualtest/vegetation.md). Plans 16–19 remain proposals.
+Plan 01 is implemented with automated checks and a successful Windows dedicated-server render/export/resume pilot; its generated-world Linux acceptance remains pending. See its [verification status](01-headless-squaremap.md#implementation-verification--2026-12-19) for the completed checks and environment limits. Plan 02 implements the [shared terrain sampling boundary](../visualtest/shared-terrain-sampling.md); see its [verification status](02-shared-terrain-sampling.md#implementation-verification--2026-12-19). Plan 03 implements the [standalone numeric Java preview](../visualtest/java-preview.md), with Windows acceptance and automated protocol checks; its Linux runtime acceptance remains pending. Plan 04 adds [surface biome IDs, maps and offline rendering](04-surface-biomes.md). Plan 05 implements [height, slope, hillshade and default topography](../visualtest/relief-maps.md), with a static offline report. See its [verification status](05-relief-maps.md#implementation-verification--2026-12-19) for measured acceptance and environment limits. Plan 06 adds [ocean classification, water types, heads and bathymetry](../visualtest/water-maps.md), with observed-neighbour boundaries and visible uncertainty. Plan 13 adds [bounded cave drainage geometry](../visualtest/cave-drainage.md). Plan 14 adds [paired aquifer observations](../visualtest/aquifer-behavior.md). Plan 15 adds [placed vegetation and canopy observations](../visualtest/vegetation.md). Plan 16 adds [actual structure starts and crossing boxes](../visualtest/structures.md). Plans 17–19 remain proposals.
 
 **Start with a preview to find interesting locations.** Java calls the mod's production methods directly, as the unit tests do. It loads Minecraft classes and registry data without opening a client, running a server or writing a world. Use a dedicated server for actual blocks and Squaremap. Reserve the graphical client for camera work.
 
@@ -38,9 +38,9 @@ scientific verification records and real parity producer integration remain pend
 
 Plan 12 installs the [Minecraft verification runner foundation](../visualtest/minecraft-verification.md):
 strict retained inputs, bounded opt-in observer dispatch, a common post-FULL
-end-of-tick phase and durable lifecycle outcomes. Plans 13–15 install cave
-geometry, paired aquifer observations and vegetation; other scientific flags remain
-unavailable until plans 16–18 supply their measurements. Its
+end-of-tick phase and durable lifecycle outcomes. Plans 13–16 install cave
+geometry, paired aquifer observations, vegetation and structures; other scientific flags remain
+unavailable until plans 17–18 supply their measurements. Its
 [verification status](12-minecraft-verification.md#implementation-verification--2026-12-20)
 separates synthetic lifecycle acceptance from scientific integration and pending
 Linux generated-world acceptance.
@@ -57,6 +57,13 @@ coordinate lookup. Its
 [verification status](15-vegetation.md#implementation-verification--2026-12-26)
 records automated checks and a Windows forest pilot; Linux generated-world
 acceptance remains pending.
+
+Plan 16 implements [actual structure observations](../visualtest/structures.md),
+with a deduplicated start census, independent crossing boxes and same-type halo
+neighbors under retained generation settings. Its
+[verification status](16-structures.md#implementation-verification--2026-12-26)
+records automated checks and a bounded Windows empty-census pilot; Linux
+generated-world acceptance remains pending.
 
 ```mermaid
 flowchart TD

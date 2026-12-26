@@ -40,7 +40,7 @@ For coasts, compare ground, visible height, water top/floor, biome and source-re
 
 For caves, distinguish source water, flowing water, waterlogged blocks and air. A slice, water-bearing-cell component or wet/dry face does not prove a complete passage. A connectivity claim needs actual saved/generated voxel states, a certified path, relevant water heads/ceilings, collision/permeability assumptions and boundary uncertainty. Treat read-only copied-save audits as observations at their saved epoch; never load them through a fresh-world operation. A failed bounded search cannot prove a sealed cave.
 
-For structures, count actual deduplicated starts within declared scored bounds, archive the resolved placement/tags and report sample size. Include halo neighbors where observed, mark edge-censored distances, and do not infer density from bright map pixels alone. A single monument does not supply a spacing distribution.
+For structures, use [structure verification](structures.md) to count actual deduplicated starts within declared scored bounds, archive the resolved placement/tags and report sample size. The boolean `verify --structures` observes retained generation settings; it does not enable generation. Include halo neighbors where observed, mark edge-censored distances, and do not infer density from bright map pixels alone. A single monument does not supply a spacing distribution.
 
 Use `python scripts/visualtest/cli.py analyze --run <run-directory> --finding-id <unique-id>` for a general terrain finding, or select `--case coast`, `cave` or `monuments`. Default findings are observations, independent of whether a historical recipe is known. Read component explanations before interpreting the headline status.
 
@@ -84,7 +84,7 @@ does not imply that mutable geographic input bytes match the earlier preview.
 Only request real block diagnostics if the finer result leaves a concrete
 question. Returned verification arguments are suggestions; plan 12's `verify`
 runner foundation is installed separately; cave geometry, paired aquifer
-observations and vegetation are installed, while other scientific probes remain unavailable
+observations, vegetation and structures are installed, while other scientific probes remain unavailable
 until their measurement plans ship. No query or report action
 launches a server, probes missing evidence or requests a screenshot.
 

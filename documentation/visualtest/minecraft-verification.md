@@ -8,9 +8,10 @@ backend without a display, GPU or graphical client.
 
 The runner includes [cave drainage geometry](cave-drainage.md) through `--caves`
 and [paired aquifer observations](aquifer-behavior.md) through `--aquifers`,
-plus [placed vegetation](vegetation.md) through `--vegetation`.
+plus [placed vegetation](vegetation.md) through `--vegetation` and
+[actual structure starts](structures.md) through `--structures`.
 The other scientific measurements remain in
-[plans 16–18](../visualtest-expansion/README.md#choose-one-feature) and reject
+[plans 17–18](../visualtest-expansion/README.md#choose-one-feature) and reject
 before launch. The private synthetic observers exercise the real server lifecycle;
 they do not measure terrain or prove preview accuracy. See
 [implementation verification](../visualtest-expansion/12-minecraft-verification.md#implementation-verification--2026-12-20)
@@ -36,7 +37,7 @@ and pending measurements before launching Gradle or Minecraft:
 | `--caves` | `caves` | Installed: [bounded cave geometry](cave-drainage.md) |
 | `--aquifers` | `aquifers` | Installed: [paired aquifer control](aquifer-behavior.md) |
 | `--vegetation` | `vegetation` | Installed: [placed vegetation](vegetation.md) |
-| `--structures` | `structures` | [Actual structure starts](../visualtest-expansion/16-structures.md) |
+| `--structures` | `structures` | Installed: [actual structure starts](structures.md) |
 | `--fluid-ticks N` | `fluid-updates` | [Timed fluid observations](../visualtest-expansion/17-fluid-updates.md) |
 
 Unknown probes, screenshots, live review and client backend arguments are
@@ -45,7 +46,9 @@ rejected. A missing observation never activates a producer. `preview`,
 the planned parity operation must also remain offline. Existing `run` and
 `survey` continue their own generation and diagnostic behavior. Their
 `--structures on|off|scenario` option is unchanged; the verify-scoped
-`--structures` requests the future measurement under the retained setting.
+`--structures` requests observation under the retained setting, including the
+village policy. Disabled generation is distinct from enabled generation with
+zero observed starts.
 
 ## Inputs, bounds and cost
 
@@ -59,6 +62,10 @@ Vegetation scans only scored columns, with limits of 16,384 columns and
 4,194,304 full-height block reads. Its [guide](vegetation.md) describes retained
 row and output budgets. The halo supplies completed neighbours without entering
 vegetation denominators.
+Structures read existing starts from every required FULL chunk in the scored
+region and declared halo, without scanning block columns or adding chunk loads.
+Their [guide](structures.md) explains the independent census/box tests and
+edge-censored same-type neighbor distances.
 The runner creates one primary world, plus one sequential fresh control only
 when `--aquifers` is selected. The control inverts only `generation.aquifers`
 and runs only the aquifer observer; all other selected probes observe the
@@ -118,6 +125,8 @@ Aquifer capture takes full-height fluid intervals and modeled bed references
 in both worlds at the same phase, with available chunk timing and explicit
 timing uncertainty. Vegetation joins the measured ground, visible height and
 generated surface biome to plant categories during one top-down column scan.
+Structures copy valid deduplicated starts and inclusive bounding boxes from the
+same completed footprint, retaining the actual generation switches.
 Synthetic
 acceptance can combine two observers in this one primary world.
 

@@ -265,7 +265,7 @@ final class TerrainInvestigationEvidence {
         return MappedWaterPolicy.inlandBandMin(solidTopY, inlandWaterY, minY, maxYExclusive);
     }
 
-    private static JsonObject vanillaMonumentConfiguration(MinecraftServer server) throws Exception {
+    static JsonObject vanillaMonumentConfiguration(MinecraftServer server) throws Exception {
         var ops = RegistryOps.create(JsonOps.INSTANCE, server.registryAccess());
         var structure = server.registryAccess().lookupOrThrow(Registries.STRUCTURE)
             .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Identifier.withDefaultNamespace("monument"))).value();

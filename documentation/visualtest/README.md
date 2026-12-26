@@ -28,6 +28,7 @@ The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibi
 | Observe mapped bed openings and bounded paths through actual blocks | [Cave drainage geometry](cave-drainage.md) |
 | Compare underground fluids with aquifers enabled and disabled | [Paired aquifer behavior](aquifer-behavior.md) |
 | Inspect placed leaves, woody blocks and other plants above measured ground | [Vegetation observations](vegetation.md) |
+| Count actual structure starts and inspect crossing bounding boxes | [Structure observations](structures.md) |
 
 Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/visualtest/cli.py), from the repository root:
 
@@ -86,6 +87,12 @@ no Minecraft world.
 For a regional map, plan the geographic bounds and output resolution, execute a bounded batch, then open its report. See the [survey guide](surveys.md) for complete examples, resume behavior and storage policies. New surveys use map evidence; `--evidence diagnostics` opts into full block diagnostics. `run` and diagnostic surveys take no initial in-game screenshots unless `--screenshots` is supplied.
 
 Use `--structures on` or `--structures off` with `run` or `survey plan` to choose structure generation. The default, `--structures scenario`, keeps the scenario's setting. Survey plans record this choice for every tile.
+
+Use `verify PREVIEW --block-bounds X0 Z0 X1 Z1 --structures --output NEW-DIRECTORY`
+for [actual structure observations](structures.md) under retained generation
+settings. The boolean verification flag preserves the server structure switch
+and village policy, counts scored start origins and retains crossing boxes and
+observed halo neighbors.
 
 `run` and `survey plan` accept `--backend auto|server|client`. The default `auto` uses a Fabric dedicated server with `nogui` for maps and diagnostics. Requested screenshots or live review select the client. The server needs no display, GPU or Xvfb. An unused scenario capture list does not select the client. Explicit `server` rejects screenshots and live review before launch; failures never switch backends.
 

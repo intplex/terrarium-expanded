@@ -117,25 +117,30 @@ final class WorldDiagnostics {
                 columns.add(scan.finish(x, z, biomeId, sampleY, biome.is(BiomeTags.HAS_OCEAN_MONUMENT), biome.is(BiomeTags.IS_OCEAN)));
             }
         }
-        Map<String, Structure> starts = new TreeMap<>();
+        List<Structure> starts = snapshotStructures(level, bounds);
+        return new Snapshot(bounds, minY, maxY, level.getServer().getTickCount(), level.getGameTime(),
+            Duration.between(started, Instant.now()).toMillis(), columns, slices, section, starts);
+    }
+
+    /** Starts only: no block scan, placement query, generation or additional chunk loading. */
+    static List<Structure> snapshotStructures(ServerLevel level, RegionBounds bounds) {
+        if (!level.getServer().isSameThread()) throw new IllegalStateException("Structure snapshot requires server thread");
         var registry = level.registryAccess().lookupOrThrow(Registries.STRUCTURE);
-        for (var p : bounds.requestedChunks("sequential")) {
+        return StructuresDiagnostics.collect(bounds, p -> {
             LevelChunk chunk = level.getChunkSource().getChunkNow(p.x(), p.z());
             requireFull(chunk, p.x() * 16, p.z() * 16);
+            List<StructuresDiagnostics.Candidate> starts = new ArrayList<>();
             chunk.getAllStarts().forEach((type, start) -> {
                 if (!start.isValid()) return;
-                String id = registry.getKey(type).toString();
+                var key = registry.getKey(type);
+                if (key == null) throw new IllegalStateException("Unregistered valid structure start");
+                String id = key.toString();
                 var box = start.getBoundingBox(); var cp = start.getChunkPos();
-                boolean intersects = box.maxX() >= bounds.minX() && box.minX() < bounds.maxXExclusive()
-                    && box.maxZ() >= bounds.minZ() && box.minZ() < bounds.maxZExclusive();
-                boolean inside = cp.getMinBlockX() >= bounds.minX() && cp.getMinBlockX() < bounds.maxXExclusive()
-                    && cp.getMinBlockZ() >= bounds.minZ() && cp.getMinBlockZ() < bounds.maxZExclusive();
-                starts.putIfAbsent(id + ":" + cp.x + ":" + cp.z, new Structure(id, cp.x, cp.z,
-                    new Box(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ()), intersects, inside));
+                starts.add(new StructuresDiagnostics.Candidate(true, id, cp.x, cp.z,
+                    new Box(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ())));
             });
-        }
-        return new Snapshot(bounds, minY, maxY, level.getServer().getTickCount(), level.getGameTime(),
-            Duration.between(started, Instant.now()).toMillis(), columns, slices, section, new ArrayList<>(starts.values()));
+            return new StructuresDiagnostics.ChunkRecords(true, starts);
+        });
     }
     static void requireFull(LevelChunk chunk, int x, int z) {
         if (chunk == null || chunk.getPersistedStatus() != ChunkStatus.FULL
@@ -510,10 +515,7 @@ final class WorldDiagnostics {
             layers[7].setRGB(u, v, c.unknownGround ? 0xffffffff : 0xff000000);
         }
         for (int i = 0; i < layers.length; i++) writePng(images.resolve(names[i] + ".png"), layers[i]);
-        JsonObject structures = new JsonObject(); structures.addProperty("schemaVersion", 1);
-        structures.addProperty("scope", "valid unique starts in completed interior plus declared halo chunks; starts beyond halo may overlap interior and are not claimed complete");
-        structures.addProperty("eligibilityContext", "Column booleans use actual biome tags minecraft:has_structure/ocean_monument and minecraft:is_ocean at surface sampleY; not the monument's full radius eligibility predicate");
-        structures.add("starts", GSON.toJsonTree(s.structures));
+        JsonObject structures = StructuresDiagnostics.records(s.bounds, s.structures);
         FoundationFiles.writeRecord(data.resolve("structures.json"), structures);
         BufferedImage structureImage = copy(layers[6]);
         Graphics2D g = structureImage.createGraphics(); g.setColor(Color.WHITE);

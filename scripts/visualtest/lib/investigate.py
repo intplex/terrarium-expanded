@@ -126,39 +126,19 @@ def monument_analysis(bundle):
     """Count actual scored starts and describe edge-censored neighbor distances."""
     b, columns = bundle["bounds"], bundle["columns"]
     structures = read_json(bundle["root"] / "data/structures.json")
-    unique = {}
-    for start in structures["starts"]:
-        if start["id"] == "minecraft:monument":
-            unique[(start["startChunkX"], start["startChunkZ"])] = start
-    scored = [s for (x, z), s in sorted(unique.items()) if inside(b, x * 16, z * 16)]
-    nearest = []
-    for s in scored:
-        x, z = s["startChunkX"] * 16, s["startChunkZ"] * 16
-        choices = [
-            (math.hypot(x - cx * 16, z - cz * 16), cx, cz)
-            for cx, cz in unique
-            if (cx, cz) != (s["startChunkX"], s["startChunkZ"])
-        ]
-        distance, cx, cz = min(choices) if choices else (None, None, None)
-        edge = min(
-            x - b["minX"],
-            b["maxXExclusive"] - 1 - x,
-            z - b["minZ"],
-            b["maxZExclusive"] - 1 - z,
-        )
-        nearest.append(
-            {
-                "startChunkX": s["startChunkX"],
-                "startChunkZ": s["startChunkZ"],
-                "x": x,
-                "z": z,
-                "nearestDistanceBlocks": distance,
-                "neighborStartChunkX": cx,
-                "neighborStartChunkZ": cz,
-                "distanceToScoredEdgeBlocks": edge,
-                "edgeCensored": distance is None or distance > edge,
-            }
-        )
+    from structures import nearest_neighbors, unique_starts
+
+    starts = unique_starts(
+        [s for s in structures["starts"] if s["id"] == "minecraft:monument"]
+    )
+    unique = {(s["startChunkX"], s["startChunkZ"]): s for s in starts}
+    scored = [
+        s for s in starts if inside(b, s["startChunkX"] * 16, s["startChunkZ"] * 16)
+    ]
+    footprint = structures.get("surveyedFootprint") or bundle.get("manifest", {}).get(
+        "region", {}
+    ).get("halo")
+    nearest = nearest_neighbors(starts, b, footprint)
     eligible = sum(c["oceanMonumentBiomeEligible"] for c in columns)
     config_path = bundle["root"] / "configuration/vanilla-monument.json"
     config = read_json(config_path) if config_path.is_file() else None

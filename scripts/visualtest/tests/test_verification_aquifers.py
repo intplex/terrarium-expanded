@@ -3,13 +3,13 @@
 from copy import deepcopy
 import gzip
 import json
-from pathlib import Path
 import shutil
 import unittest
 
 import test_verification as fixtures
 import test_cave_verification as cave_fixtures
 import test_vegetation as vegetation_fixtures
+from test_structures_verification import install_structure_evidence
 from test_preview import write_json
 
 import aquifer_behavior as aquifers
@@ -211,9 +211,9 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
                     sha256=bundle.digest(source_path),
                     bytes=source_path.stat().st_size,
                 )
-            documents["verification-observations"]["probes"]["aquifers"][
-                "evidence"
-            ] = evidence
+            documents["verification-observations"]["probes"]["aquifers"]["evidence"] = (
+                evidence
+            )
             pack = run / "configuration/datapack/server-earth"
             (pack / aquifers.PRESET_PATH).parent.mkdir(parents=True)
             shutil.copyfile(
@@ -426,25 +426,31 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
         self.assertEqual(
             0,
             case.execute(
-                probes=("vegetation", "aquifers"), registry=registry,
+                probes=("vegetation", "aquifers"),
+                registry=registry,
                 launcher=launcher,
             ),
             case.index().get("failures"),
         )
         self.assertEqual(["vegetation", "aquifers"], self.requests[0][1]["probes"])
         self.assertEqual(["aquifers"], self.requests[1][1]["probes"])
-        record = bundle.read_json(bundle.verify_reference(
-            case.output, case.index()["probes"]["vegetation"]["result"]
-        ))
-        self.assertTrue(record["columns"]["path"].startswith(
-            "attempts/primary/probes/vegetation/"
-        ))
+        record = bundle.read_json(
+            bundle.verify_reference(
+                case.output, case.index()["probes"]["vegetation"]["result"]
+            )
+        )
+        self.assertTrue(
+            record["columns"]["path"].startswith("attempts/primary/probes/vegetation/")
+        )
         for reference in [record["columns"], *record["maps"], *record["evidence"]]:
             bundle.verify_reference(case.output, reference)
         self.assertEqual(4, len(record["maps"]))
-        self.assertTrue(all(reference["path"].startswith(
-            "attempts/primary/probes/vegetation/"
-        ) for reference in record["maps"]))
+        self.assertTrue(
+            all(
+                reference["path"].startswith("attempts/primary/probes/vegetation/")
+                for reference in record["maps"]
+            )
+        )
         for row in record["observations"]:
             for reference in row["evidence"]:
                 bundle.verify_reference(case.output, reference)
@@ -452,11 +458,81 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
         self.assertEqual(70, inspected.coverage["validSamples"])
         first = inspected.cell(0, 0)
         self.assertEqual(6, first["fields"]["canopyHeight"])
-        self.assertEqual({"leaves", "woody", "flowers"}, set(first["details"]["categories"]))
+        self.assertEqual(
+            {"leaves", "woody", "flowers"}, set(first["details"]["categories"])
+        )
         original_path = case.output / "attempts/primary/probes/vegetation/result.json"
-        self.assertEqual(original["bytes"], bundle.filesystem_path(original_path).read_bytes())
+        self.assertEqual(
+            original["bytes"], bundle.filesystem_path(original_path).read_bytes()
+        )
         primary = bundle.read_json(original_path)
-        self.assertEqual("probes/vegetation/columns.json.gz", primary["columns"]["path"])
+        self.assertEqual(
+            "probes/vegetation/columns.json.gz", primary["columns"]["path"]
+        )
+
+    def test_paired_structures_rebase_all_references_and_preserve_attempt(self):
+        case = self.fixture
+        registry = dict(self.registry, structures=verification.PROBES["structures"])
+        original = {}
+
+        def launcher(*arguments):
+            code, run = self.launch(*arguments)
+            if arguments[2].endswith("-control"):
+                path = case.output / "attempts/primary/probes/structures/result.json"
+                original["bytes"] = bundle.filesystem_path(path).read_bytes()
+                return code, run
+            request = bundle.read_json(arguments[1])
+            install_structure_evidence(run, request)
+            return code, run
+
+        self.assertEqual(
+            0,
+            case.execute(
+                probes=("structures", "aquifers"), registry=registry, launcher=launcher
+            ),
+            case.index().get("failures"),
+        )
+        self.assertEqual(["structures", "aquifers"], self.requests[0][1]["probes"])
+        self.assertEqual(["aquifers"], self.requests[1][1]["probes"])
+        self.assertNotIn("structures", self.requests[1][1])
+        record = bundle.read_json(
+            bundle.verify_reference(
+                case.output, case.index()["probes"]["structures"]["result"]
+            )
+        )
+        for key in ("startRecords", "monumentConfiguration"):
+            self.assertTrue(
+                record[key]["path"].startswith("attempts/primary/probes/structures/")
+            )
+        references = [
+            record["startRecords"],
+            record["monumentConfiguration"],
+            *record["maps"],
+            *record["evidence"],
+            *case.index()["probes"]["structures"]["evidence"],
+        ]
+        self.assertTrue(record["maps"])
+        self.assertTrue(record["observations"])
+        for observation in record["observations"]:
+            references.extend(observation["evidence"])
+        for reference in references:
+            self.assertTrue(reference["path"].startswith("attempts/primary/"))
+            bundle.verify_reference(case.output, reference)
+        original_path = case.output / "attempts/primary/probes/structures/result.json"
+        self.assertEqual(
+            original["bytes"], bundle.filesystem_path(original_path).read_bytes()
+        )
+        primary = bundle.read_json(original_path)
+        self.assertEqual(
+            "probes/structures/starts.json", primary["startRecords"]["path"]
+        )
+        for reference in [
+            primary["startRecords"],
+            primary["monumentConfiguration"],
+            *primary["maps"],
+            *primary["evidence"],
+        ]:
+            bundle.verify_reference(case.output / "attempts/primary", reference)
 
     def test_omitting_flag_never_schedules_control(self):
         case = self.fixture

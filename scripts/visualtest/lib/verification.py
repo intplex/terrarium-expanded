@@ -56,6 +56,7 @@ ROOT_FILES = {
     "squaremap-tool.json",
     "verification-request.json",
     "verification-observations.json",
+    "data/structures.json",
 }
 MAX_RETAINED_BYTES = 256 * 1024 * 1024
 MAX_RETAINED_FILES = 4096
@@ -74,6 +75,7 @@ PROBES: dict[str, ProbeSpec] = {
     "caves": ProbeSpec("caves"),
     "aquifers": ProbeSpec("aquifers", max_columns=16384, worlds=2),
     "vegetation": ProbeSpec("vegetation", max_columns=16384),
+    "structures": ProbeSpec("structures"),
 }
 
 
@@ -342,7 +344,9 @@ def _resources(run, receipt, prepared):
             status=(
                 "unavailable"
                 if name not in previous
-                else "matched" if sha == previous[name] else "different"
+                else "matched"
+                if sha == previous[name]
+                else "different"
             ),
         )
         for name, sha in sorted(observed.items())
@@ -750,6 +754,11 @@ def _execute_single(
         request["aquifers"] = aquifer_budget
     if vegetation_budget is not None:
         request["vegetation"] = vegetation_budget
+    if "structures" in probes:
+        request["structures"] = {
+            "generateStructures": prepared["settings"]["generate_structures"],
+            "villages": prepared["settings"]["generation"]["villages"],
+        }
     cost = dict(
         prepared["cost"],
         expectedWorldCount=1,
@@ -910,8 +919,11 @@ def _execute_single(
                     receipt,
                     result,
                 )
-            if name == "vegetation" and record["status"] == "complete":
-                from vegetation import write_analysis
+            if name in ("vegetation", "structures") and record["status"] == "complete":
+                if name == "vegetation":
+                    from vegetation import write_analysis
+                else:
+                    from structures import write_analysis
 
                 write_analysis(
                     output,
@@ -927,7 +939,7 @@ def _execute_single(
                 "status": result["status"],
                 "result": _reference(output, probe_dir / "result.json"),
             }
-            if name in ("caves", "vegetation"):
+            if name in ("caves", "vegetation", "structures"):
                 index["probes"][name]["evidence"] = result["evidence"]
         index["registryResourceComparison"] = _resources(retained, receipt, prepared)
         records = _validate_closed(
