@@ -107,6 +107,62 @@ class VerificationSessionTest {
         assertFalse(java.nio.file.Files.exists(temporary.resolve("verification/caves")));
     }
 
+    @Test void anUnrequestedAquiferProbeDoesNotInstallSourcesOrScheduleAnObservation() {
+        JsonObject request = request("synthetic");
+        var session = prepare(request, List.of(new AquiferProbe(request, null), VerificationSession.synthetic()));
+        JsonObject result = session.capture(context(true)); session.writeProbes(result);
+        assertEquals("complete", result.get("status").getAsString());
+        assertFalse(result.getAsJsonObject("probes").has("aquifers"));
+        assertFalse(com.github.intplex.earth.terrain.SourceInputObservation.enabled());
+        assertFalse(java.nio.file.Files.exists(temporary.resolve("verification/aquifers")));
+    }
+
+    @Test void everyGenerationFreezeHookRunsBeforeAnyInitialCapture() {
+        AtomicInteger hooks = new AtomicInteger();
+        var first = new VerificationSession.Probe() {
+            @Override public String id() { return "first"; }
+            @Override public void beforeCapture(VerificationSession.Context context) { hooks.incrementAndGet(); }
+            @Override public JsonObject capture(VerificationSession.Context context) { assertEquals(2, hooks.get()); return new JsonObject(); }
+        };
+        var second = new VerificationSession.Probe() {
+            @Override public String id() { return "second"; }
+            @Override public void beforeCapture(VerificationSession.Context context) { hooks.incrementAndGet(); }
+            @Override public JsonObject capture(VerificationSession.Context context) { assertEquals(2, hooks.get()); return new JsonObject(); }
+        };
+        assertEquals("complete", prepare(request("first", "second"), List.of(first, second)).capture(context(true)).get("status").getAsString());
+    }
+
+    @Test void aquiferCaptureAlwaysPrecedesOtherProbesRegardlessOfSelectionOrder() {
+        List<String> captures = new java.util.ArrayList<>();
+        var other = new VerificationSession.Probe() {
+            @Override public String id() { return "other"; }
+            @Override public JsonObject capture(VerificationSession.Context context) { captures.add(id()); return new JsonObject(); }
+        };
+        var aquifers = new VerificationSession.Probe() {
+            @Override public String id() { return "aquifers"; }
+            @Override public JsonObject capture(VerificationSession.Context context) { captures.add(id()); return new JsonObject(); }
+        };
+        JsonObject result = prepare(request("other", "aquifers"), List.of(other, aquifers)).capture(context(true));
+        assertEquals("complete", result.get("status").getAsString());
+        assertEquals(List.of("aquifers", "other"), captures);
+    }
+
+    @Test void failedFreezeHooksRetainCommonClocksAndDoNotEraseOtherObservations() {
+        AtomicInteger captures = new AtomicInteger();
+        var failing = new VerificationSession.Probe() {
+            @Override public String id() { return "failure"; }
+            @Override public void beforeCapture(VerificationSession.Context context) { throw new IllegalStateException("freeze failed"); }
+            @Override public JsonObject capture(VerificationSession.Context context) { captures.incrementAndGet(); return new JsonObject(); }
+        };
+        JsonObject result = prepare(request("failure", "synthetic"), List.of(failing, VerificationSession.synthetic())).capture(context(true));
+        assertEquals("failed", result.get("status").getAsString()); assertEquals(0, captures.get());
+        JsonObject failed = result.getAsJsonObject("probes").getAsJsonObject("failure");
+        assertEquals("failed", failed.get("status").getAsString()); assertEquals(VerificationSession.PHASE, failed.get("phase").getAsString());
+        assertEquals(123, failed.get("tick").getAsInt()); assertEquals(456L, failed.get("gameTime").getAsLong());
+        assertTrue(failed.get("error").getAsString().contains("freeze failed"));
+        assertEquals("complete", result.getAsJsonObject("probes").getAsJsonObject("synthetic").get("status").getAsString());
+    }
+
     @Test void encodersRunOnlyAfterAllInitialObservationsAndRetainFailures() {
         AtomicInteger captures = new AtomicInteger();
         var first = new VerificationSession.Probe() {

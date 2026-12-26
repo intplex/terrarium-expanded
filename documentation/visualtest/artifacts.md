@@ -37,6 +37,18 @@ Use numeric column Y values for exact steps, not grayscale brightness. `visibleY
 
 `fluidIntervals` preserve source/flowing/waterlogged distinctions and height intervals. The selected surface-water class is different from all buried fluid cells. Fixed-Y slices and the one vertical section do not describe the full 3D air graph. Water-bearing-cell adjacency is not proof of an open hydraulic passage through waterlogged collision shapes or under a valid propagated water head. A bounded graph touching its edge is unresolved outside that volume. Aquifers may create water independently of surface-source repair; aquifers OFF does not promise dry submerged or surface-connected caves.
 
+The separate [`verify --aquifers` experiment](aquifer-behavior.md) retains paired
+fluid snapshots at the common pre-probe phase. Its
+`probes/aquifers/result.json` links both world IDs, input comparisons, exact
+changed half-open Y intervals and signed per-column maps. Direction is always
+enabled minus disabled, including when the primary has aquifers disabled.
+Dry cells must have explicit observed coverage; gaps are excluded rather than
+filled as dry. Water, lava, waterlogged, flowing and source counts overlap where
+their properties overlap and are split above, at and below the modeled bed.
+These snapshots do not establish a fluid's generation stage or equal fluid tick
+age across worlds. Surviving water may reflect ocean repair, inland submersion
+or later flow.
+
 Structure records deduplicate actual valid starts by type and start chunk. For density, count starts whose chunk origins lie inside the scored interior. Halo starts help with spacing, but an unobserved start beyond the survey can be nearer. Report nearest-neighbor edge censoring and sample size. Column biome tags are sampled eligibility context, not the entire structure placement predicate or an expected density.
 
 The source-reference export is supporting input evidence, not actual blocks. Configured per-tile recovery zoom does not prove a replacement was applied to every column. Optional source provenance records a new bounded production replay after generation; it does not trace original chunk-generation consumption. Cache inventories include restored, prefetched, startup and recovery candidates; they do not trace exact consumed requests. Preserve source URLs, bytes and hashes before attributing a difference to code. Read the [replay limits](diagnostics.md#record-source-decisions-when-needed) before using its decisions as causal evidence.

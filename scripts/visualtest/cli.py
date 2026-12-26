@@ -263,9 +263,10 @@ def verify(args: argparse.Namespace) -> int:
             "visualTestVerificationRequest": str(request),
             "visualTestRunId": run_id,
         }
-        return gradle(
-            args, [":fabric:regionReview"], settings
-        ), PROJECT_ROOT / "build/visual-tests" / run_id
+        return (
+            gradle(args, [":fabric:regionReview"], settings),
+            PROJECT_ROOT / "build/visual-tests" / run_id,
+        )
 
     return execute_verification(
         PROJECT_ROOT,
@@ -911,9 +912,10 @@ def parser() -> argparse.ArgumentParser:
 
     command = commands.add_parser(
         "verify",
-        help="Observe cave geometry in Minecraft within explicit preview bounds",
-        description="Validate retained preview inputs and run implemented measurements in one fresh dedicated server. "
+        help="Observe cave geometry or paired aquifer behavior in Minecraft",
+        description="Validate retained preview inputs and run implemented measurements in fresh dedicated servers. "
         "--caves captures bounded voxels and searches geometric drainage paths offline. "
+        "--aquifers budgets two sequential fresh worlds, toggling only generation.aquifers; other probes run on the primary. "
         "Other scientific probes reject until implemented. No screenshots or extra fluid ticks.",
     )
     command.add_argument(
@@ -954,9 +956,15 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument(
             "--" + name,
             action="store_true",
-            help="Observe mapped bed openings and bounded geometric paths; preserves generation settings"
-            if name == "caves"
-            else f"Request {name} measurement (pending plan {plan})",
+            help=(
+                "Observe mapped bed openings and bounded geometric paths; preserves generation settings"
+                if name == "caves"
+                else (
+                    "Compare full-height fluid intervals in two fresh worlds; enabled minus disabled"
+                    if name == "aquifers"
+                    else f"Request {name} measurement (pending plan {plan})"
+                )
+            ),
         )
     command.add_argument(
         "--fluid-ticks",

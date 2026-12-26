@@ -1006,9 +1006,9 @@ class VerificationLifecycleTests(unittest.TestCase):
                 shutil.rmtree(self.output)
 
     def test_unsupported_paired_control_and_tick_budget_never_launch(self):
-        registry = {"aquifers": verification.ProbeSpec("aquifers", worlds=2)}
-        with self.assertRaisesRegex(ValueError, "Paired-control"):
-            self.execute(probes=("aquifers",), registry=registry)
+        registry = {"synthetic": verification.ProbeSpec("synthetic", worlds=2)}
+        with self.assertRaisesRegex(ValueError, "Unsupported verification world count"):
+            self.execute(probes=("synthetic",), registry=registry)
         registry = {
             "fluid-updates": verification.ProbeSpec("fluid-updates", max_ticks=20)
         }

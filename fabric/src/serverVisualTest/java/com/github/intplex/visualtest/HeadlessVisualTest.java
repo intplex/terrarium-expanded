@@ -44,6 +44,7 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
     private List<ChunkPos> chunks = List.of();
     private List<VisualTestObservers.Observer> observers = List.of();
     private VerificationSession verification;
+    private com.github.intplex.earth.terrain.SourceInputInventory verificationSources;
     private volatile boolean stopping;
     private volatile boolean observationsComplete;
     private volatile boolean stopped;
@@ -53,6 +54,7 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
     public void onInitializeServer() {
         initializeRecords();
         try {
+            verificationSources = VerificationSession.startSources();
             checkpoint("setup");
             require("server".equals(System.getProperty("terrarium.visualTest.backend")), "Headless entry point requires the server backend");
             require(!Boolean.getBoolean("terrarium.visualTest.screenshots") && !Boolean.getBoolean("terrarium.visualTest.liveReview"),
@@ -87,7 +89,7 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
             boolean calibrate = scenario.request().has("rendererCalibration") && scenario.request().get("rendererCalibration").getAsBoolean();
             renderBounds = calibrate ? RendererCalibration.renderBounds(bounds) : bounds;
             SquaremapCollector.configure(renderBounds, run);
-            verification = VerificationSession.load(run, bounds, scenario.request(), scenario.resolvedPreset());
+            verification = VerificationSession.load(run, bounds, scenario.request(), scenario.resolvedPreset(), verificationSources);
             // Verification installs only explicitly selected probes. Legacy extension discovery belongs to run/survey.
             observers = verification == null ? VisualTestObservers.discover() : List.of();
             for (var observer : observers) observer.beforeWorldLoad(run, scenario.request(), scenario.resolvedPreset());
@@ -365,6 +367,7 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
     }
 
     private void finishEvidence() throws Exception {
+        if (verificationSources != null) verificationSources.close();
         if (cache != null) {
             manifest.add("data", cache.finish());
             if (!"passed".equals(results.get("status").getAsString())) manifest.add("sourceArchive", SourceArchive.archive(run, manifest.getAsJsonObject("data")));

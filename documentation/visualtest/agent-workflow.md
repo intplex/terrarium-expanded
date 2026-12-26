@@ -83,7 +83,8 @@ Use a fresh output ID and record the new code/source identities. Finer sampling
 does not imply that mutable geographic input bytes match the earlier preview.
 Only request real block diagnostics if the finer result leaves a concrete
 question. Returned verification arguments are suggestions; plan 12's `verify`
-runner foundation is installed separately; the cave geometry probe is installed, while other scientific probes remain unavailable
+runner foundation is installed separately; cave geometry and paired aquifer
+observations are installed, while other scientific probes remain unavailable
 until their measurement plans ship. No query or report action
 launches a server, probes missing evidence or requests a screenshot.
 
@@ -102,6 +103,14 @@ Stop requests after session closure. An unsupported stopped-session result does 
 For generation order, match seed, resolved settings, code/runtime, resource bytes, scored bounds, source samples and conservative cache identity. Compare source heights, accepted ground, cover/features and fluid fields separately. Continuing ticks can confound decoration/fluid differences; matching terrain heights do not establish complete world determinism.
 
 For zoom changes, compare the same geographic feature using projected bounds at each zoom, not the same numeric block coordinates. For aquifer changes, keep the other inputs matched and verify the actual active/saved setting. Aquifers OFF still permits surface-connected/submerged water by policy. Label intentionally changed inputs rather than passing them through a strict identical-input comparison.
+
+Use `verify PREVIEW --block-bounds X0 Z0 X1 Z1 --aquifers --output NEW-DIRECTORY`
+for the [paired aquifer experiment](aquifer-behavior.md). Budget two sequential
+fresh worlds. The primary retains the preview setting; the control inverts only
+`generation.aquifers`. Read the controlled-input comparisons and excluded-cell
+counts before attributing signed enabled-minus-disabled differences. Other
+selected probes observe only the primary. A missing or failed world fails the
+experiment and preserves the available evidence.
 
 Keep controls proportional to evidence. Stop expanding a sample when the current question is answered or the remaining limitation is missing original inputs. Broader testing is justified by a measured concern, not by an arbitrary desired screenshot count.
 

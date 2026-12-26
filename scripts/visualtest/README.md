@@ -18,7 +18,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `render PREVIEW --output DIR` | Verify stored numeric planes and redraw selected layers with the offline map viewer using Python only |
 | `compare BEFORE AFTER --output DIR` | Verify and compare retained preview grids offline; `--allow-change` declares exact intended edits and `--require-controlled` enforces attribution |
 | `inspect BUNDLE` | Query retained numbers as one JSON object; select points, transects, rectangles or ranked leads, with pinned continuation and explicit checks |
-| `verify PREVIEW --block-bounds ... --output DIR FLAGS` | Opt-in dedicated-server cave geometry; other pending scientific probe flags reject before launch |
+| `verify PREVIEW --block-bounds ... --output DIR FLAGS` | Opt-in dedicated-server cave geometry and paired aquifer observations; pending scientific flags reject before launch |
 | `capture --run PATH --request JSON` | Request a real screenshot in an active review |
 | `finish --run PATH` | Save and close an active review normally |
 | `analyze --run PATH --finding-id ...` | Explain retained terrain by component; optional `--case`, `--geography` and `--expectations` add focused analysis |
@@ -48,6 +48,8 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `lib/preview_compare.py`, `lib/preview_identity.py`, `lib/comparison_report.py` | Offline aligned deltas, strict preview input identity, transitions, seam-spanning regions and lossless comparison maps/reports |
 | `lib/inspect_data.py`, `lib/inspect_query.py`, `lib/inspect_ranks.py`, `lib/inspect_results.py` | Verified bounded offline readers, query/paging protocol, ranked leads and retained verification/parity adapters |
 | `lib/verification.py`, `lib/verification_inputs.py` | Explicit probe registration, strict retained-input derivation, bounded fresh-server execution and durable lifecycle publication |
+| `lib/aquifer_behavior.py` | Controlled paired fluid-interval comparison, exact transitions and signed per-column maps |
+| `lib/verification_aquifers.py` | Sequential primary/control derivation, paired lifecycle evidence and experiment publication |
 | `java/`, `common/src/preview/java/` | Shared test-tool scenario resolution and standalone worker; excluded from production JARs |
 | `lib/outcomes.py` | Separate component explanations, supported metrics and explicit expectation evaluation |
 | `lib/geography.py` | Opt-in structure-masked discontinuities, mapped plateaus, documented shoreline classification and derived figures |
@@ -66,21 +68,25 @@ one JSON object at normal and debug logging levels. Its ranked selections cap
 work at 262,144 retained cells and returned pages at 1,000 records. Local report
 viewers can copy PowerShell or POSIX sh point-query commands; those commands
 remain suggestions until explicitly run. Verification/parity fixture readers
-do not install scientific measurements. The verification runner and cave
-geometry are installed; other scientific probe producers remain pending plans 14–18, and parity
+do not install scientific measurements. The verification runner, cave
+geometry and paired aquifer observations are installed; other scientific probe producers remain pending plans 15–18, and parity
 production remains pending plan 19.
 
 The [Minecraft verification guide](../../documentation/visualtest/minecraft-verification.md)
 describes `verify`, its strict parent/input hash checks, bounds and halo budgets,
-runtime configuration staging and retained failures. The `--caves` flag captures [bounded cave geometry](../../documentation/visualtest/cave-drainage.md); the other scientific flags
-reject before launch. Private synthetic lifecycle acceptance uses
+runtime configuration staging and retained failures. The `--caves` flag captures
+[bounded cave geometry](../../documentation/visualtest/cave-drainage.md);
+`--aquifers` runs a [paired control](../../documentation/visualtest/aquifer-behavior.md)
+with only the aquifer toggle inverted. Other scientific flags reject before launch.
+Private synthetic lifecycle acceptance uses
 `tests/check_verification_server.py` and an existing accepted EULA to launch one
 fresh dedicated server; it cannot establish a terrain conclusion. The
 `VerificationSession` observer protocol and its Fabric entrypoint live only in
 `fabric/src/serverVisualTest/`. Requested observers share the
 `server-post-tick-after-full-v1` phase with FULL chunks and held tickets, before
-rendering/serialization. Timed fluids and paired aquifer control await their
-measurement plans. Ordinary map-only and diagnostic runs retain their existing
+rendering/serialization. Aquifer capture uses that initial phase in both worlds;
+other requested observers run only on the primary. Timed fluids await their
+measurement plan. Ordinary map-only and diagnostic runs retain their existing
 observer behavior.
 
 The [preview guide](../../documentation/visualtest/java-preview.md),

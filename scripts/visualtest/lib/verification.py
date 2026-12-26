@@ -70,7 +70,10 @@ class ProbeSpec:
     test_only: bool = False
 
 
-PROBES: dict[str, ProbeSpec] = {"caves": ProbeSpec("caves")}
+PROBES: dict[str, ProbeSpec] = {
+    "caves": ProbeSpec("caves"),
+    "aquifers": ProbeSpec("aquifers", max_columns=16384, worlds=2),
+}
 
 
 def _safe_path(path):
@@ -122,8 +125,8 @@ def select_probes(probes, *, registry=None, fluid_ticks=0):
             )
         if not isinstance(spec, ProbeSpec) or spec.id != name:
             raise ValueError("Invalid verification probe registration")
-        if spec.worlds != 1:
-            raise ValueError("Paired-control verification is not installed (plan 14)")
+        if spec.worlds != 1 and not (name == "aquifers" and spec.worlds == 2):
+            raise ValueError("Unsupported verification world count")
         selected.append(spec)
     integer(fluid_ticks, "fluid ticks", 0, 1200)
     if bool(fluid_ticks) != ("fluid-updates" in probes):
@@ -335,11 +338,11 @@ def _resources(run, receipt, prepared):
             resource=name,
             previewSha256=previous.get(name),
             minecraftSha256=sha,
-            status="unavailable"
-            if name not in previous
-            else "matched"
-            if sha == previous[name]
-            else "different",
+            status=(
+                "unavailable"
+                if name not in previous
+                else "matched" if sha == previous[name] else "different"
+            ),
         )
         for name, sha in sorted(observed.items())
     ]
@@ -652,7 +655,7 @@ def _analyze_caves(output, retained, probe_dir, evidence, request, receipt, resu
     ]
 
 
-def execute_verification(
+def _execute_single(
     project,
     source,
     output,
@@ -664,6 +667,9 @@ def execute_verification(
     eula,
     launch,
     registry=None,
+    _prepared=None,
+    _identifier=None,
+    _role="primary",
 ):
     selected = select_probes(probes, registry=registry, fluid_ticks=fluid_ticks)
     project, source, output = (
@@ -682,7 +688,7 @@ def execute_verification(
         raise ValueError(
             "Verification output must be a new directory separate from its parent"
         )
-    prepared = prepare_verification_inputs(
+    prepared = _prepared or prepare_verification_inputs(
         source, bounds, halo_chunks=halo_chunks, project=project
     )
     for spec in selected:
@@ -700,9 +706,18 @@ def execute_verification(
             prepared["settings"]["min_y"],
             prepared["settings"]["min_y"] + prepared["settings"]["height"],
         )
+    aquifer_budget = None
+    if "aquifers" in probes:
+        from aquifer_behavior import preflight
+
+        aquifer_budget = preflight(
+            prepared["blockBounds"],
+            prepared["settings"]["min_y"],
+            prepared["settings"]["min_y"] + prepared["settings"]["height"],
+        )
     accepted_eula(eula)
-    identifier = "verify-" + uuid.uuid4().hex
-    run_id = identifier + "-primary"
+    identifier = _identifier or "verify-" + uuid.uuid4().hex
+    run_id = identifier + "-" + _role
     request = dict(
         schemaVersion=1,
         kind="minecraft-verification-request",
@@ -721,6 +736,8 @@ def execute_verification(
         request["testOnly"] = True
     if cave_budget is not None:
         request["caves"] = cave_budget
+    if aquifer_budget is not None:
+        request["aquifers"] = aquifer_budget
     cost = dict(
         prepared["cost"],
         expectedWorldCount=1,
@@ -763,7 +780,7 @@ def execute_verification(
         index["probes"][name] = {"status": "failed"}
     world = dict(
         id=run_id,
-        role="primary",
+        role=_role,
         status="failed",
         artifacts=[],
         runtimePath=str(project / "build/visual-tests" / run_id),
@@ -987,9 +1004,11 @@ def execute_verification(
             }
         index["wallTimeSeconds"] = time.monotonic() - started
         index["components"] = {
-            "measurements": "complete"
-            if all(index["probes"][name]["status"] == "complete" for name in probes)
-            else "failed",
+            "measurements": (
+                "complete"
+                if all(index["probes"][name]["status"] == "complete" for name in probes)
+                else "failed"
+            ),
             "worldLifecycle": world["status"],
         }
         _write_report(output, index)
@@ -1016,3 +1035,47 @@ def execute_verification(
         )
     )
     return code
+
+
+def execute_verification(
+    project,
+    source,
+    output,
+    bounds,
+    *,
+    probes,
+    halo_chunks=2,
+    fluid_ticks=0,
+    eula,
+    launch,
+    registry=None,
+):
+    """Keep ordinary verification single-world; aquifers explicitly opts into a pair."""
+    select_probes(probes, registry=registry, fluid_ticks=fluid_ticks)
+    if "aquifers" in probes:
+        from verification_aquifers import execute_pair
+
+        return execute_pair(
+            project,
+            source,
+            output,
+            bounds,
+            probes=probes,
+            halo_chunks=halo_chunks,
+            fluid_ticks=fluid_ticks,
+            eula=eula,
+            launch=launch,
+            registry=registry,
+        )
+    return _execute_single(
+        project,
+        source,
+        output,
+        bounds,
+        probes=probes,
+        halo_chunks=halo_chunks,
+        fluid_ticks=fluid_ticks,
+        eula=eula,
+        launch=launch,
+        registry=registry,
+    )

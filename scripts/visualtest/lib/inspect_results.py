@@ -13,6 +13,7 @@ import re
 from inspect_data import InspectionSource, _grid
 from preview_bundle import (
     SHA256,
+    _logical_path,
     digest,
     entry,
     filesystem_path,
@@ -248,7 +249,7 @@ def _parent_hashes(index):
 def load_result_source(path, probe=None):
     if probe is not None:
         _identifier(probe, "Selected probe")
-    root = Path(path).resolve(strict=True)
+    root = _logical_path(filesystem_path(path).resolve(strict=True))
     if filesystem_path(root).is_file():
         index_path, root = root, root.parent
     else:

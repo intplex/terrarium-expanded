@@ -12,6 +12,8 @@ on:
       - "documentation/visualtest-expansion/12-minecraft-verification.md"
       - "documentation/visualtest-expansion/13-cave-drainage.md"
       - "documentation/visualtest/cave-drainage.md"
+      - "documentation/visualtest-expansion/14-aquifer-behavior.md"
+      - "documentation/visualtest/aquifer-behavior.md"
       - "gradle.properties"
   push:
     paths:
@@ -23,6 +25,8 @@ on:
       - "gradle/**"
       - "documentation/visualtest-expansion/13-cave-drainage.md"
       - "documentation/visualtest/cave-drainage.md"
+      - "documentation/visualtest-expansion/14-aquifer-behavior.md"
+      - "documentation/visualtest/aquifer-behavior.md"
       - "gradle.properties"
   workflow_dispatch:
 
@@ -52,6 +56,8 @@ jobs:
         run: python -m unittest discover -s scripts/visualtest/tests -p 'test_verification*.py' -v
       - name: Verify bounded cave geometry, path replay and opt-in orchestration
         run: python -m unittest discover -s scripts/visualtest/tests -p 'test_cave*.py' -v
+      - name: Verify aquifer modes, controlled identities and exact interval totals
+        run: python -m unittest discover -s scripts/visualtest/tests -p 'test_aquifer*.py' -v
       - name: Verify existing offline inspection readers
         run: python -m unittest discover -s scripts/visualtest/tests -p 'test_inspect*.py' -v
 
@@ -70,7 +76,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile headless observer dispatch and run bounded Java fixtures
-        run: bash gradlew --console=plain :fabric:test --tests '*VerificationSessionTest' --tests '*HeadlessVisualTestTest' --tests '*RegionGenerationTest' --tests '*Cave*Test'
+        run: bash gradlew --console=plain :fabric:test --tests '*VerificationSessionTest' --tests '*HeadlessVisualTestTest' --tests '*RegionGenerationTest' --tests '*Cave*Test' --tests '*Aquifer*Test' --tests '*EarthWorldEvidenceTest' :common:test --tests '*EarthAquifer*Test'
       - name: Verify disabled-backend compatibility and finalizers
         run: python scripts/visualtest/cli.py check --group gradle
       - name: Retain Java test results
@@ -78,6 +84,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: verification-protocol-${{ github.run_id }}-${{ github.run_attempt }}
-          path: fabric/build/test-results/test/
+          path: |
+            fabric/build/test-results/test/
+            common/build/test-results/test/
           if-no-files-found: warn
           retention-days: 5

@@ -208,6 +208,8 @@ sourceSets {
     serverVisualTest {
         java.srcDir 'src/gametest/java'
         java.srcDir rootProject.file('scripts/visualtest/java')
+        // Reuse the opt-in decoder inventory without shipping preview workers in the server mod.
+        java.srcDir rootProject.file('common/src/preview/java')
         java.include sharedServerClasses.collect { "com/github/intplex/visualtest/${it}.java" }
         java.include 'com/github/intplex/visualtest/mixin/ChunkMapAccess.java'
         java.include 'com/github/intplex/visualtest/HeadlessVisualTest.java'
@@ -215,6 +217,9 @@ sourceSets {
         java.include 'com/github/intplex/visualtest/DedicatedServerExecution.java'
         java.include 'com/github/intplex/visualtest/VerificationSession.java'
         java.include 'com/github/intplex/visualtest/CaveDrainageProbe.java'
+        java.include 'com/github/intplex/visualtest/AquiferProbe.java'
+        java.include 'com/github/intplex/visualtest/AquiferSourceBootstrap.java'
+        java.include 'com/github/intplex/earth/terrain/SourceInputInventory.java'
         compileClasspath += sourceSets.gametest.compileClasspath
         runtimeClasspath += sourceSets.main.runtimeClasspath
         runtimeClasspath += sourceSets.gametest.runtimeClasspath - sourceSets.gametest.output
@@ -230,7 +235,9 @@ def serverTestMod = tasks.register('serverVisualTestMod', Jar) {
         new java.util.zip.ZipFile(archiveFile.get().asFile).withCloseable { archive ->
             def metadata = new JsonSlurper().parse(archive.getInputStream(archive.getEntry('fabric.mod.json')))
             if (metadata.environment != 'server' || metadata.id != 'terrarium_expanded_visual_server_test'
-                    || metadata.entrypoints.keySet() != (['server'] as Set)
+                    || metadata.entrypoints.keySet() != (['server', 'preLaunch'] as Set)
+                    || metadata.entrypoints.preLaunch != ['com.github.intplex.visualtest.AquiferSourceBootstrap']
+                    || archive.getEntry('com/github/intplex/visualtest/AquiferSourceBootstrap.class') == null
                     || archive.getEntry('com/github/intplex/visualtest/HeadlessVisualTest.class') == null) {
                 throw new GradleException('Invalid server-only visual test mod packaging')
             }

@@ -1,6 +1,6 @@
 # 12 · Opt-in Minecraft verification runner
 
-**Status** — Runner foundation implemented. The [operator guide](../visualtest/minecraft-verification.md) describes retained-input validation, the dedicated-server observer lifecycle and evidence publication. All six scientific probe flags below remain unavailable until plans 13–18 implement their measurements; unsupported requests fail before launch. Synthetic observers exercise lifecycle plumbing only. Requires [headless Squaremap](01-headless-squaremap.md) and [Java preview](03-java-preview.md). Read the [handoff index](README.md) and [contract](contract.md). Use [18](18-water-placement.md) for the first scientific integration.
+**Status** — Runner foundation implemented. The [operator guide](../visualtest/minecraft-verification.md) describes retained-input validation, the dedicated-server observer lifecycle and evidence publication. Plans 13 and 14 add [cave geometry](../visualtest/cave-drainage.md) and [paired aquifer observations](../visualtest/aquifer-behavior.md); the other scientific probe flags remain unavailable until plans 15–18 implement their measurements. Unsupported requests fail before launch. Synthetic observers exercise lifecycle plumbing only. Requires [headless Squaremap](01-headless-squaremap.md) and [Java preview](03-java-preview.md). Read the [handoff index](README.md) and [contract](contract.md).
 
 ## Outcome
 
@@ -145,4 +145,6 @@ The [CI workflow](../../.github/workflows/visualtest-verification.yml) configure
 Ubuntu/Windows Python fixture checks and Ubuntu Java/compatibility checks.
 That workflow has not been executed here; generated-world Linux acceptance
 remains pending. Scientific water-placement integration remains pending plan
-18, timed observations plan 17 and the second aquifer-control world plan 14.
+18 and timed observations plan 17. The second aquifer-control world is now
+implemented separately by [plan 14](14-aquifer-behavior.md); read its own
+verification status for measured acceptance.

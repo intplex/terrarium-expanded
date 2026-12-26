@@ -65,7 +65,7 @@ class CaveCliTests(unittest.TestCase):
         for options in (
             [],
             ["--caves", "--fluid-ticks", "10"],
-            ["--caves", "--aquifers"],
+            ["--caves", "--vegetation"],
         ):
             with (
                 self.subTest(options=options),

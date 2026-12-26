@@ -1,5 +1,6 @@
 package com.github.intplex.visualtest;
 
+import com.github.intplex.earth.terrain.SourceInputInventory;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -26,6 +27,8 @@ public final class VerificationSession {
     public interface Probe {
         String id();
         default void beforeWorldLoad(Path run, JsonObject scenario, JsonObject resolvedPreset) throws Exception { }
+        /** Freeze generation-only input evidence before any initial observer samples model references. */
+        default void beforeCapture(Context context) throws Exception { }
         JsonObject capture(Context context) throws Exception;
         /** Encode a copied observation on the coordinator, after every initial observer has run. */
         default JsonObject write(Path run, JsonObject captured) throws Exception { return captured; }
@@ -54,13 +57,19 @@ public final class VerificationSession {
         this.requestHash = requestHash; this.probes = List.copyOf(probes);
     }
 
-    static VerificationSession load(Path run, RegionBounds bounds, JsonObject scenario, JsonObject preset) throws Exception {
+    static SourceInputInventory startSources() throws Exception {
+        return AquiferSourceBootstrap.sources();
+    }
+
+    static VerificationSession load(Path run, RegionBounds bounds, JsonObject scenario, JsonObject preset,
+                                    SourceInputInventory sources) throws Exception {
         if (System.getProperty("terrarium.visualTest.verificationRequest") == null) return null;
         Path input = Path.of(System.getProperty("terrarium.visualTest.verificationRequest"));
         JsonObject request = JsonParser.parseString(Files.readString(input)).getAsJsonObject();
         List<Probe> available = new ArrayList<>(FabricLoader.getInstance()
             .getEntrypoints("terrarium-visual-verification-probe", Probe.class));
         available.add(new CaveDrainageProbe(request));
+        available.add(new AquiferProbe(request, sources));
         if (request.has("testOnly") && request.get("testOnly").getAsBoolean()) {
             for (String id : List.of("synthetic", "synthetic-one", "synthetic-two", "synthetic-exception")) available.add(synthetic(id));
         }
@@ -104,7 +113,12 @@ public final class VerificationSession {
             require(!id.startsWith("synthetic") || (request.has("testOnly") && request.get("testOnly").getAsBoolean()),
                 "Synthetic verification is restricted to private lifecycle acceptance");
         }
-        return new VerificationSession(run, request, runId, hash, new ArrayList<>(requested.values()));
+        List<Probe> ordered = new ArrayList<>(requested.values());
+        // The aquifer observation must precede other probes' supporting model reads,
+        // independent of the order a caller used in its otherwise equivalent selection.
+        Probe aquifers = requested.get("aquifers");
+        if (aquifers != null) { ordered.remove(aquifers); ordered.addFirst(aquifers); }
+        return new VerificationSession(run, request, runId, hash, ordered);
     }
 
     /** Called by the coordinator only after FULL generation has completed. */
@@ -172,7 +186,17 @@ public final class VerificationSession {
         JsonObject outcomes = new JsonObject(); result.add("probes", outcomes);
         boolean footprintComplete = context.footprint().has("complete") && context.footprint().get("complete").getAsBoolean();
         boolean complete = footprintComplete;
+        // Every pre-capture hook precedes every probe, independent of request order.
         for (Probe probe : probes) {
+            try { probe.beforeCapture(context); }
+            catch (Throwable failure) {
+                JsonObject item = new JsonObject(); item.addProperty("status", "failed");
+                item.addProperty("phase", PHASE); item.addProperty("tick", context.tick()); item.addProperty("gameTime", context.gameTime());
+                item.addProperty("error", failure.toString()); outcomes.add(probe.id(), item); complete = false;
+            }
+        }
+        for (Probe probe : probes) {
+            if (outcomes.has(probe.id())) continue;
             JsonObject item = new JsonObject(); outcomes.add(probe.id(), item);
             item.addProperty("phase", PHASE); item.addProperty("tick", context.tick()); item.addProperty("gameTime", context.gameTime());
             try {

@@ -6,9 +6,10 @@ and budgets; selects observers; and retains their evidence alongside the map,
 save and shutdown outcomes. It uses the supported Fabric **Minecraft 1.21.11**
 backend without a display, GPU or graphical client.
 
-The runner includes [cave drainage geometry](cave-drainage.md) through `--caves`.
+The runner includes [cave drainage geometry](cave-drainage.md) through `--caves`
+and [paired aquifer observations](aquifer-behavior.md) through `--aquifers`.
 The other scientific measurements remain in
-[plans 14–18](../visualtest-expansion/README.md#choose-one-feature) and reject
+[plans 15–18](../visualtest-expansion/README.md#choose-one-feature) and reject
 before launch. The private synthetic observers exercise the real server lifecycle;
 they do not measure terrain or prove preview accuracy. See
 [implementation verification](../visualtest-expansion/12-minecraft-verification.md#implementation-verification--2026-12-20)
@@ -32,7 +33,7 @@ and pending measurements before launching Gradle or Minecraft:
 | --- | --- | --- |
 | `--water-placement` | `water-placement` | [Actual surface water placement](../visualtest-expansion/18-water-placement.md) |
 | `--caves` | `caves` | Installed: [bounded cave geometry](cave-drainage.md) |
-| `--aquifers` | `aquifers` | [Paired aquifer control](../visualtest-expansion/14-aquifer-behavior.md) |
+| `--aquifers` | `aquifers` | Installed: [paired aquifer control](aquifer-behavior.md) |
 | `--vegetation` | `vegetation` | [Placed vegetation](../visualtest-expansion/15-vegetation.md) |
 | `--structures` | `structures` | [Actual structure starts](../visualtest-expansion/16-structures.md) |
 | `--fluid-ticks N` | `fluid-updates` | [Timed fluid observations](../visualtest-expansion/17-fluid-updates.md) |
@@ -53,9 +54,10 @@ default of 2 and a supported range of 0–8. Chunk arithmetic uses floor divisio
 at negative coordinates. Probe registrations can impose smaller column or tick
 budgets. Cave capture also preflights the full build-height voxel volume,
 queue allowance and output size including halo; see [limits](cave-drainage.md#bounded-capture).
-Timed fluid observation and an additional aquifer control are not
-installed; the current foundation runs one primary world with no timed tick
-interval.
+The runner creates one primary world, plus one sequential fresh control only
+when `--aquifers` is selected. The control inverts only `generation.aquifers`
+and runs only the aquifer observer; all other selected probes observe the
+primary. Timed fluid observation remains unavailable.
 
 The runner prints scored columns, requested chunks including halo, expected
 world count and tick budget before execution. Minecraft may also generate spawn
@@ -94,7 +96,9 @@ reconstruct all generation inputs. The dedicated backend retains its own source
 cache policy, so fresh source reads and runtime/code identities are recorded
 separately and do not establish identical geographic input bytes. See
 [source quality](source-quality.md) for the conservative scope of those records.
-An existing accepted EULA is required; neither the CLI nor the acceptance helper
+The paired aquifer probe separately compares consumed source-byte identities;
+missing or mismatched identities prevent a controlled conclusion even if both
+world lifecycles complete. An existing accepted EULA is required; neither the CLI nor the acceptance helper
 accepts it automatically.
 
 ## Observation and publication
@@ -104,7 +108,10 @@ the coordinator arms one initial snapshot at the common
 `server-post-tick-after-full-v1` phase, using the server's `SERVER_POST` end-of-tick
 event while generation tickets remain held. Reads run on the server thread and
 their returned evidence is copied before later serialization. Cave volume
-capture also retains mapped heads, beds and classifications at this clock. Synthetic
+capture also retains mapped heads, beds and classifications at this clock.
+Aquifer capture takes full-height fluid intervals and modeled bed references
+in both worlds at the same phase, with available chunk timing and explicit
+timing uncertainty. Synthetic
 acceptance can combine two observers in this one primary world.
 
 Rendering, saving and shutdown follow the existing dedicated-server protocol.
@@ -131,6 +138,13 @@ inputs/parent/                      original parent configuration and receipts
 probes/<requested-id>/result.json    requested probe outcome only
 worlds/<run-id>/                     original producer receipts, maps, config and logs
 ```
+
+A paired aquifer experiment retains its primary and control publications under
+`attempts/primary/` and `attempts/control/`, each with the layout above.
+The experiment root links those original records from `verification.json` and
+publishes the shared `probes/aquifers/` comparison plus
+`inputs/aquifer-patch.json`. Other requested probe results refer to the primary
+attempt only.
 
 `verification.json` lists each unrequested scientific probe as `not-requested`.
 Requested outcomes retain schema and IDs, bounds, phase, clock, counts, findings

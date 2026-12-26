@@ -4,7 +4,10 @@
   "version": "1.0.0",
   "name": "Terrarium headless visual test",
   "environment": "server",
-  "entrypoints": {"server": ["com.github.intplex.visualtest.HeadlessVisualTest"]},
+  "entrypoints": {
+    "preLaunch": ["com.github.intplex.visualtest.AquiferSourceBootstrap"],
+    "server": ["com.github.intplex.visualtest.HeadlessVisualTest"]
+  },
   "mixins": ["terrarium_visual_server_test.mixins.json"],
   "depends": {
     "minecraft": "1.21.11",
