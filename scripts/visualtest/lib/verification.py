@@ -73,6 +73,7 @@ class ProbeSpec:
 PROBES: dict[str, ProbeSpec] = {
     "caves": ProbeSpec("caves"),
     "aquifers": ProbeSpec("aquifers", max_columns=16384, worlds=2),
+    "vegetation": ProbeSpec("vegetation", max_columns=16384),
 }
 
 
@@ -715,6 +716,15 @@ def _execute_single(
             prepared["settings"]["min_y"],
             prepared["settings"]["min_y"] + prepared["settings"]["height"],
         )
+    vegetation_budget = None
+    if "vegetation" in probes:
+        from vegetation import preflight
+
+        vegetation_budget = preflight(
+            prepared["blockBounds"],
+            prepared["settings"]["min_y"],
+            prepared["settings"]["min_y"] + prepared["settings"]["height"],
+        )
     accepted_eula(eula)
     identifier = _identifier or "verify-" + uuid.uuid4().hex
     run_id = identifier + "-" + _role
@@ -738,6 +748,8 @@ def _execute_single(
         request["caves"] = cave_budget
     if aquifer_budget is not None:
         request["aquifers"] = aquifer_budget
+    if vegetation_budget is not None:
+        request["vegetation"] = vegetation_budget
     cost = dict(
         prepared["cost"],
         expectedWorldCount=1,
@@ -746,6 +758,8 @@ def _execute_single(
     )
     if cave_budget is not None:
         cost["caves"] = cave_budget
+    if vegetation_budget is not None:
+        cost["vegetation"] = vegetation_budget
     print(json.dumps(dict(verification=identifier, cost=cost)), file=sys.stderr)
     filesystem_path(output).mkdir(parents=True, exist_ok=False)
     inputs = output / "inputs"
@@ -896,12 +910,24 @@ def _execute_single(
                     receipt,
                     result,
                 )
+            if name == "vegetation" and record["status"] == "complete":
+                from vegetation import write_analysis
+
+                write_analysis(
+                    output,
+                    retained,
+                    probe_dir,
+                    record["evidence"],
+                    request,
+                    receipt,
+                    result,
+                )
             atomic_json(probe_dir / "result.json", result)
             index["probes"][name] = {
                 "status": result["status"],
                 "result": _reference(output, probe_dir / "result.json"),
             }
-            if name == "caves":
+            if name in ("caves", "vegetation"):
                 index["probes"][name]["evidence"] = result["evidence"]
         index["registryResourceComparison"] = _resources(retained, receipt, prepared)
         records = _validate_closed(

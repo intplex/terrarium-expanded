@@ -7,9 +7,10 @@ save and shutdown outcomes. It uses the supported Fabric **Minecraft 1.21.11**
 backend without a display, GPU or graphical client.
 
 The runner includes [cave drainage geometry](cave-drainage.md) through `--caves`
-and [paired aquifer observations](aquifer-behavior.md) through `--aquifers`.
+and [paired aquifer observations](aquifer-behavior.md) through `--aquifers`,
+plus [placed vegetation](vegetation.md) through `--vegetation`.
 The other scientific measurements remain in
-[plans 15–18](../visualtest-expansion/README.md#choose-one-feature) and reject
+[plans 16–18](../visualtest-expansion/README.md#choose-one-feature) and reject
 before launch. The private synthetic observers exercise the real server lifecycle;
 they do not measure terrain or prove preview accuracy. See
 [implementation verification](../visualtest-expansion/12-minecraft-verification.md#implementation-verification--2026-12-20)
@@ -34,7 +35,7 @@ and pending measurements before launching Gradle or Minecraft:
 | `--water-placement` | `water-placement` | [Actual surface water placement](../visualtest-expansion/18-water-placement.md) |
 | `--caves` | `caves` | Installed: [bounded cave geometry](cave-drainage.md) |
 | `--aquifers` | `aquifers` | Installed: [paired aquifer control](aquifer-behavior.md) |
-| `--vegetation` | `vegetation` | [Placed vegetation](../visualtest-expansion/15-vegetation.md) |
+| `--vegetation` | `vegetation` | Installed: [placed vegetation](vegetation.md) |
 | `--structures` | `structures` | [Actual structure starts](../visualtest-expansion/16-structures.md) |
 | `--fluid-ticks N` | `fluid-updates` | [Timed fluid observations](../visualtest-expansion/17-fluid-updates.md) |
 
@@ -54,6 +55,10 @@ default of 2 and a supported range of 0–8. Chunk arithmetic uses floor divisio
 at negative coordinates. Probe registrations can impose smaller column or tick
 budgets. Cave capture also preflights the full build-height voxel volume,
 queue allowance and output size including halo; see [limits](cave-drainage.md#bounded-capture).
+Vegetation scans only scored columns, with limits of 16,384 columns and
+4,194,304 full-height block reads. Its [guide](vegetation.md) describes retained
+row and output budgets. The halo supplies completed neighbours without entering
+vegetation denominators.
 The runner creates one primary world, plus one sequential fresh control only
 when `--aquifers` is selected. The control inverts only `generation.aquifers`
 and runs only the aquifer observer; all other selected probes observe the
@@ -111,7 +116,9 @@ their returned evidence is copied before later serialization. Cave volume
 capture also retains mapped heads, beds and classifications at this clock.
 Aquifer capture takes full-height fluid intervals and modeled bed references
 in both worlds at the same phase, with available chunk timing and explicit
-timing uncertainty. Synthetic
+timing uncertainty. Vegetation joins the measured ground, visible height and
+generated surface biome to plant categories during one top-down column scan.
+Synthetic
 acceptance can combine two observers in this one primary world.
 
 Rendering, saving and shutdown follow the existing dedicated-server protocol.

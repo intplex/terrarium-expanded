@@ -27,6 +27,7 @@ The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibi
 | Develop opt-in Minecraft measurements with retained preview inputs | [Minecraft verification runner](minecraft-verification.md) |
 | Observe mapped bed openings and bounded paths through actual blocks | [Cave drainage geometry](cave-drainage.md) |
 | Compare underground fluids with aquifers enabled and disabled | [Paired aquifer behavior](aquifer-behavior.md) |
+| Inspect placed leaves, woody blocks and other plants above measured ground | [Vegetation observations](vegetation.md) |
 
 Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/visualtest/cli.py), from the repository root:
 

@@ -70,6 +70,7 @@ public final class VerificationSession {
             .getEntrypoints("terrarium-visual-verification-probe", Probe.class));
         available.add(new CaveDrainageProbe(request));
         available.add(new AquiferProbe(request, sources));
+        available.add(new VegetationProbe(request, bounds));
         if (request.has("testOnly") && request.get("testOnly").getAsBoolean()) {
             for (String id : List.of("synthetic", "synthetic-one", "synthetic-two", "synthetic-exception")) available.add(synthetic(id));
         }

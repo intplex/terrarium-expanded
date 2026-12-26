@@ -23,9 +23,10 @@ single or regional preview, or `comparison.json` for aligned changes. Their
 schema versions, frozen plan, receipt references, hashes, numeric shapes and
 validity policies are checked before values are exposed. The result readers
 for `verification.json` include installed [cave geometry](cave-drainage.md)
-and [paired aquifer](aquifer-behavior.md) observations. Other scientific records and `parity.json` currently target
+and [paired aquifer](aquifer-behavior.md) observations, plus
+[vegetation](vegetation.md). Other scientific records and `parity.json` currently target
 explicit fixtures. The [verification runner](minecraft-verification.md) is
-installed; the other measurement producers await plans 15–18, and parity
+installed; the other measurement producers await plans 16–18, and parity
 production remains pending plan 19.
 
 With no selection, `inspect` returns a summary, available fields and ranks,

@@ -376,6 +376,11 @@ def _publish_primary_probe(output, attempt, name, record):
         return replacements.get(ref["path"], _rebase(ref, "attempts/primary"))
 
     original["evidence"] = [relocate(ref) for ref in original.get("evidence", [])]
+    if name == "vegetation":
+        if "columns" in original:
+            original["columns"] = relocate(original["columns"])
+        if "maps" in original:
+            original["maps"] = [relocate(ref) for ref in original["maps"]]
     for observation in original.get("observations", []):
         observation["evidence"] = [
             relocate(ref) for ref in observation.get("evidence", [])

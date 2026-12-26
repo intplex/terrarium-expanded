@@ -18,7 +18,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `render PREVIEW --output DIR` | Verify stored numeric planes and redraw selected layers with the offline map viewer using Python only |
 | `compare BEFORE AFTER --output DIR` | Verify and compare retained preview grids offline; `--allow-change` declares exact intended edits and `--require-controlled` enforces attribution |
 | `inspect BUNDLE` | Query retained numbers as one JSON object; select points, transects, rectangles or ranked leads, with pinned continuation and explicit checks |
-| `verify PREVIEW --block-bounds ... --output DIR FLAGS` | Opt-in dedicated-server cave geometry and paired aquifer observations; pending scientific flags reject before launch |
+| `verify PREVIEW --block-bounds ... --output DIR FLAGS` | Opt-in dedicated-server cave geometry, paired aquifer observations and placed vegetation; pending scientific flags reject before launch |
 | `capture --run PATH --request JSON` | Request a real screenshot in an active review |
 | `finish --run PATH` | Save and close an active review normally |
 | `analyze --run PATH --finding-id ...` | Explain retained terrain by component; optional `--case`, `--geography` and `--expectations` add focused analysis |
@@ -50,6 +50,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `lib/verification.py`, `lib/verification_inputs.py` | Explicit probe registration, strict retained-input derivation, bounded fresh-server execution and durable lifecycle publication |
 | `lib/aquifer_behavior.py` | Controlled paired fluid-interval comparison, exact transitions and signed per-column maps |
 | `lib/verification_aquifers.py` | Sequential primary/control derivation, paired lifecycle evidence and experiment publication |
+| `lib/vegetation.py` | Bounded lossless vegetation rows, recomputed cover denominators, north-up maps and coordinate observations |
 | `java/`, `common/src/preview/java/` | Shared test-tool scenario resolution and standalone worker; excluded from production JARs |
 | `lib/outcomes.py` | Separate component explanations, supported metrics and explicit expectation evaluation |
 | `lib/geography.py` | Opt-in structure-masked discontinuities, mapped plateaus, documented shoreline classification and derived figures |
@@ -69,7 +70,7 @@ work at 262,144 retained cells and returned pages at 1,000 records. Local report
 viewers can copy PowerShell or POSIX sh point-query commands; those commands
 remain suggestions until explicitly run. Verification/parity fixture readers
 do not install scientific measurements. The verification runner, cave
-geometry and paired aquifer observations are installed; other scientific probe producers remain pending plans 15–18, and parity
+geometry, paired aquifer observations and vegetation are installed; other scientific probe producers remain pending plans 16–18, and parity
 production remains pending plan 19.
 
 The [Minecraft verification guide](../../documentation/visualtest/minecraft-verification.md)
@@ -77,7 +78,9 @@ describes `verify`, its strict parent/input hash checks, bounds and halo budgets
 runtime configuration staging and retained failures. The `--caves` flag captures
 [bounded cave geometry](../../documentation/visualtest/cave-drainage.md);
 `--aquifers` runs a [paired control](../../documentation/visualtest/aquifer-behavior.md)
-with only the aquifer toggle inverted. Other scientific flags reject before launch.
+with only the aquifer toggle inverted. `--vegetation` captures
+[placed plants and canopy heights](../../documentation/visualtest/vegetation.md)
+above the existing accepted ground policy. Other scientific flags reject before launch.
 Private synthetic lifecycle acceptance uses
 `tests/check_verification_server.py` and an existing accepted EULA to launch one
 fresh dedicated server; it cannot establish a terrain conclusion. The

@@ -137,10 +137,39 @@ final class WorldDiagnostics {
         return new Snapshot(bounds, minY, maxY, level.getServer().getTickCount(), level.getGameTime(),
             Duration.between(started, Instant.now()).toMillis(), columns, slices, section, new ArrayList<>(starts.values()));
     }
-    private static void requireFull(LevelChunk chunk, int x, int z) {
+    static void requireFull(LevelChunk chunk, int x, int z) {
         if (chunk == null || chunk.getPersistedStatus() != ChunkStatus.FULL
                 || ((com.github.intplex.earth.terrain.IncompleteEarthChunk) chunk).terrariumExpanded$generationFailed())
             throw new IllegalStateException("Snapshot has no successful FULL chunk at " + x + "," + z);
+    }
+    /** Opt-in scored-column scan; ordinary diagnostics allocate no plant accumulator. */
+    static VegetationDiagnostics.Snapshot snapshotVegetation(ServerLevel level, RegionBounds bounds, int tick, long gameTime) {
+        if (!level.getServer().isSameThread()) throw new IllegalStateException("Vegetation capture requires server thread");
+        if (level.getServer().getTickCount() != tick || level.getGameTime() != gameTime)
+            throw new IllegalStateException("Vegetation capture clock differs from common observation phase");
+        int minY = level.getMinY(), maxY = minY + level.getHeight();
+        var costs = VegetationDiagnostics.costs(bounds.toJson().getAsJsonObject("interior"), minY, maxY);
+        var policy = VegetationDiagnostics.resolvePolicy();
+        List<VegetationDiagnostics.Column> columns = new ArrayList<>((int) costs.columns());
+        Map<BlockState, Traits> cache = new IdentityHashMap<>();
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int z = bounds.minZ(); z < bounds.maxZExclusive(); z++) {
+            for (int x = bounds.minX(); x < bounds.maxXExclusive(); x++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(Math.floorDiv(x, 16), Math.floorDiv(z, 16));
+                requireFull(chunk, x, z);
+                var vegetation = new VegetationDiagnostics.Accumulator(policy);
+                ColumnScan scan = new ColumnScan(minY, maxY, vegetation);
+                for (int y = maxY - 1; y >= minY; y--) {
+                    Traits traits = cache.computeIfAbsent(chunk.getBlockState(pos.set(x, y, z)), WorldDiagnostics::traits);
+                    scan.accept(y, traits);
+                }
+                int sampleY = scan.sampleY();
+                var biome = chunk.getNoiseBiome(Math.floorDiv(x, 4), Math.floorDiv(sampleY, 4), Math.floorDiv(z, 4));
+                String id = biome.unwrapKey().orElseThrow(() -> new IllegalStateException("Unregistered vegetation surface biome")).identifier().toString();
+                columns.add(vegetation.finish(scan.finish(x, z, id, sampleY, biome.is(BiomeTags.HAS_OCEAN_MONUMENT), biome.is(BiomeTags.IS_OCEAN))));
+            }
+        }
+        return new VegetationDiagnostics.Snapshot(bounds, minY, maxY, tick, gameTime, policy, columns);
     }
     private static Traits traits(BlockState state) {
         String id = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
@@ -399,9 +428,14 @@ final class WorldDiagnostics {
         private int intervalTop, intervalBottom, floorAirGaps, floorOtherFluid, floorWaterlogged;
         private boolean treeCover, contiguousWater = true;
         private final List<FluidInterval> intervals = new ArrayList<>();
-        ColumnScan(int minY, int maxY) { this.minY = minY; this.maxY = maxY; }
+        private final VegetationDiagnostics.Accumulator vegetation;
+        ColumnScan(int minY, int maxY) { this(minY, maxY, null); }
+        ColumnScan(int minY, int maxY, VegetationDiagnostics.Accumulator vegetation) {
+            this.minY = minY; this.maxY = maxY; this.vegetation = vegetation;
+        }
         void accept(int y, Traits t) {
             if (visibleY == null && !t.air) { visibleY = y; visible = t; }
+            if (vegetation != null && groundY == null && !t.ground) vegetation.accept(y, t);
             if (groundY == null && t.ground) { groundY = y; ground = t; }
             if (t.cover && (t.blockId.endsWith("_log") || t.blockId.endsWith("_leaves") || t.blockId.endsWith("_wood"))) treeCover = true;
             if (surface == null && !t.air) {

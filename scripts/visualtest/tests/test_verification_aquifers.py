@@ -9,6 +9,7 @@ import unittest
 
 import test_verification as fixtures
 import test_cave_verification as cave_fixtures
+import test_vegetation as vegetation_fixtures
 from test_preview import write_json
 
 import aquifer_behavior as aquifers
@@ -389,6 +390,73 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
         self.assertEqual("off", result["modes"]["primary"])
         self.assertEqual(1, result["counts"]["totals"]["delta"]["water"])
         self.assertEqual(1, result["counts"]["changed"])
+
+    def test_paired_vegetation_rebases_columns_maps_and_coordinate_evidence(self):
+        case = self.fixture
+        registry = dict(self.registry, vegetation=verification.PROBES["vegetation"])
+        original = {}
+
+        def launcher(*arguments):
+            code, run = self.launch(*arguments)
+            if arguments[2].endswith("-control"):
+                original["bytes"] = bundle.filesystem_path(
+                    case.output / "attempts/primary/probes/vegetation/result.json"
+                ).read_bytes()
+                return code, run
+            document = vegetation_fixtures.fixture(
+                case.bounds,
+                case.settings["min_y"],
+                case.settings["min_y"] + case.settings["height"],
+            )
+            reference = vegetation_fixtures.encoded_fixture(
+                run / "verification/vegetation/columns.json.gz", document
+            )
+            evidence = {
+                key: value
+                for key, value in document.items()
+                if key not in ("columns", "kind")
+            }
+            evidence.update(kind="vegetation-evidence", columns=reference)
+            receipt_path = run / "verification-observations.json"
+            receipt = bundle.read_json(receipt_path)
+            receipt["probes"]["vegetation"]["evidence"] = evidence
+            write_json(receipt_path, receipt)
+            return code, run
+
+        self.assertEqual(
+            0,
+            case.execute(
+                probes=("vegetation", "aquifers"), registry=registry,
+                launcher=launcher,
+            ),
+            case.index().get("failures"),
+        )
+        self.assertEqual(["vegetation", "aquifers"], self.requests[0][1]["probes"])
+        self.assertEqual(["aquifers"], self.requests[1][1]["probes"])
+        record = bundle.read_json(bundle.verify_reference(
+            case.output, case.index()["probes"]["vegetation"]["result"]
+        ))
+        self.assertTrue(record["columns"]["path"].startswith(
+            "attempts/primary/probes/vegetation/"
+        ))
+        for reference in [record["columns"], *record["maps"], *record["evidence"]]:
+            bundle.verify_reference(case.output, reference)
+        self.assertEqual(4, len(record["maps"]))
+        self.assertTrue(all(reference["path"].startswith(
+            "attempts/primary/probes/vegetation/"
+        ) for reference in record["maps"]))
+        for row in record["observations"]:
+            for reference in row["evidence"]:
+                bundle.verify_reference(case.output, reference)
+        inspected = load_result_source(case.output, probe="vegetation")
+        self.assertEqual(70, inspected.coverage["validSamples"])
+        first = inspected.cell(0, 0)
+        self.assertEqual(6, first["fields"]["canopyHeight"])
+        self.assertEqual({"leaves", "woody", "flowers"}, set(first["details"]["categories"]))
+        original_path = case.output / "attempts/primary/probes/vegetation/result.json"
+        self.assertEqual(original["bytes"], bundle.filesystem_path(original_path).read_bytes())
+        primary = bundle.read_json(original_path)
+        self.assertEqual("probes/vegetation/columns.json.gz", primary["columns"]["path"])
 
     def test_omitting_flag_never_schedules_control(self):
         case = self.fixture

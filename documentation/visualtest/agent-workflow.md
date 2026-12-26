@@ -83,8 +83,8 @@ Use a fresh output ID and record the new code/source identities. Finer sampling
 does not imply that mutable geographic input bytes match the earlier preview.
 Only request real block diagnostics if the finer result leaves a concrete
 question. Returned verification arguments are suggestions; plan 12's `verify`
-runner foundation is installed separately; cave geometry and paired aquifer
-observations are installed, while other scientific probes remain unavailable
+runner foundation is installed separately; cave geometry, paired aquifer
+observations and vegetation are installed, while other scientific probes remain unavailable
 until their measurement plans ship. No query or report action
 launches a server, probes missing evidence or requests a screenshot.
 
