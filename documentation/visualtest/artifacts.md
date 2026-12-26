@@ -83,6 +83,16 @@ V5, V6 and V7 also record `inlandBedInfillPolicy`: when water infill is enabled,
 
 Noon and clear weather are fixed for presentation, while fluid, random and entity ticks continue. Map rendering, block extraction, source sampling and client captures are sequential observations with separate clocks. Saved `level.dat` time, chunk `LastUpdate` and review ticks are not interchangeable, and none alone proves each chunk's fluid-ticking age.
 
+The opt-in [timed fluid probe](fluid-updates.md) records two immutable end-of-tick
+observations in the same world, at T and T+N. N counts elapsed server ticks,
+rather than scheduled fluid updates. It records both server tick and game time
+and checks per-chunk FULL/block-ticking eligibility at all N+1 boundaries.
+Interrupted eligibility excludes affected columns from resolved totals; endpoint
+changes remain separately inspectable. The initial state may already include
+flow since generation, and matching endpoints cannot exclude transient flow.
+Encoding and Squaremap work occur after this interval. Their later clocks and
+the saved-world epoch must not be substituted for either endpoint.
+
 ## Analyze a case
 
 The Python standard-library analyzer appends outputs under `reviews/` without editing parent evidence:

@@ -16,6 +16,7 @@ import java.util.HexFormat;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.TicketType;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.level.ChunkPos;
 
@@ -51,6 +52,8 @@ public final class VerificationSession {
     private Map<Path, byte[]> capturedResources = Map.of();
     private volatile boolean armed;
     private boolean captured;
+    private JsonObject pendingResult;
+    private List<ChunkPos> timedTickets = List.of();
 
     private VerificationSession(Path run, JsonObject request, String runId, String requestHash, List<Probe> probes) {
         this.run = run; this.request = request.deepCopy(); this.runId = runId;
@@ -72,6 +75,7 @@ public final class VerificationSession {
         available.add(new AquiferProbe(request, sources));
         available.add(new VegetationProbe(request, bounds));
         available.add(new StructuresProbe(request, bounds));
+        available.add(new FluidUpdatesProbe(request));
         if (request.has("testOnly") && request.get("testOnly").getAsBoolean()) {
             for (String id : List.of("synthetic", "synthetic-one", "synthetic-two", "synthetic-exception")) available.add(synthetic(id));
         }
@@ -97,8 +101,8 @@ public final class VerificationSession {
                 "Verification bounds differ from generated scenario: " + key);
         require(request.has("haloChunks") && request.get("haloChunks").getAsBigDecimal().intValueExact() == bounds.haloChunks(),
             "Verification halo differs from generated scenario");
-        require(!request.has("fluidTicks") || request.get("fluidTicks").getAsBigDecimal().intValueExact() == 0,
-            "Timed fluid observers are not installed");
+        int fluidTicks = request.has("fluidTicks") ? request.get("fluidTicks").getAsBigDecimal().intValueExact() : 0;
+        require(fluidTicks >= 0 && fluidTicks <= FluidUpdatesProbe.MAX_TICKS, "Fluid interval must be 1..1200 elapsed server ticks when requested");
         require(request.has("probes") && request.get("probes").isJsonArray(), "Verification requires probes");
         JsonArray selectedProbes = request.getAsJsonArray("probes");
         require(!selectedProbes.isEmpty() && selectedProbes.size() <= 16, "Verification requires 1..16 probes");
@@ -116,6 +120,7 @@ public final class VerificationSession {
                 "Synthetic verification is restricted to private lifecycle acceptance");
         }
         List<Probe> ordered = new ArrayList<>(requested.values());
+        require((fluidTicks > 0) == requested.containsKey("fluid-updates"), "Fluid interval and selected fluid-updates observer must agree");
         // The aquifer observation must precede other probes' supporting model reads,
         // independent of the order a caller used in its otherwise equivalent selection.
         Probe aquifers = requested.get("aquifers");
@@ -126,17 +131,59 @@ public final class VerificationSession {
     /** Called by the coordinator only after FULL generation has completed. */
     void arm() { require(!armed && !captured, "Verification observation was already requested"); armed = true; }
 
+    private FluidUpdatesProbe fluids() {
+        return probes.stream().filter(FluidUpdatesProbe.class::isInstance).map(FluidUpdatesProbe.class::cast).findFirst().orElse(null);
+    }
+    int extraTicks() { return fluids() == null ? 0 : fluids().ticks(); }
+    /** Radius one is block-ticking, separately owned from generation's radius-zero FULL tickets. */
+    void retainTimedTickets(ServerExecution execution, List<ChunkPos> chunks) {
+        FluidUpdatesProbe fluids = fluids(); if (fluids == null) return;
+        timedTickets = List.copyOf(chunks); fluids.chunks(chunks);
+        execution.run(server -> timedTickets.forEach(pos -> server.overworld().getChunkSource().addTicketWithRadius(TicketType.FORCED, pos, 1)));
+    }
+    void releaseTimedTickets(ServerExecution execution) {
+        if (timedTickets.isEmpty()) return;
+        execution.run(this::releaseTimedTickets);
+    }
+    synchronized void releaseTimedTickets(MinecraftServer server) {
+        timedTickets.forEach(pos -> server.overworld().getChunkSource().removeTicketWithRadius(TicketType.FORCED, pos, 1));
+        timedTickets = List.of();
+    }
+
     /** An event callback must never throw into Minecraft's ticking loop. */
-    void afterTick(MinecraftServer server, RegionBounds bounds, List<ChunkPos> chunks) {
-        if (!armed || captured) return;
-        captured = true;
+    synchronized void afterTick(MinecraftServer server, RegionBounds bounds, List<ChunkPos> chunks) {
+        if (!armed || observation.isDone()) return;
         try {
             require(server.isSameThread(), "Verification capture must execute on the server thread");
-            JsonObject footprint = EarthWorldEvidence.inspectFootprint(server, chunks);
-            JsonObject result = captureWithResources(new Context(server, run, bounds.toJson(), footprint,
-                server.getTickCount(), server.overworld().getGameTime()), () -> resourceIdentity(server));
-            observation.complete(result);
-        } catch (Throwable failure) { observation.completeExceptionally(failure); }
+            FluidUpdatesProbe fluids = fluids();
+            if (!captured) {
+                if (fluids != null && !fluids.ready(server)) return;
+                captured = true;
+                JsonObject footprint = EarthWorldEvidence.inspectFootprint(server, chunks);
+                pendingResult = capture(new Context(server, run, bounds.toJson(), footprint,
+                    server.getTickCount(), server.overworld().getGameTime()));
+                if (fluids != null && "complete".equals(pendingResult.getAsJsonObject("probes").getAsJsonObject(fluids.id()).get("status").getAsString())) return;
+            } else {
+                if (fluids == null || !fluids.afterTick(server)) return;
+                pendingResult.getAsJsonObject("probes").getAsJsonObject(fluids.id()).add("evidence", fluids.evidence());
+            }
+            appendResources(pendingResult, () -> resourceIdentity(server)); observation.complete(pendingResult);
+        } catch (Throwable failure) { cancel(failure); }
+    }
+
+    /** Retain an available initial endpoint when shutdown or a deadline interrupts the window. */
+    synchronized void cancel(Throwable failure) {
+        armed = false;
+        if (observation.isDone()) return;
+        if (pendingResult == null) { observation.completeExceptionally(failure); return; }
+        pendingResult.addProperty("status", "failed"); pendingResult.addProperty("intervalFailure", failure.toString());
+        FluidUpdatesProbe fluids = fluids();
+        if (fluids != null) {
+            JsonObject outcome = pendingResult.getAsJsonObject("probes").getAsJsonObject(fluids.id());
+            outcome.addProperty("status", "failed"); outcome.addProperty("error", failure.toString());
+            if (outcome.has("evidence")) outcome.add("evidence", fluids.evidence());
+        }
+        if (!pendingResult.has("resources")) pendingResult.add("resources", new JsonArray()); observation.complete(pendingResult);
     }
 
     @FunctionalInterface interface ResourceCapture { JsonArray capture() throws Exception; }
@@ -144,6 +191,9 @@ public final class VerificationSession {
     /** A later resource-read failure must not erase observations already copied from the world. */
     JsonObject captureWithResources(Context context, ResourceCapture resources) {
         JsonObject result = capture(context);
+        appendResources(result, resources); return result;
+    }
+    private void appendResources(JsonObject result, ResourceCapture resources) {
         try {
             JsonArray identity = resources.capture();
             require(identity != null, "Resource observation returned no identity");
@@ -153,7 +203,6 @@ public final class VerificationSession {
             result.addProperty("resourceFailure", failure.toString());
             result.add("resources", new JsonArray());
         }
-        return result;
     }
 
     private JsonArray resourceIdentity(MinecraftServer server) throws Exception {
@@ -217,7 +266,8 @@ public final class VerificationSession {
     JsonObject finish(DedicatedServerExecution execution) throws Exception {
         JsonObject result;
         try {
-            execution.await(observation::isDone, 20 * 30);
+            try { execution.await(observation::isDone, 20 * 30 + (fluids() == null ? 0 : fluids().ticks())); }
+            catch (Throwable failure) { cancel(failure); }
             result = observation.join();
         } finally {
             // A deadline must not leave an observer armed while the outer failure path releases tickets.
@@ -239,7 +289,8 @@ public final class VerificationSession {
     void writeProbes(JsonObject result) {
         for (Probe probe : probes) {
             JsonObject outcome = result.getAsJsonObject("probes").getAsJsonObject(probe.id());
-            if (!"complete".equals(outcome.get("status").getAsString())) continue;
+            if (!"complete".equals(outcome.get("status").getAsString())
+                    && !(probe instanceof FluidUpdatesProbe && outcome.has("evidence"))) continue;
             try {
                 JsonObject evidence = probe.write(run, outcome.getAsJsonObject("evidence").deepCopy());
                 require(evidence != null, "Verification encoder returned no evidence");

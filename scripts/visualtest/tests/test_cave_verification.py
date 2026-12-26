@@ -64,7 +64,6 @@ class CaveCliTests(unittest.TestCase):
     def test_absent_flag_and_unimplemented_combination_never_launch(self):
         for options in (
             [],
-            ["--caves", "--fluid-ticks", "10"],
             ["--caves", "--water-placement"],
         ):
             with (

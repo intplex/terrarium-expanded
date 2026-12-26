@@ -44,10 +44,15 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
     private List<ChunkPos> chunks = List.of();
     private List<VisualTestObservers.Observer> observers = List.of();
     private VerificationSession verification;
+    private final TickEvent.Server verificationTick = server -> {
+        if (verification != null) verification.afterTick(server, bounds, chunks);
+    };
     private com.github.intplex.earth.terrain.SourceInputInventory verificationSources;
     private volatile boolean stopping;
     private volatile boolean observationsComplete;
     private volatile boolean stopped;
+    private volatile boolean serverClosing;
+    private volatile Thread coordinator;
     private Throwable error;
 
     @Override
@@ -98,8 +103,9 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
             LifecycleEvent.SERVER_STARTED.register(this::start);
             TickEvent.SERVER_POST.register(server -> {
                 tick.set(server.getTickCount());
-                if (verification != null) verification.afterTick(server, bounds, chunks);
             });
+            if (verification != null) TickEvent.SERVER_POST.register(verificationTick);
+            LifecycleEvent.SERVER_STOPPING.register(this::serverStopping);
             LifecycleEvent.SERVER_STOPPED.register(this::stopped);
         } catch (Throwable failure) {
             fail(failure);
@@ -183,12 +189,13 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
 
     private void start(MinecraftServer server) {
         tick.set(server.getTickCount());
-        Thread coordinator = new Thread(() -> observe(server), "visual-test-server-coordinator");
+        coordinator = new Thread(() -> observe(server), "visual-test-server-coordinator");
         coordinator.setDaemon(true); coordinator.start();
     }
 
     private void observe(MinecraftServer server) {
-        var execution = new DedicatedServerExecution(server, tick, Duration.ofMinutes(14));
+        var execution = new DedicatedServerExecution(server, tick,
+            Duration.ofMinutes(14).plusMillis(verification == null ? 0 : verification.extraTicks() * 50L));
         try {
             JsonObject actual = execution.compute(s -> EarthWorldEvidence.inspect(s, scenario.seedLong(), scenario.resolvedPreset(), scenario.bundled() && scenario.stagedPacks(run).isEmpty()));
             manifest.add("world", actual);
@@ -209,8 +216,14 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
             assertion("all-requested-chunks-full", true, bounds.requestedChunkCount(), region.getAsJsonObject("completion").get("completed_chunk_count"), "manifest.json#region");
             if (verification != null) {
                 checkpoint("verification");
+                verification.retainTimedTickets(execution, chunks);
                 verification.arm();
-                JsonObject observed = verification.finish(execution);
+                JsonObject observed;
+                try { observed = verification.finish(execution); }
+                finally {
+                    TickEvent.SERVER_POST.unregister(verificationTick);
+                    if (!serverClosing) verification.releaseTimedTickets(execution);
+                }
                 JsonObject receipt = new JsonObject();
                 receipt.addProperty("path", "verification-observations.json");
                 receipt.addProperty("sha256", FoundationFiles.sha256(run.resolve("verification-observations.json")));
@@ -253,33 +266,40 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
         } catch (Throwable failure) {
             fail(failure);
         } finally {
+            TickEvent.SERVER_POST.unregister(verificationTick);
+            if (verification != null) verification.cancel(new IllegalStateException("Verification coordinator ended before fluid interval completed"));
             // Cleanup has its own short budget, so an expired observation budget still releases tickets.
             var cleanup = new DedicatedServerExecution(server, tick, Duration.ofSeconds(30));
             try {
-                if (!manifest.has("liveSaveCompleted")) {
+                if (!serverClosing && !manifest.has("liveSaveCompleted")) {
                     cleanup.run(s -> require(s.saveEverything(true, true, true), "Failure-retention save failed"));
                     manifest.addProperty("failureRetentionSaveCompletedTick", cleanup.compute(MinecraftServer::getTickCount));
                 }
             } catch (Throwable saveFailure) { manifest.addProperty("failureRetentionSaveFailure", saveFailure.toString()); }
             try {
-                RegionGeneration.release(new DedicatedServerExecution(server, tick, Duration.ofSeconds(5)), chunks);
+                if (!serverClosing) {
+                    if (verification != null) verification.releaseTimedTickets(new DedicatedServerExecution(server, tick, Duration.ofSeconds(5)));
+                    RegionGeneration.release(new DedicatedServerExecution(server, tick, Duration.ofSeconds(5)), chunks);
+                }
                 manifest.addProperty("ticketsReleased", true);
             } catch (Throwable releaseFailure) { fail(releaseFailure); }
             try { checkpoint(phase); } catch (Throwable publication) { fail(publication); }
-            stopping = true;
-            JsonObject shutdown = identityRecord(); shutdown.addProperty("status", "requested");
-            shutdown.addProperty("requestedAt", Instant.now().toString()); shutdown.addProperty("requestedTick", tick.get());
-            try { FoundationFiles.writeRecord(run.resolve("shutdown.json"), shutdown); } catch (Throwable publication) { fail(publication); }
-            // halt(false) does not wait and is safe even if the executor has stopped accepting work.
-            server.halt(false);
-            Thread shutdownDeadline = new Thread(() -> {
-                try { Thread.sleep(30_000); } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return; }
-                if (!stopped) {
-                    System.err.println("Headless visual-test server failed to finish shutdown; evidence retained: " + run);
-                    Runtime.getRuntime().halt(2);
-                }
-            }, "visual-test-shutdown-deadline");
-            shutdownDeadline.setDaemon(true); shutdownDeadline.start();
+            if (!serverClosing) {
+                stopping = true;
+                JsonObject shutdown = identityRecord(); shutdown.addProperty("status", "requested");
+                shutdown.addProperty("requestedAt", Instant.now().toString()); shutdown.addProperty("requestedTick", tick.get());
+                try { FoundationFiles.writeRecord(run.resolve("shutdown.json"), shutdown); } catch (Throwable publication) { fail(publication); }
+                // halt(false) does not wait and is safe even if the executor has stopped accepting work.
+                server.halt(false);
+                Thread shutdownDeadline = new Thread(() -> {
+                    try { Thread.sleep(30_000); } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); return; }
+                    if (!stopped) {
+                        System.err.println("Headless visual-test server failed to finish shutdown; evidence retained: " + run);
+                        Runtime.getRuntime().halt(2);
+                    }
+                }, "visual-test-shutdown-deadline");
+                shutdownDeadline.setDaemon(true); shutdownDeadline.start();
+            }
         }
     }
 
@@ -316,6 +336,8 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
         // The lifecycle event confirms world closure. Evidence encoding is bounded by the launcher,
         // rather than the shorter watchdog that guards an unresponsive shutdown itself.
         stopped = true;
+        TickEvent.SERVER_POST.unregister(verificationTick);
+        if (verification != null) verification.cancel(new IllegalStateException("Server shutdown interrupted verification interval"));
         try {
             require(stopping && observationsComplete && error == null, "Server stopped before observations/save completed: " + error);
             manifest.addProperty("serverClosedNormally", true);
@@ -356,6 +378,7 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
                     try {
                         serverThread.join(10_000);
                         if (serverThread.isAlive()) Runtime.getRuntime().halt(2);
+                        if (!awaitCoordinator(coordinator, 30_000)) Runtime.getRuntime().halt(2);
                         System.exit(exitCode);
                     } catch (InterruptedException interrupted) {
                         Thread.currentThread().interrupt();
@@ -364,6 +387,25 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
                 }, "visual-test-server-exit").start();
             }
         }
+    }
+
+    private void serverStopping(MinecraftServer server) {
+        serverClosing = true;
+        TickEvent.SERVER_POST.unregister(verificationTick);
+        if (verification != null) {
+            verification.cancel(new IllegalStateException("Server shutdown interrupted verification interval"));
+            try { verification.releaseTimedTickets(server); }
+            catch (Throwable failure) { fail(failure); }
+        }
+        try {
+            chunks.forEach(pos -> server.overworld().getChunkSource().removeTicketWithRadius(net.minecraft.server.level.TicketType.FORCED, pos, 0));
+        } catch (Throwable failure) { fail(failure); }
+    }
+
+    /** The process-exit helper waits outside Minecraft's thread for retained endpoint publication. */
+    static boolean awaitCoordinator(Thread coordinator, long timeoutMillis) throws InterruptedException {
+        if (coordinator == null) return true;
+        coordinator.join(timeoutMillis); return !coordinator.isAlive();
     }
 
     private void finishEvidence() throws Exception {

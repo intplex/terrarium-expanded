@@ -117,6 +117,16 @@ class VerificationSessionTest {
         assertFalse(java.nio.file.Files.exists(temporary.resolve("verification/aquifers")));
     }
 
+    @Test void anUnrequestedFluidProbeHasNoPlanValidationWorldReadOrSecondSnapshot() {
+        JsonObject request = request("synthetic");
+        var session = prepare(request, List.of(new FluidUpdatesProbe(request), VerificationSession.synthetic()));
+        assertEquals(0, session.extraTicks());
+        JsonObject result = session.capture(context(true)); session.writeProbes(result);
+        assertEquals("complete", result.get("status").getAsString());
+        assertFalse(result.getAsJsonObject("probes").has("fluid-updates"));
+        assertFalse(java.nio.file.Files.exists(temporary.resolve("verification/fluid-updates")));
+    }
+
     @Test void everyGenerationFreezeHookRunsBeforeAnyInitialCapture() {
         AtomicInteger hooks = new AtomicInteger();
         var first = new VerificationSession.Probe() {

@@ -96,6 +96,38 @@ class VerificationCliTests(unittest.TestCase):
             with self.subTest(options=options):
                 self.assert_no_launch([*self.arguments, *options])
 
+    def test_invalid_fluid_tick_values_reject_before_output_or_process_boundary(self):
+        for value in ("0", "-1", "1.5", "NaN", "1201", str(1 << 63)):
+            with self.subTest(value=value):
+                self.assert_no_launch([*self.arguments, "--fluid-ticks", value])
+
+    def test_fluid_tick_endpoints_select_the_installed_measurement(self):
+        for value in (1, 1200):
+            with (
+                self.subTest(value=value),
+                patch.object(verification, "execute_verification", return_value=0) as execute,
+                patch.object(cli, "gradle") as gradle,
+            ):
+                self.assertEqual(0, cli.main([*self.arguments, "--fluid-ticks", str(value)]))
+            self.assertEqual(["fluid-updates"], execute.call_args.kwargs["probes"])
+            self.assertEqual(value, execute.call_args.kwargs["fluid_ticks"])
+            gradle.assert_not_called()
+
+    def test_fluid_interval_combines_with_existing_observers(self):
+        with patch.object(
+            verification, "execute_verification", return_value=0
+        ) as execute:
+            self.assertEqual(
+                0,
+                cli.main([
+                    *self.arguments, "--caves", "--aquifers", "--fluid-ticks", "10"
+                ]),
+            )
+        self.assertEqual(
+            ["caves", "aquifers", "fluid-updates"], execute.call_args.kwargs["probes"]
+        )
+        self.assertEqual(10, execute.call_args.kwargs["fluid_ticks"])
+
     def test_bounds_and_output_are_explicit_and_probe_flags_are_verify_scoped(self):
         self.assert_no_launch(
             ["verify", str(self.source), "--output", str(self.output)]

@@ -13,6 +13,20 @@ import static org.junit.jupiter.api.Assertions.*;
 class HeadlessVisualTestTest {
     @TempDir Path temporary;
 
+    @Test void processExitWaitsForInterruptedProbePublication() throws Exception {
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicBoolean written = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread coordinator = new Thread(() -> {
+            try { release.await(); written.set(true); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+        });
+        coordinator.start();
+        try {
+            assertFalse(HeadlessVisualTest.awaitCoordinator(coordinator, 1)); assertFalse(written.get());
+            release.countDown(); assertTrue(HeadlessVisualTest.awaitCoordinator(coordinator, 1000)); assertTrue(written.get());
+        } finally { release.countDown(); coordinator.join(1000); }
+    }
+
     @Test void serverPropertiesKeepExactSeedsAndEffectiveStructureOverride() throws Exception {
         Path project = projectRoot();
         for (String seed : List.of("0", "-9223372036854775808", "9223372036854775807", "9007199254740993")) {

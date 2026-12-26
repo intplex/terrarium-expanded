@@ -389,6 +389,16 @@ def _publish_primary_probe(output, attempt, name, record):
                 original[key] = relocate(original[key])
         if "maps" in original:
             original["maps"] = [relocate(ref) for ref in original["maps"]]
+    if name == "fluid-updates":
+        if "snapshots" in original:
+            original["snapshots"] = {
+                label: relocate(ref) for label, ref in original["snapshots"].items()
+            }
+        for key in ("changes", "map"):
+            if key in original:
+                original[key] = relocate(original[key])
+        if "maps" in original:
+            original["maps"] = [relocate(ref) for ref in original["maps"]]
     for observation in original.get("observations", []):
         observation["evidence"] = [
             relocate(ref) for ref in observation.get("evidence", [])
@@ -456,11 +466,24 @@ def execute_pair(
             primary["settings"]["min_y"],
             primary["settings"]["min_y"] + primary["settings"]["height"],
         )
+    fluid_budget = None
+    if "fluid-updates" in probes:
+        from fluid_updates import preflight
+
+        fluid_budget = preflight(
+            primary["blockBounds"],
+            primary["settings"]["min_y"],
+            primary["settings"]["min_y"] + primary["settings"]["height"],
+            halo_chunks=halo_chunks,
+        )
     runner.accepted_eula(eula)
     identifier = "verify-" + uuid.uuid4().hex
     cost = dict(
         primary["cost"], expectedWorldCount=2, tickBudget=fluid_ticks, aquifers=budget
     )
+    if fluid_budget is not None:
+        cost["fluidUpdates"] = fluid_budget
+        cost["additionalSimulationSecondsAt20Tps"] = fluid_ticks / 20
     print(json.dumps({"verification": identifier, "cost": cost}), file=sys.stderr)
     filesystem_path(output / "inputs").mkdir(parents=True, exist_ok=False)
     atomic_json(output / "inputs/aquifer-patch.json", patch)

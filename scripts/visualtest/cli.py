@@ -912,13 +912,14 @@ def parser() -> argparse.ArgumentParser:
 
     command = commands.add_parser(
         "verify",
-        help="Observe caves, vegetation, structure starts or paired aquifers in Minecraft",
+        help="Observe terrain, structures and timed fluid changes in Minecraft",
         description="Validate retained preview inputs and run implemented measurements in fresh dedicated servers. "
         "--caves captures bounded voxels and searches geometric drainage paths offline. "
         "--aquifers budgets two sequential fresh worlds, toggling only generation.aquifers; other probes run on the primary. "
         "--vegetation scans placed plants above measured ground and writes cover/canopy maps. "
         "--structures counts actual starts and crossing boxes, preserving structure and village settings. "
-        "Other scientific probes reject until implemented. No screenshots or extra fluid ticks.",
+        "--fluid-ticks N compares fluid snapshots across 1-1200 ordinary server ticks. "
+        "Other scientific probes reject until implemented. Screenshots are unavailable.",
     )
     command.add_argument(
         "preview", type=input_path, help="Retained numeric preview directory"
@@ -979,7 +980,7 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument(
         "--fluid-ticks",
         type=int,
-        help="Request N positive observed server ticks (pending plan 17)",
+        help="Observe fluid changes over N elapsed ordinary server ticks (1-1200); preflight both snapshots",
     )
     build_options(command)
     command.set_defaults(handler=verify)

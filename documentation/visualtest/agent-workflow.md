@@ -84,7 +84,7 @@ does not imply that mutable geographic input bytes match the earlier preview.
 Only request real block diagnostics if the finer result leaves a concrete
 question. Returned verification arguments are suggestions; plan 12's `verify`
 runner foundation is installed separately; cave geometry, paired aquifer
-observations, vegetation and structures are installed, while other scientific probes remain unavailable
+observations, vegetation, structures and timed fluids are installed, while water placement remains unavailable
 until their measurement plans ship. No query or report action
 launches a server, probes missing evidence or requests a screenshot.
 

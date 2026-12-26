@@ -76,8 +76,7 @@ containment.
 This is a geometric test. A route establishes neither actual flow nor water loss
 over time. Ocean repair and inland placement use different propagation rules;
 the snapshot cannot identify the generation phase that formed an opening.
-[Timed fluid observations](../visualtest-expansion/17-fluid-updates.md) remain a
-separate feature.
+[Timed fluid observations](fluid-updates.md) provide a separate opt-in measurement.
 
 ## Retained evidence
 

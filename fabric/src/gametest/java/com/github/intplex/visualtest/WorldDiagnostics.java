@@ -37,6 +37,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.material.FlowingFluid;
 
 /** Generated-state observations. Only snapshot touches Minecraft; write consumes owned immutable values. */
 final class WorldDiagnostics {
@@ -72,6 +73,69 @@ final class WorldDiagnostics {
     }
     record FluidInterval(int minY, int maxYExclusive, String blockId, String fluidId,
                          boolean source, int amount, boolean waterlogged) { }
+    /** Timed endpoint states retain dry blocks and the falling property independently of rendered height. */
+    record TimedFluidState(String blockId, String fluidId, boolean source, int amount, boolean waterlogged, Boolean falling) { }
+    record TimedFluidColumn(int x, int z, Integer effectiveSolidTopY, Integer mappedWaterSurfaceY,
+                            boolean waterDataComplete, int[] runs) {
+        TimedFluidColumn { runs = runs.clone(); }
+        @Override public int[] runs() { return runs.clone(); }
+    }
+    record TimedFluidSnapshot(JsonObject metadata, List<TimedFluidState> states, List<TimedFluidColumn> columns) {
+        TimedFluidSnapshot { metadata = metadata.deepCopy(); states = List.copyOf(states); columns = List.copyOf(columns); }
+        @Override public JsonObject metadata() { return metadata.deepCopy(); }
+    }
+    record FluidModel(Integer effectiveSolidTopY, Integer mappedWaterSurfaceY, boolean waterDataComplete) { }
+
+    static TimedFluidState timedFluidState(String blockId, String fluidId, boolean empty, boolean source,
+                                          int amount, Boolean falling) {
+        boolean water = "minecraft:water".equals(fluidId) || "minecraft:flowing_water".equals(fluidId);
+        return new TimedFluidState(blockId, empty ? null : fluidId, !empty && source, empty ? 0 : amount,
+            !empty && water && !"minecraft:water".equals(blockId), empty ? null : falling);
+    }
+
+    /** Only this method reads blocks. Both endpoints use the same frozen mapped-band references. */
+    static TimedFluidSnapshot snapshotFluids(net.minecraft.server.MinecraftServer server, JsonObject metadata,
+                                             Map<Long, FluidModel> model) {
+        var level = server.overworld();
+        if (!server.isSameThread() || server.getTickCount() != metadata.get("tick").getAsInt()
+                || level.getGameTime() != metadata.get("gameTime").getAsLong())
+            throw new IllegalStateException("Fluid snapshot differs from common server phase");
+        int minY = metadata.get("minY").getAsInt(), maxY = metadata.get("maxYExclusive").getAsInt();
+        if (minY != level.getMinY() || maxY != level.getMinY() + level.getHeight())
+            throw new IllegalArgumentException("Actual fluid dimension differs from preflight");
+        JsonObject bounds = metadata.getAsJsonObject("blockBounds");
+        Map<TimedFluidState, Integer> palette = new LinkedHashMap<>();
+        Map<BlockState, TimedFluidState> stateCache = new IdentityHashMap<>();
+        List<TimedFluidColumn> columns = new ArrayList<>(metadata.get("columnCount").getAsInt());
+        BlockPos.MutableBlockPos position = new BlockPos.MutableBlockPos();
+        for (int z = caveInteger(bounds, "minZ"); z < caveInteger(bounds, "maxZExclusive"); z++)
+            for (int x = caveInteger(bounds, "minX"); x < caveInteger(bounds, "maxXExclusive"); x++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(Math.floorDiv(x, 16), Math.floorDiv(z, 16));
+                requireFull(chunk, x, z);
+                CaveRuns runs = new CaveRuns(minY, maxY);
+                for (int y = minY; y < maxY; y++) {
+                    BlockState block = chunk.getBlockState(position.set(x, y, z));
+                    TimedFluidState state = stateCache.computeIfAbsent(block, value -> {
+                        var fluid = value.getFluidState();
+                        return timedFluidState(BuiltInRegistries.BLOCK.getKey(value.getBlock()).toString(),
+                            BuiltInRegistries.FLUID.getKey(fluid.getType()).toString(), fluid.isEmpty(),
+                            !fluid.isEmpty() && fluid.isSource(), fluid.isEmpty() ? 0 : fluid.getAmount(),
+                            fluid.hasProperty(FlowingFluid.FALLING) ? fluid.getValue(FlowingFluid.FALLING) : null);
+                    });
+                    Integer index = palette.get(state);
+                    if (index == null) {
+                        if (palette.size() >= 4096) throw new IllegalArgumentException("Fluid palette exceeds budget");
+                        index = palette.size(); palette.put(state, index);
+                    }
+                    runs.accept(y, index);
+                }
+                FluidModel reference = model.get(net.minecraft.world.level.ChunkPos.asLong(x, z));
+                if (reference == null) throw new IllegalArgumentException("Fluid model reference is missing");
+                columns.add(new TimedFluidColumn(x, z, reference.effectiveSolidTopY(), reference.mappedWaterSurfaceY(),
+                    reference.waterDataComplete(), runs.finish()));
+            }
+        return new TimedFluidSnapshot(metadata, new ArrayList<>(palette.keySet()), columns);
+    }
     record Column(int x, int z, Integer visibleY, String visibleBlockId, boolean visibleHasFluid,
                   Integer groundY, String groundBlockId, boolean unknownGround, String surfaceWater,
                   Integer waterTopY, Boolean waterSource, Integer waterAmount, Integer iceY,

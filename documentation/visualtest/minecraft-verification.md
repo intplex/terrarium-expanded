@@ -9,10 +9,10 @@ backend without a display, GPU or graphical client.
 The runner includes [cave drainage geometry](cave-drainage.md) through `--caves`
 and [paired aquifer observations](aquifer-behavior.md) through `--aquifers`,
 plus [placed vegetation](vegetation.md) through `--vegetation` and
-[actual structure starts](structures.md) through `--structures`.
-The other scientific measurements remain in
-[plans 17–18](../visualtest-expansion/README.md#choose-one-feature) and reject
-before launch. The private synthetic observers exercise the real server lifecycle;
+[actual structure starts](structures.md) through `--structures`, and
+[timed fluid observations](fluid-updates.md) through `--fluid-ticks N`.
+Water placement remains in [plan 18](../visualtest-expansion/18-water-placement.md)
+and rejects before launch. The private synthetic observers exercise the real server lifecycle;
 they do not measure terrain or prove preview accuracy. See
 [implementation verification](../visualtest-expansion/12-minecraft-verification.md#implementation-verification--2026-12-20)
 for measured acceptance and remaining environments.
@@ -38,7 +38,7 @@ and pending measurements before launching Gradle or Minecraft:
 | `--aquifers` | `aquifers` | Installed: [paired aquifer control](aquifer-behavior.md) |
 | `--vegetation` | `vegetation` | Installed: [placed vegetation](vegetation.md) |
 | `--structures` | `structures` | Installed: [actual structure starts](structures.md) |
-| `--fluid-ticks N` | `fluid-updates` | [Timed fluid observations](../visualtest-expansion/17-fluid-updates.md) |
+| `--fluid-ticks N` | `fluid-updates` | Installed: [timed fluid observations](fluid-updates.md), 1–1,200 elapsed ticks |
 
 Unknown probes, screenshots, live review and client backend arguments are
 rejected. A missing observation never activates a producer. `preview`,
@@ -69,7 +69,8 @@ edge-censored same-type neighbor distances.
 The runner creates one primary world, plus one sequential fresh control only
 when `--aquifers` is selected. The control inverts only `generation.aquifers`
 and runs only the aquifer observer; all other selected probes observe the
-primary. Timed fluid observation remains unavailable.
+primary. Fluid capture preflights two full-height snapshots and retains exact
+end-tick clocks plus per-chunk ticking coverage; see [limits](fluid-updates.md).
 
 The runner prints scored columns, requested chunks including halo, expected
 world count and tick budget before execution. Minecraft may also generate spawn
@@ -127,6 +128,9 @@ timing uncertainty. Vegetation joins the measured ground, visible height and
 generated surface biome to plant categories during one top-down column scan.
 Structures copy valid deduplicated starts and inclusive bounding boxes from the
 same completed footprint, retaining the actual generation switches.
+Timed fluids capture at T and T+N in the same phase, with FULL and block-ticking
+coverage checked on every intervening tick. Their encoding and maps wait until
+the interval has ended. Lost eligibility leaves affected claims unresolved.
 Synthetic
 acceptance can combine two observers in this one primary world.
 

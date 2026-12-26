@@ -18,7 +18,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `render PREVIEW --output DIR` | Verify stored numeric planes and redraw selected layers with the offline map viewer using Python only |
 | `compare BEFORE AFTER --output DIR` | Verify and compare retained preview grids offline; `--allow-change` declares exact intended edits and `--require-controlled` enforces attribution |
 | `inspect BUNDLE` | Query retained numbers as one JSON object; select points, transects, rectangles or ranked leads, with pinned continuation and explicit checks |
-| `verify PREVIEW --block-bounds ... --output DIR FLAGS` | Opt-in dedicated-server cave geometry, paired aquifer observations, placed vegetation and actual structure starts; pending scientific flags reject before launch |
+| `verify PREVIEW --block-bounds ... --output DIR FLAGS` | Opt-in dedicated-server cave geometry, paired aquifers, vegetation, structures and timed fluids; pending scientific flags reject before launch |
 | `capture --run PATH --request JSON` | Request a real screenshot in an active review |
 | `finish --run PATH` | Save and close an active review normally |
 | `analyze --run PATH --finding-id ...` | Explain retained terrain by component; optional `--case`, `--geography` and `--expectations` add focused analysis |
@@ -52,6 +52,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `lib/verification_aquifers.py` | Sequential primary/control derivation, paired lifecycle evidence and experiment publication |
 | `lib/vegetation.py` | Bounded lossless vegetation rows, recomputed cover denominators, north-up maps and coordinate observations |
 | `lib/structures.py` | Validated start census, independent box intersections, same-type halo neighbors and north-up overlay |
+| `lib/fluid_updates.py` | Validated time-separated fluid intervals, exact voxel transitions, ticking coverage and signed wet-cell maps |
 | `java/`, `common/src/preview/java/` | Shared test-tool scenario resolution and standalone worker; excluded from production JARs |
 | `lib/outcomes.py` | Separate component explanations, supported metrics and explicit expectation evaluation |
 | `lib/geography.py` | Opt-in structure-masked discontinuities, mapped plateaus, documented shoreline classification and derived figures |
@@ -71,7 +72,7 @@ work at 262,144 retained cells and returned pages at 1,000 records. Local report
 viewers can copy PowerShell or POSIX sh point-query commands; those commands
 remain suggestions until explicitly run. Verification/parity fixture readers
 do not install scientific measurements. The verification runner, cave
-geometry, paired aquifer observations, vegetation and structures are installed; other scientific probe producers remain pending plans 17–18, and parity
+geometry, paired aquifer observations, vegetation, structures and timed fluids are installed; water placement remains pending plan 18, and parity
 production remains pending plan 19.
 
 The [Minecraft verification guide](../../documentation/visualtest/minecraft-verification.md)
@@ -83,7 +84,9 @@ with only the aquifer toggle inverted. `--vegetation` captures
 [placed plants and canopy heights](../../documentation/visualtest/vegetation.md)
 above the existing accepted ground policy. `--structures` observes
 [actual starts and crossing boxes](../../documentation/visualtest/structures.md)
-under retained structure generation and village settings. Other scientific flags reject before launch.
+under retained structure generation and village settings. `--fluid-ticks N` captures
+[fluid endpoints](../../documentation/visualtest/fluid-updates.md) across 1–1,200
+ordinary elapsed server ticks. Other scientific flags reject before launch.
 Private synthetic lifecycle acceptance uses
 `tests/check_verification_server.py` and an existing accepted EULA to launch one
 fresh dedicated server; it cannot establish a terrain conclusion. The
@@ -91,8 +94,9 @@ fresh dedicated server; it cannot establish a terrain conclusion. The
 `fabric/src/serverVisualTest/`. Requested observers share the
 `server-post-tick-after-full-v1` phase with FULL chunks and held tickets, before
 rendering/serialization. Aquifer capture uses that initial phase in both worlds;
-other requested observers run only on the primary. Timed fluids await their
-measurement plan. Ordinary map-only and diagnostic runs retain their existing
+other requested observers run only on the primary. Timed fluids retain both
+endpoint clocks and per-chunk ticking coverage before encoding or maps.
+Ordinary map-only and diagnostic runs retain their existing
 observer behavior.
 
 The [preview guide](../../documentation/visualtest/java-preview.md),

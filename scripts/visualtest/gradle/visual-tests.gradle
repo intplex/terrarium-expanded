@@ -151,6 +151,22 @@ sourceSets.test {
     runtimeClasspath += sourceSets.gametest.compileClasspath
 }
 def verificationProperty = providers.gradleProperty('visualTestVerificationRequest')
+// Budget the requested simulation separately from generation/rendering. This is
+// a disposable server operation deadline, unrelated to user question prompts.
+int verificationFluidTicks = 0
+if (verificationProperty.isPresent()) {
+    def requestFile = rootProject.file(verificationProperty.get())
+    if (!requestFile.isFile()) throw new GradleException("Verification request does not exist: ${requestFile}")
+    def requestedTicks = new JsonSlurper().parse(requestFile).fluidTicks
+    try {
+        verificationFluidTicks = requestedTicks == null ? 0 : new BigDecimal(requestedTicks.toString()).intValueExact()
+    } catch (Exception invalid) {
+        throw new GradleException('Verification fluidTicks must be an integer from 0 to 1200', invalid)
+    }
+    if (verificationFluidTicks < 0 || verificationFluidTicks > 1200) {
+        throw new GradleException('Verification fluidTicks must be an integer from 0 to 1200')
+    }
+}
 def runIdProperty = providers.gradleProperty('visualTestRunId')
 if (runIdProperty.isPresent() && (!verificationProperty.isPresent() || !(runIdProperty.get() ==~ /[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}/))) {
     throw new GradleException('visualTestRunId requires an explicit verification request and a bounded filesystem-safe ID')
@@ -220,6 +236,7 @@ sourceSets {
         java.include 'com/github/intplex/visualtest/AquiferProbe.java'
         java.include 'com/github/intplex/visualtest/VegetationProbe.java'
         java.include 'com/github/intplex/visualtest/StructuresProbe.java'
+        java.include 'com/github/intplex/visualtest/FluidUpdatesProbe.java'
         java.include 'com/github/intplex/visualtest/AquiferSourceBootstrap.java'
         java.include 'com/github/intplex/earth/terrain/SourceInputInventory.java'
         compileClasspath += sourceSets.gametest.compileClasspath
@@ -647,7 +664,7 @@ tasks.matching { it.name in ['runClientGameTest', 'runVisualTestServer'] }.confi
     maxHeapSize = '4G'
     // A deliberately active review ends only through its finish request or owning runner.
     if (!liveReview) {
-        timeout = Duration.ofMinutes(15)
+        timeout = Duration.ofMinutes(15).plusMillis(verificationFluidTicks * 50L)
     }
     finalizedBy finishRun
     doFirst {
@@ -693,6 +710,8 @@ tasks.matching { it.name in ['runClientGameTest', 'runVisualTestServer'] }.confi
             scenario_source: scenarioFile?.absolutePath,
             mode: regionMode ? 'region-review' : 'foundation',
             live_review: liveReview,
+            fluid_ticks: verificationFluidTicks,
+            launcher_wall_budget_seconds: liveReview ? null : 900 + verificationFluidTicks / 20.0,
             evidence_mode: providers.gradleProperty('visualTestMapOnly').getOrElse('false').toBoolean() ? 'maps' : 'diagnostics',
             screenshots_requested: providers.gradleProperty('visualTestScreenshots').getOrElse('true').toBoolean(),
             structures_override: structuresProperty.isPresent() ? structuresProperty.get().toBoolean() : null,
