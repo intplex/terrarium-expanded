@@ -60,7 +60,7 @@
         "blockBounds": { "$ref": "#/$defs/bounds" }, "sample": { "$ref": "#/$defs/point" },
         "queryArgv": { "type": "array", "items": { "type": "string" } }, "executesAutomatically": { "const": false },
         "nextStep": { "enum": ["finer-sampling-first", "explicit-verification"] },
-        "blocksPerPixel": { "const": 1 }, "integrationStatus": { "const": "pending-plan-12" },
+        "blocksPerPixel": { "const": 1 }, "integrationStatus": { "const": "available" },
         "verificationArguments": { "type": "array", "items": { "type": "string" } }, "explanation": { "type": "string" }
       }
     },

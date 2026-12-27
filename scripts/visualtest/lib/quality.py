@@ -220,22 +220,22 @@ class QualityRenderer:
 
         raster = ReliefRaster.from_tiles(tiles, block_bounds)
         samples = raster.width * raster.height
-        categories = ["pending"] * samples if detailed else None
+        categories = ["pending"] * samples if detailed else []
         reasons = (
             [["no attempted tile retained at this sample"] for _ in range(samples)]
             if detailed
-            else None
+            else []
         )
-        recovery = ["unclassified"] * samples if detailed else None
+        recovery = ["unclassified"] * samples if detailed else []
         observations = {}
-        observation_links = [None] * samples if detailed else None
+        observation_links: list[str | None] = [None] * samples if detailed else []
         counts = Counter({"pending": samples})
         recovery_counts = Counter({"unclassified": samples})
         colors = {
             stop["category"]: bytes.fromhex(stop["color"][1:]) + b"\xff"
             for stop in COVERAGE_STOPS
         }
-        pixels = bytearray(colors["pending"] * samples) if not detailed else None
+        pixels = bytearray(colors["pending"] * samples) if not detailed else bytearray()
         recovery_pixels = None
         recovery_colors = {
             stop["category"]: (
@@ -287,7 +287,7 @@ class QualityRenderer:
                 else None
             )
             provenance_ref = quality.get("provenanceReference")
-            if detailed and provenance_ref:
+            if raw_quality is not None and provenance_ref:
                 raw_quality["provenance"] = provenance_ref
             if detailed:
                 records.append(
@@ -472,16 +472,16 @@ class QualityRenderer:
             ),
         )
         if overlay:
+            overlay_pixels = (
+                _pixels(recovery, RECOVERY_STOPS, 210) if detailed else recovery_pixels
+            )
+            assert overlay_pixels is not None
             write_new(
                 output / overlay,
                 rgba_png(
                     raster.width,
                     raster.height,
-                    (
-                        _pixels(recovery, RECOVERY_STOPS, 210)
-                        if detailed
-                        else recovery_pixels
-                    ),
+                    overlay_pixels,
                 ),
             )
         write_new(

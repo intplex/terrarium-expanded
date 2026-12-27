@@ -1,0 +1,2 @@
+# The visualtest CLI and offline analysis use the Python 3.11+ standard library.
+# No third-party runtime packages are required.

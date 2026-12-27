@@ -18,7 +18,7 @@ def resolve_backend(requested="auto", *, screenshots=False, live=False):
     )
 
 
-def backend_identity(document):
+def backend_identity(document) -> dict[str, str]:
     """Old plans and evidence retain their original client behavior."""
     present = [name in document for name in BACKEND_FIELDS]
     if not any(present):
@@ -38,7 +38,7 @@ def backend_identity(document):
     return dict(zip(BACKEND_FIELDS, (requested, resolved)))
 
 
-def verify_backend_identity(expected, *producers):
+def verify_backend_identity(expected, *producers) -> dict[str, str]:
     """Require explicit identity for new runs; keep old client evidence readable."""
     identity = backend_identity(expected)
     explicit = any(name in expected for name in BACKEND_FIELDS)

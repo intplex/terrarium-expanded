@@ -352,7 +352,7 @@ def _source_column_connected(volume, x, z, lower, upper):
     for y in range(lower, upper + 1):
         index = volume.index(x, y, z)
         cell = None if index is None else volume.cell(index)
-        if not _passable(cell) or cell["category"] != "plain-water":
+        if cell is None or not _passable(cell) or cell["category"] != "plain-water":
             return False
     return True
 
@@ -737,6 +737,7 @@ def analyze_volume(volume, *, max_visits=None, max_paths=MAX_PATHS):
             suffix_heads = array("i", [NO_HEAD]) * count
             suffix_predecessors = array("i", [-1]) * count
             marks = array("I", [0]) * count
+        assert suffix_predecessors is not None and marks is not None
         # Avoid a prefix which reaches the bed through the lower cavity first.
         # Other columns may dip beneath a dry roof and rise again.
         generation += 1

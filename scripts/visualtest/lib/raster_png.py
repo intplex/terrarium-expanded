@@ -19,7 +19,7 @@ def _chunk(kind: bytes, content: bytes) -> bytes:
     )
 
 
-def rgba_png(width: int, height: int, pixels: bytes) -> bytes:
+def rgba_png(width: int, height: int, pixels: bytes | bytearray) -> bytes:
     if width < 1 or height < 1 or len(pixels) != width * height * 4:
         raise ValueError("RGBA payload does not match its image dimensions")
     stride = width * 4

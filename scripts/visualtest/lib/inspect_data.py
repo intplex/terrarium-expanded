@@ -15,6 +15,8 @@ from pathlib import Path
 import re
 import sys
 import zlib
+from typing import Any
+
 
 from preview_bundle import (
     BASE_FIELDS,
@@ -205,7 +207,7 @@ def _regional(root, index, selection):
             ("sampleWindow", owner["sampleWindow"]),
             ("blockBounds", owner["bounds"]),
             ("blocksPerPixel", grid["blocksPerPixel"]),
-            ("scenarioSha256", scenario_ref["sha256"]),
+            ("scenarioSha256", plan["scenario"]["sha256"]),
             ("layers", plan.get("layers")),
             ("codeIdentity", plan.get("codeIdentity")),
             ("sourceProvenance", False),
@@ -301,7 +303,7 @@ def _regional(root, index, selection):
             raise ValueError("Regional worker did not retain input identities")
         for input_reference in inputs.values():
             verify_reference(attempt_root, input_reference)
-        if inputs["scenario"]["sha256"] != scenario_ref["sha256"]:
+        if inputs["scenario"]["sha256"] != plan["scenario"]["sha256"]:
             raise ValueError("Regional worker scenario differs from the frozen plan")
         effective = read_json(
             verify_reference(attempt_root, inputs["effectiveSettings"])
@@ -678,6 +680,8 @@ class InspectionSource:
         return cached
 
     def _comparison_arrays(self, name):
+        if self._comparison is None:
+            raise ValueError("Comparison arrays require a comparison bundle")
         if name not in self._cache:
             metadata = self._comparison[name]
             count = self.grid["width"] * self.grid["height"]
@@ -723,7 +727,7 @@ class InspectionSource:
             self._comparison_cache_bytes += retained_bytes
         return self._cache[name]
 
-    def cell(self, column, row, fields=None):
+    def cell(self, column, row, fields=None) -> dict[str, Any]:
         if (
             type(column) is not int
             or type(row) is not int
@@ -734,7 +738,7 @@ class InspectionSource:
         names = list(self.fields) if fields is None else list(fields)
         bounds, spacing = self.grid["blockBounds"], self.grid["blocksPerPixel"]
         x0, z0 = bounds["minX"] + column * spacing, bounds["minZ"] + row * spacing
-        result = dict(
+        result: dict[str, Any] = dict(
             cell=dict(
                 column=column,
                 row=row,
@@ -891,7 +895,7 @@ def load_source(path, block_bounds=None):
             dict(
                 tile.receipt["grid"],
                 blockBounds=tile.receipt["blockBounds"],
-                zoom=tile.settings["zoom"],
+                zoom=tile.effective_settings()["zoom"],
             )
         )
         owner = dict(

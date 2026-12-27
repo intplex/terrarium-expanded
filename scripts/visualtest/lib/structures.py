@@ -218,8 +218,7 @@ def _generation(generation, starts, requested=None):
     for policy in policies:
         if not isinstance(policy, dict):
             raise ValueError("Invalid resolved structure policy")
-        name = policy.get("id")
-        _key(dict(id=name, startChunkX=0, startChunkZ=0))
+        name = _key(dict(id=policy.get("id"), startChunkX=0, startChunkZ=0))[0]
         if name in seen:
             raise ValueError("Duplicate resolved structure policy")
         seen.add(name)
@@ -278,6 +277,7 @@ def _source(retained, reference, expected_path):
 def load_evidence(retained, evidence, request, receipt):
     if (
         not isinstance(evidence, dict)
+        or type(evidence.get("schemaVersion")) is not int
         or evidence.get("schemaVersion") != 1
         or evidence.get("kind") != "structures-evidence"
         or evidence.get("policyVersion") != POLICY_VERSION
@@ -299,7 +299,7 @@ def load_evidence(retained, evidence, request, receipt):
         integer(evidence.get(field), "structure " + field, 0, (1 << 63) - 1)
     path = _source(retained, evidence.get("startRecords"), "data/structures.json")
     document = read_json(path, max_bytes=MAX_BYTES)
-    if document.get("schemaVersion") != 1:
+    if type(document.get("schemaVersion")) is not int or document.get("schemaVersion") != 1:
         raise ValueError("Unsupported structure-start record schema")
     for key in (
         "policyVersion",

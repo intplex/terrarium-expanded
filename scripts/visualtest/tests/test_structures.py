@@ -221,6 +221,8 @@ class StructuresTests(unittest.TestCase):
     def test_invalid_start_bad_flags_and_outside_footprint_fail(self):
         evidence = self.install([start(0, 0)])
         edits = [
+            lambda d: d.update(schemaVersion=True),
+            lambda d: d.update(schemaVersion=1.0),
             lambda d: d["starts"][0].update(valid=False),
             lambda d: d["starts"][0].update(startInsideInterior=False),
             lambda d: d["starts"][0].update(intersectsInterior=False),

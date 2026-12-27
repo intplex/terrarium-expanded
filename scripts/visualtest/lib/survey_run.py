@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 import uuid
+from typing import Any
 
 from console import ConsoleFilter, output_level
 from backends import (
@@ -218,6 +219,7 @@ def _command(arguments, log, on_line=None, on_start=None):
         )
         if on_start:
             on_start(process.pid)
+        assert process.stdout is not None
         try:
             for line in process.stdout:
                 stream.write(line)
@@ -615,7 +617,7 @@ def _record_host_interruption(directory, record, tile, plan_digest):
         != _path(directory, tile["scenarioPath"])
     ):
         raise ValueError("Interrupted launch request differs from its owned scenario")
-    review = documents.get("review-session.json")
+    review = documents.get("review-session.json", {})
     if "review-session.json" in documents and (
         review.get("parentRunId") != identifier or _pid_alive(review.get("processId"))
     ):
@@ -824,6 +826,7 @@ def execute_survey(
         completed = 0
         checked_backend = False
         for tile in selected:
+            run: Path | None = None
             identifier = tile["id"]
             previous = progress["tiles"].get(identifier)
             if previous and previous.get("state") == "complete":
@@ -896,7 +899,7 @@ def execute_survey(
                             if key != "attempts"
                         }
                     )
-                record = {
+                record: dict[str, Any] = {
                     "state": "in_progress",
                     "startedAt": _now(),
                     "scenarioSha256": tile["scenarioSha256"],
@@ -981,6 +984,8 @@ def execute_survey(
                     continue
                 run, passed = _inspect_or_closed_failure(directory, record, tile)
                 passed = passed and outcome["exitCode"] == 0
+            if run is None:
+                raise ValueError("Survey tile has no inspected producer run")
             completed += 1
             _component(
                 record,
@@ -1052,11 +1057,11 @@ def execute_survey(
                 )
             save()
             if tile_options["export"]:
+                destination = directory / "maps" / record["runId"]
                 try:
                     if maps and passed:
                         from map_retention import export_map_run, verify_map_export
 
-                        destination = directory / "maps" / record["runId"]
                         if destination.exists():
                             verify_map_export(destination)
                         else:

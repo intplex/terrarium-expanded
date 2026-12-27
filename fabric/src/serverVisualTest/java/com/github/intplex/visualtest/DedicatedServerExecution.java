@@ -1,7 +1,10 @@
 package com.github.intplex.visualtest;
 
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -25,15 +28,26 @@ final class DedicatedServerExecution implements ServerExecution {
     @Override
     public <T> T compute(Function<MinecraftServer, T> operation) {
         requireCoordinator();
+        long remaining = endNanos - System.nanoTime();
+        if (remaining <= 0) throw new IllegalStateException("Dedicated visual-test wall deadline expired");
+        return awaitOperation(server.submit(() -> operation.apply(server)), remaining);
+    }
+
+    /** Abandoned queued work must not run after the coordinator starts failure cleanup. */
+    static <T> T awaitOperation(CompletableFuture<T> operation, long remainingNanos) {
         try {
-            long remaining = endNanos - System.nanoTime();
-            if (remaining <= 0) throw new IllegalStateException("Dedicated visual-test wall deadline expired");
-            return server.submit(() -> operation.apply(server)).get(remaining, TimeUnit.NANOSECONDS);
+            return operation.get(remainingNanos, TimeUnit.NANOSECONDS);
         } catch (InterruptedException interrupted) {
+            operation.cancel(false);
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Interrupted waiting for Minecraft's server thread", interrupted);
-        } catch (Exception failure) {
-            Throwable cause = failure instanceof java.util.concurrent.ExecutionException ? failure.getCause() : failure;
+        } catch (TimeoutException expired) {
+            // Never interrupt Minecraft's shared server thread. Cancellation prevents
+            // an unstarted CompletableFuture supplier from running when its queue drains.
+            operation.cancel(false);
+            throw new IllegalStateException("Dedicated visual-test wall deadline expired", expired);
+        } catch (ExecutionException failure) {
+            Throwable cause = failure.getCause();
             if (cause instanceof Error error) throw error;
             if (cause instanceof RuntimeException runtime) throw runtime;
             throw new IllegalStateException("Server-thread operation failed", cause);

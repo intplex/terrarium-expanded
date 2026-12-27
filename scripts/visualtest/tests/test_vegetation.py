@@ -227,6 +227,8 @@ class VegetationTests(unittest.TestCase):
 
     def test_corrupt_rows_and_policies_reject(self):
         cases = [
+            lambda d: d.update(schemaVersion=True),
+            lambda d: d.update(schemaVersion=1.0),
             lambda d: d["columns"].pop(),
             lambda d: d["columns"].reverse(),
             lambda d: d["columns"][0].update(x=True),

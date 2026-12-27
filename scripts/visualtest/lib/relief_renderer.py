@@ -125,7 +125,7 @@ class ReliefRenderer:
             if heads is not None:
                 heads.append(head)
             if depths is not None:
-                depths.append(head - bed if head is not None else None)
+                depths.append(head - bed if head is not None and bed is not None else None)
             if stored is not None and head is None:
                 suppressed += 1
                 if not minimum <= stored < build_max:
@@ -204,6 +204,7 @@ class ReliefRenderer:
             ).encode("utf-8"),
         )
         if write_inspector:
+            assert document is not None
             write_new(
                 output / f"{self.name}.html", relief_html(document).encode("utf-8")
             )

@@ -1,9 +1,9 @@
 # Inspection result fixture contract v1
 
-These synthetic records exercise offline readers for the proposed parity and
+These synthetic records exercise offline readers for the parity and
 verification producers. They do not certify producer interoperability or contain
-observations from a generated Minecraft world. Plans 12 and 19 must retain their
-own integration acceptance before claiming support.
+observations from a generated Minecraft world. Producer integration acceptance
+must use independently retained generated-world observations.
 
 `verification/verification.json` uses `kind: terrain-verification` (the reader
 also accepts `verification`); `parity/parity.json` uses `kind: preview-parity`.

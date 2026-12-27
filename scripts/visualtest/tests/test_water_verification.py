@@ -59,7 +59,7 @@ class WaterCliTests(unittest.TestCase):
             cli.main(["verify", "--help"])
         help_text = output.getvalue()
         self.assertIn("Compare mapped water bands", help_text)
-        self.assertNotIn("pending plan 18", help_text)
+        self.assertNotIn("pending", help_text)
 
 
 class WaterVerificationTests(unittest.TestCase):

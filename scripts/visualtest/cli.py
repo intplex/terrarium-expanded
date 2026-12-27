@@ -433,6 +433,14 @@ def render(args: argparse.Namespace) -> int:
 
 def check(args: argparse.Namespace) -> int:
     """Run local maintenance checks without creating a Minecraft world."""
+    if args.group in ("all", "lint"):
+        for command in (
+            [sys.executable, "-m", "ruff", "check", "scripts/visualtest"],
+            [sys.executable, "-m", "pyright", "--project", "pyproject.toml"],
+        ):
+            result = execute(command)
+            if result:
+                return result
     if args.group in ("all", "python"):
         result = execute(
             [
@@ -1275,7 +1283,7 @@ def parser() -> argparse.ArgumentParser:
     )
     command.add_argument(
         "--group",
-        choices=("all", "python", "powershell", "gradle"),
+        choices=("all", "lint", "python", "powershell", "gradle"),
         default="all",
         help="Check group (default: all); uses local fixtures, never Minecraft",
     )

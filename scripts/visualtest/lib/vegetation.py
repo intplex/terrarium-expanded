@@ -7,6 +7,7 @@ from html import escape
 import json
 import shutil
 import zlib
+from typing import Any
 
 from preview import atomic_json
 from preview_bundle import (
@@ -51,7 +52,7 @@ CANOPY_STOPS = (
 )
 
 
-def preflight(bounds, min_y, max_y_exclusive):
+def preflight(bounds, min_y, max_y_exclusive) -> dict[str, Any]:
     bounds = block_bounds(bounds)
     lo = integer(min_y, "vegetation minimum Y", -32768, 32767)
     hi = integer(max_y_exclusive, "vegetation maximum Y", lo + 1, 32768)
@@ -157,6 +158,7 @@ def decode_columns(document):
     """Validate complete scored coverage and every retained column invariant."""
     if (
         not isinstance(document, dict)
+        or type(document.get("schemaVersion")) is not int
         or document.get("schemaVersion") != 1
         or document.get("kind") != "vegetation-columns-v1"
         or document.get("policyVersion") != POLICY_VERSION
@@ -379,6 +381,7 @@ def load_columns(path, *, expected_sha256=None):
 def load_evidence(retained, evidence, request, receipt):
     if (
         not isinstance(evidence, dict)
+        or type(evidence.get("schemaVersion")) is not int
         or evidence.get("schemaVersion") != 1
         or evidence.get("kind") != "vegetation-evidence"
         or evidence.get("policyVersion") != POLICY_VERSION
@@ -522,7 +525,7 @@ def write_analysis(output, retained, probe_dir, evidence, request, receipt, resu
         path = probe_dir / (name + ".png")
         write_new(filesystem_path(path), rgba_png(width, height, pixels))
         paths.append(path)
-    legend = dict(
+    legend: dict[str, Any] = dict(
         schemaVersion=1,
         kind="vegetation-map-legend",
         policyVersion=POLICY_VERSION,

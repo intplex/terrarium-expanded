@@ -1,4 +1,4 @@
-"""Bounded, lossless preview v1 reader shared by CLI and future renderers.
+"""Bounded, lossless preview v1 reader shared by the CLI and map renderers.
 
 No reader starts a producer. Files are checked against immutable receipts before
 they are offered to a layer; gzip decoding never exceeds the declared grid.
@@ -14,7 +14,7 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import struct
-from typing import Iterator
+from typing import Any, Iterator
 import zlib
 
 BOUND_KEYS = ("minX", "minZ", "maxXExclusive", "maxZExclusive")
@@ -91,7 +91,7 @@ def _finite_tree(value):
             _finite_tree(child)
 
 
-def read_json(path: Path, max_bytes: int = 4 * 1024 * 1024) -> dict:
+def read_json(path: Path, max_bytes: int = 4 * 1024 * 1024) -> dict[str, Any]:
     file_path = filesystem_path(path)
     if file_path.stat().st_size > max_bytes:
         raise ValueError(f"Preview JSON exceeds {max_bytes} bytes: {path}")
@@ -106,7 +106,7 @@ def read_json(path: Path, max_bytes: int = 4 * 1024 * 1024) -> dict:
     return value
 
 
-def entry(document: dict, kind: str) -> None:
+def entry(document: dict[str, Any], kind: str) -> None:
     if (
         type(document.get("schemaVersion")) is not int
         or document["schemaVersion"] != 1
@@ -124,7 +124,7 @@ def integer(value, label: str, minimum: int, maximum: int) -> int:
     return value
 
 
-def block_bounds(value: dict, *, max_extent: int = 512) -> dict:
+def block_bounds(value: object, *, max_extent: int = 512) -> dict[str, int]:
     if not isinstance(value, dict) or set(value) != set(BOUND_KEYS):
         raise ValueError("Bounds require minX,minZ,maxXExclusive,maxZExclusive")
     for key in BOUND_KEYS:
@@ -141,7 +141,7 @@ def block_bounds(value: dict, *, max_extent: int = 512) -> dict:
 MAX_REGIONAL_SAMPLES = 16_777_216
 
 
-def regional_bounds(value: dict) -> dict:
+def regional_bounds(value: object) -> dict[str, int]:
     return block_bounds(value, max_extent=(1 << 31) - 1)
 
 
@@ -162,7 +162,9 @@ def _sample_range(lower, upper, spacing, count, owner_lower, owner_upper):
     return first_at_least(owner_lower), first_at_least(owner_upper)
 
 
-def tile_grid(receipt: dict) -> tuple[dict, dict, dict]:
+def tile_grid(
+    receipt: dict[str, Any],
+) -> tuple[dict[str, int], dict[str, int], dict[str, int]]:
     """Validate a retained tile's local shape and optional regional ownership."""
     bounds = block_bounds(receipt.get("blockBounds"))
     grid = receipt.get("grid")
@@ -248,10 +250,10 @@ def tile_grid(receipt: dict) -> tuple[dict, dict, dict]:
     return bounds, anchor, window
 
 
-def tile_axes(receipt: dict) -> tuple[list[int], list[int]]:
+def tile_axes(receipt: dict[str, Any]) -> tuple[list[int], list[int]]:
     _, anchor, window = tile_grid(receipt)
     spacing = receipt["grid"]["blocksPerPixel"]
-    return tuple(
+    axes = [
         [
             min(
                 anchor[f"max{axis}Exclusive"] - 1,
@@ -263,10 +265,11 @@ def tile_axes(receipt: dict) -> tuple[list[int], list[int]]:
             ("X", "minColumn", "maxColumnExclusive"),
             ("Z", "minRow", "maxRowExclusive"),
         )
-    )
+    ]
+    return axes[0], axes[1]
 
 
-def bundle_path(root: Path, relative: str) -> Path:
+def bundle_path(root: Path, relative: object) -> Path:
     if not isinstance(relative, str) or not relative or "\\" in relative:
         raise ValueError("Bundle paths must be nonempty relative POSIX paths")
     pure = PurePosixPath(relative)
@@ -296,7 +299,7 @@ def digest(path: Path) -> str:
     return result.hexdigest()
 
 
-def verify_reference(root: Path, reference: dict) -> Path:
+def verify_reference(root: Path, reference: object) -> Path:
     if not isinstance(reference, dict) or not SHA256.fullmatch(
         str(reference.get("sha256", ""))
     ):
@@ -310,7 +313,7 @@ def verify_reference(root: Path, reference: dict) -> Path:
 @dataclass(frozen=True)
 class VerifiedPlane:
     path: Path
-    metadata: dict
+    metadata: dict[str, Any]
     samples: int
 
     def iter_values(self) -> Iterator[int]:
@@ -350,11 +353,17 @@ class VerifiedPlane:
 
 @dataclass(frozen=True)
 class VerifiedTile:
-    receipt: dict
+    receipt: dict[str, Any]
     planes: dict[str, VerifiedPlane]
     # Present only after the worker's effective-settings receipt is verified.
-    settings: dict | None = None
-    quality: dict | None = None
+    settings: dict[str, Any] | None = None
+    quality: dict[str, Any] | None = None
+
+    def effective_settings(self) -> dict[str, Any]:
+        """Require the verified worker settings before interpreting model values."""
+        if self.settings is None:
+            raise ValueError("Tile has no verified effective settings")
+        return self.settings
 
     def sample_coordinates(self) -> Iterator[tuple[int, int]]:
         xs, zs = tile_axes(self.receipt)
@@ -363,7 +372,7 @@ class VerifiedTile:
                 yield x, z
 
 
-def verify_tile(root: Path, reference: dict) -> VerifiedTile:
+def verify_tile(root: Path, reference: object) -> VerifiedTile:
     receipt = read_json(verify_reference(root, reference))
     entry(receipt, "preview-tile")
     if receipt.get("status") != "complete":
@@ -479,7 +488,7 @@ def verify_tile(root: Path, reference: dict) -> VerifiedTile:
     return tile
 
 
-def _verify_biome_metadata(fields: dict) -> None:
+def _verify_biome_metadata(fields: dict[str, Any]) -> None:
     metadata = fields["biomeId"]
     validity = fields["biomeIdValid"]
     if (
@@ -601,7 +610,7 @@ def _verify_statistics(tile: VerifiedTile) -> None:
                 raise ValueError(f"Incorrect source completeness count: {key}")
 
 
-def _verify_effective_settings(settings: dict, scenario: dict) -> None:
+def _verify_effective_settings(settings: dict[str, Any], scenario: dict[str, Any]) -> None:
     """Effective receipts spell out defaults; omitted values are unavailable."""
     integer(settings.get("zoom"), "effective zoom", 8, 12)
     for name, expected in (("min_y", -64), ("height", 384), ("max_terrain_y", 319)):
@@ -693,7 +702,9 @@ def _verify_effective_settings(settings: dict, scenario: dict) -> None:
     )
 
 
-def verify_worker_result(root: Path, request: dict) -> tuple[dict, VerifiedTile]:
+def verify_worker_result(
+    root: Path, request: dict[str, Any],
+) -> tuple[dict[str, Any], VerifiedTile]:
     entry(request, "preview-request")
     if (
         type(request.get("blocksPerPixel")) is not int
@@ -820,7 +831,7 @@ def verify_worker_result(root: Path, request: dict) -> tuple[dict, VerifiedTile]
     )
 
 
-def read_preview(root: Path) -> tuple[dict, VerifiedTile]:
+def read_preview(root: Path) -> tuple[dict[str, Any], VerifiedTile]:
     """Load only a published, independently verified single-tile preview."""
     root = _resolved_path(Path(root))
     index = read_json(bundle_path(root, "preview.json"))
@@ -871,7 +882,7 @@ def read_preview(root: Path) -> tuple[dict, VerifiedTile]:
     return index, tile
 
 
-def read_regional_preview(root: Path) -> tuple[dict, list[VerifiedTile]]:
+def read_regional_preview(root: Path) -> tuple[dict[str, Any], list[VerifiedTile]]:
     """Verify a published regional index, preserving absent coverage as gaps.
 
     Receipt and payload references inside each attempt are relative to that
@@ -1009,7 +1020,7 @@ def read_regional_preview(root: Path) -> tuple[dict, list[VerifiedTile]]:
             ("sampleWindow", planned_tile["sampleWindow"]),
             ("blockBounds", planned_tile["bounds"]),
             ("blocksPerPixel", spacing),
-            ("scenarioSha256", scenario_ref["sha256"]),
+            ("scenarioSha256", plan["scenario"]["sha256"]),
             ("layers", plan.get("layers")),
             ("codeIdentity", plan.get("codeIdentity")),
             ("sourceProvenance", False),

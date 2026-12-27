@@ -131,7 +131,7 @@ def _inventory(root: Path, reference: dict, phase: str, identifier: str) -> dict
     return wrapper
 
 
-def verify_consumed_inventory(inventory: dict, phase: str) -> dict:
+def verify_consumed_inventory(inventory: object, phase: str) -> dict:
     """Validate the shared raw decoder inventory used by preview and Minecraft tools."""
     if not isinstance(inventory, dict):
         raise ValueError("Missing consumed source inventory")

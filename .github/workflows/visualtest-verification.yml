@@ -1,93 +1,76 @@
-name: Visualtest verification runner
+name: Visualtest checks
 
 on:
   pull_request:
     paths:
-      - ".github/workflows/visualtest-verification.yml"
+      - ".github/workflows/visualtest-*.yml"
       - "scripts/visualtest/**"
       - "fabric/**"
       - "common/**"
-      - "*.gradle"
+      - "datapacks/server-earth/**"
+      - "**/*.gradle"
       - "gradle/**"
-      - "documentation/visualtest-expansion/12-minecraft-verification.md"
-      - "documentation/visualtest-expansion/13-cave-drainage.md"
-      - "documentation/visualtest/cave-drainage.md"
-      - "documentation/visualtest-expansion/14-aquifer-behavior.md"
-      - "documentation/visualtest/aquifer-behavior.md"
-      - "documentation/visualtest-expansion/15-vegetation.md"
-      - "documentation/visualtest/vegetation.md"
-      - "documentation/visualtest-expansion/16-structures.md"
-      - "documentation/visualtest/structures.md"
-      - "documentation/visualtest-expansion/17-fluid-updates.md"
-      - "documentation/visualtest/fluid-updates.md"
-      - "documentation/visualtest-expansion/18-water-placement.md"
-      - "documentation/visualtest/water-placement.md"
+      - "gradlew*"
       - "gradle.properties"
+      - "pyproject.toml"
+      - "documentation/visualtest/**"
   push:
     paths:
-      - ".github/workflows/visualtest-verification.yml"
+      - ".github/workflows/visualtest-*.yml"
       - "scripts/visualtest/**"
       - "fabric/**"
       - "common/**"
-      - "*.gradle"
+      - "datapacks/server-earth/**"
+      - "**/*.gradle"
       - "gradle/**"
-      - "documentation/visualtest-expansion/13-cave-drainage.md"
-      - "documentation/visualtest/cave-drainage.md"
-      - "documentation/visualtest-expansion/14-aquifer-behavior.md"
-      - "documentation/visualtest/aquifer-behavior.md"
-      - "documentation/visualtest-expansion/15-vegetation.md"
-      - "documentation/visualtest/vegetation.md"
-      - "documentation/visualtest-expansion/16-structures.md"
-      - "documentation/visualtest/structures.md"
-      - "documentation/visualtest-expansion/17-fluid-updates.md"
-      - "documentation/visualtest/fluid-updates.md"
-      - "documentation/visualtest-expansion/18-water-placement.md"
-      - "documentation/visualtest/water-placement.md"
+      - "gradlew*"
       - "gradle.properties"
+      - "pyproject.toml"
+      - "documentation/visualtest/**"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: visualtest-verification-${{ github.event.pull_request.number || github.ref }}
+  group: visualtest-checks-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  synthetic-lifecycle:
+  python:
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.12"]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - name: Verify inputs, no-launch paths and lifecycle failures without Minecraft
-        run: python -m unittest discover -s scripts/visualtest/tests -p 'test_verification*.py' -v
-      - name: Verify bounded cave geometry, path replay and opt-in orchestration
-        run: python -m unittest discover -s scripts/visualtest/tests -p 'test_cave*.py' -v
-      - name: Verify aquifer modes, controlled identities and exact interval totals
-        run: python -m unittest discover -s scripts/visualtest/tests -p 'test_aquifer*.py' -v
-      - name: Verify vegetation cover, canopy alignment and retained coordinate observations
-        run: python -m unittest discover -s scripts/visualtest/tests -p 'test_vegetation*.py' -v
-      - name: Verify actual structure starts, crossing boxes and halo neighbors
-        run: python -m unittest discover -s scripts/visualtest/tests -p 'test_structures*.py' -v
-      - name: Verify exact fluid intervals, endpoint transitions and interrupted coverage
-        run: python -m unittest discover -s scripts/visualtest/tests -p 'test_fluid*.py' -v
-      - name: Verify mapped water bands, block support and snapshot placement agreement
-        run: python -m unittest discover -s scripts/visualtest/tests -p 'test_water*.py' -v
-      - name: Verify existing offline inspection readers
-        run: python -m unittest discover -s scripts/visualtest/tests -p 'test_inspect*.py' -v
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: scripts/visualtest/requirements*.txt
+      - name: Create the project Python environment
+        shell: bash
+        run: |
+          python -m venv .venv
+          python -c 'import os; from pathlib import Path; p = Path(".venv").resolve() / ("Scripts" if os.name == "nt" else "bin"); open(os.environ["GITHUB_PATH"], "a").write(str(p) + "\n")'
+      - name: Install pinned development tools
+        run: python -m pip install -r scripts/visualtest/requirements-dev.txt
+      - name: Check Python lint and types
+        run: python scripts/visualtest/cli.py check --group lint
+      - name: Run the complete offline Python suite
+        run: python scripts/visualtest/cli.py check --group python
+      - name: Check session protocol adapters
+        run: python scripts/visualtest/cli.py check --group powershell
 
-  server-protocol:
+  java:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -99,17 +82,42 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Compile headless observer dispatch and run bounded Java fixtures
-        run: bash gradlew --console=plain :fabric:test --tests '*VerificationSessionTest' --tests '*HeadlessVisualTestTest' --tests '*RegionGenerationTest' --tests '*Cave*Test' --tests '*Aquifer*Test' --tests '*Vegetation*Test' --tests '*Structure*Test' --tests '*Fluid*Test' --tests '*WaterPlacement*Test' --tests '*RegionArtifactsTest' --tests '*RegionReportTest' --tests '*WorldDiagnosticsTest' --tests '*EarthWorldEvidenceTest' :common:test --tests '*EarthAquifer*Test'
-      - name: Verify disabled-backend compatibility and finalizers
-        run: python scripts/visualtest/cli.py check --group gradle
-      - name: Retain Java test results
+      - name: Create the project Python environment
+        run: |
+          python -m venv .venv
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Check the current backend compatibility
+        run: .venv/bin/python scripts/visualtest/cli.py status
+      - name: Run all common and Fabric tests without launching Minecraft
+        run: bash gradlew --console=plain :common:test :fabric:test :fabric:visualTestCompatibilityTest
+      - name: Check publication and finalizers with the backend disabled
+        run: .venv/bin/python scripts/visualtest/cli.py check --group gradle
+      - name: Verify disabled preview and server tasks reject dry runs
+        shell: bash
+        run: |
+          mkdir -p build/visual-test-config/disabled-task-checks
+          for task in :common:compilePreviewJava :fabric:runVisualTestServer; do
+            log="build/visual-test-config/disabled-task-checks/${task//:/_}.log"
+            if bash gradlew --console=plain -PvisualTests=false "$task" --dry-run > "$log" 2>&1; then
+              cat "$log"
+              echo "::error::Disabled visual task unexpectedly succeeded: $task"
+              exit 1
+            fi
+            cat "$log"
+            grep -F 'Visual tests explicitly disabled by -PvisualTests=false' "$log"
+          done
+      - name: Retain Java test results and compatibility status
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: verification-protocol-${{ github.run_id }}-${{ github.run_attempt }}
+          name: visualtest-java-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             fabric/build/test-results/test/
             common/build/test-results/test/
+            fabric/build/reports/tests/test/
+            common/build/reports/tests/test/
+            fabric/build/reports/visualtest/support.json
+            build/visual-test-config/command-logs/
+            build/visual-test-config/disabled-task-checks/
           if-no-files-found: warn
           retention-days: 5

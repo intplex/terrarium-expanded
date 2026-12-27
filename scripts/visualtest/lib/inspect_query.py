@@ -12,6 +12,9 @@ from pathlib import Path
 import sys
 
 from outcomes import conclusion_exit_code, evaluate_expectations
+from typing import Any
+
+
 from preview_bundle import BOUND_KEYS, digest, filesystem_path, read_json
 
 MAX_RECORDS = 1000
@@ -185,7 +188,8 @@ def _offset(token, signature, parent_digest):
     }:
         raise ValueError("Invalid continuation fields")
     if (
-        document["schemaVersion"] != 1
+        type(document["schemaVersion"]) is not int
+        or document["schemaVersion"] != 1
         or document["query"] != signature
         or document["parent"] != parent_digest
     ):
@@ -263,7 +267,7 @@ def _followup(source, lead):
         str(x),
         str(z),
     ]
-    suggested = dict(
+    suggested: dict[str, Any] = dict(
         blockBounds=rectangle, sample=point, queryArgv=argv, executesAutomatically=False
     )
     if source.grid["blocksPerPixel"] > 1:
@@ -275,12 +279,12 @@ def _followup(source, lead):
     else:
         suggested.update(
             nextStep="explicit-verification",
-            integrationStatus="pending-plan-12",
+            integrationStatus="available",
             verificationArguments=[
                 "--block-bounds",
                 *[str(rectangle[key]) for key in BOUND_KEYS],
             ],
-            explanation="Select an implemented probe explicitly when verify becomes available; these arguments do not launch Minecraft.",
+            explanation="Select a verification probe explicitly and use these bounds with a retained preview parent; these arguments do not launch Minecraft.",
         )
         if lead.get("rankKind") in (
             "water-plateau",
@@ -540,7 +544,7 @@ def run_inspection(args):
         select_cells = getattr(source, "select_cells", None)
         if callable(select_cells):
             select_cells(selected_cells)
-        page = [
+        page: list[dict[str, Any]] = [
             source.cell(column, row, fields=fields) for column, row in selected_cells
         ]
     else:

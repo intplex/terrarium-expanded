@@ -306,7 +306,8 @@ def _build_range(min_y: int, max_y: int) -> tuple[int, int]:
 
 
 def _rgb(color: str) -> tuple[int, int, int]:
-    return tuple(bytes.fromhex(color.removeprefix("#")))
+    red, green, blue = bytes.fromhex(color.removeprefix("#"))
+    return red, green, blue
 
 
 def _interpolate(value: float, stops: Sequence[dict], key: str) -> tuple[int, int, int]:
@@ -372,7 +373,8 @@ def shade_color(
     if intensity is None:
         return color
     factor = 0.55 + 0.45 * min(1, max(0, intensity))
-    return tuple(math.floor(component * factor + 0.5) for component in color)
+    red, green, blue = (math.floor(component * factor + 0.5) for component in color)
+    return red, green, blue
 
 
 @dataclass(frozen=True)

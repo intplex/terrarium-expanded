@@ -14,6 +14,7 @@ import math
 from pathlib import Path
 import struct
 import zlib
+from typing import TypeGuard
 
 EARTH_RADIUS_METERS = 6_371_008.8
 MAX_REFERENCE_BYTES = 32 * 1024 * 1024
@@ -30,7 +31,7 @@ LIMITS = [
 ]
 
 
-def _number(value):
+def _number(value) -> TypeGuard[int | float]:
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
@@ -405,8 +406,8 @@ def _shore_classes(bundle, path, buffer):
                         and min(previous[1], current[1]) <= window[3]
                     ):
                         p, q = (
-                            _project(*previous[:2], center_lon, center_lat),
-                            _project(*current[:2], center_lon, center_lat),
+                            _project(previous[0], previous[1], center_lon, center_lat),
+                            _project(current[0], current[1], center_lon, center_lat),
                         )
                         index = len(segments)
                         segments.append((p, q))
@@ -635,13 +636,16 @@ def analyze_geography(
         else None,
         "referenceOffshoreColumns": len(offshore) if offshore is not None else None,
         "dryOffshoreColumns": len(dry) if dry is not None else None,
-        "dryOffshoreFraction": len(dry) / len(offshore) if offshore else None,
+        "dryOffshoreFraction": len(dry) / len(offshore)
+        if offshore and dry is not None
+        else None,
         "uncertainReferenceColumns": classes.count("uncertain")
         if classes is not None
         else None,
     }
     summary = f"Measured {measured:,} unmasked neighbouring ground pairs; {len(leads):,} straight runs meet the selected {min_step}-block step / {min_run}-block length thresholds."
     if dry is not None:
+        assert offshore is not None
         summary += f" {len(dry):,} of {len(offshore):,} known, unmasked offshore columns are dry ground according to the supplied reference."
     return {
         "schemaVersion": 1,
@@ -738,6 +742,8 @@ def geography_svg(bundle, analysis):
     }
     reference = [
         palette.get(kind, (110, 110, 110))
+        if isinstance(kind, str)
+        else (110, 110, 110)
         for kind in analysis.get("shorelineClasses") or [None] * len(cols)
     ]
 

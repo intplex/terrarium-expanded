@@ -9,6 +9,7 @@ import io
 import json
 import shutil
 import zlib
+from typing import Any
 
 from preview import atomic_json
 from preview_bundle import (
@@ -48,7 +49,7 @@ TRANSITION_SEMANTICS = dict(
 )
 
 
-def preflight(bounds, min_y, max_y_exclusive, *, halo_chunks=2):
+def preflight(bounds, min_y, max_y_exclusive, *, halo_chunks: object = 2) -> dict[str, Any]:
     bounds = block_bounds(bounds)
     lo = integer(min_y, "fluid minimum Y", -32768, 32767)
     hi = integer(max_y_exclusive, "fluid maximum Y", lo + 1, 32768)
@@ -113,8 +114,9 @@ def _state(interval):
     return state
 
 
-def decode_observation(document):
-    if (not isinstance(document, dict) or document.get("schemaVersion") != 1
+def decode_observation(document: dict[str, Any]) -> dict[str, Any]:
+    if (not isinstance(document, dict) or type(document.get("schemaVersion")) is not int
+            or document.get("schemaVersion") != 1
             or document.get("kind") != "fluid-update-columns-v1"
             or document.get("policyVersion") != POLICY_VERSION
             or document.get("phase") != PHASE):
@@ -236,7 +238,8 @@ def _validate_pair(initial, final, requested_ticks, coverage):
 
 
 def load_evidence(retained, evidence, request, receipt):
-    if (not isinstance(evidence, dict) or evidence.get("schemaVersion") != 1
+    if (not isinstance(evidence, dict) or type(evidence.get("schemaVersion")) is not int
+            or evidence.get("schemaVersion") != 1
             or evidence.get("kind") != "fluid-updates-evidence"
             or evidence.get("policyVersion") != POLICY_VERSION):
         raise ValueError("Unsupported fluid endpoint capture evidence")
@@ -325,7 +328,7 @@ def _changes(a, b, before, after, y):
     return [name for name in TRANSITIONS if flags[name]]
 
 
-def compare_observations(initial, final, *, requested_ticks, coverage):
+def compare_observations(initial, final, *, requested_ticks, coverage) -> dict[str, Any]:
     chunks = _validate_pair(initial, final, requested_ticks, coverage)
     before = {(c["x"], c["z"]): c for c in initial["columns"]}
     after = {(c["x"], c["z"]): c for c in final["columns"]}

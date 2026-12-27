@@ -11,6 +11,8 @@ import tempfile
 import time
 import uuid
 import zlib
+from typing import Any
+
 
 from preview import atomic_json
 from preview_bundle import (
@@ -306,7 +308,7 @@ def _consume(db, path, bounds, column, metadata):
         x, z = _coordinate(row, bounds, seen)
         count += 1
         if column == "source":
-            values = {name: _source_value(row, name) for name in FIELDS}
+            values: dict[str, Any] = {name: _source_value(row, name) for name in FIELDS}
             complete = row.get("waterDataComplete")
             if complete is not None and type(complete) is not bool:
                 raise ValueError("waterDataComplete must be boolean")

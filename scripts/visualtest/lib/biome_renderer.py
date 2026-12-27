@@ -131,7 +131,7 @@ class SurfaceBiomeRenderer:
             ):
                 occupied[destination] = 1
                 mapped = remap[index] if code == 1 else index
-                if detailed:
+                if codes is not None and indexes is not None:
                     codes[destination] = code
                     indexes[destination] = mapped
                 if code == 1:

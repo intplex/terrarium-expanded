@@ -1,12 +1,51 @@
 package com.github.intplex.visualtest;
 
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DedicatedServerExecutionTest {
+    @Test void expiredServerOperationCannotExecuteLaterFromTheQueue() {
+        var executed = new AtomicBoolean();
+        var queued = new AtomicReference<Runnable>();
+        var operation = CompletableFuture.supplyAsync(() -> { executed.set(true); return 1; }, queued::set);
+
+        var failure = assertThrows(IllegalStateException.class,
+            () -> DedicatedServerExecution.awaitOperation(operation, 1));
+        assertTrue(failure.getMessage().contains("wall deadline"));
+        assertTrue(operation.isCancelled());
+        queued.get().run();
+        assertFalse(executed.get());
+    }
+
+    @Test void interruptedCoordinatorCancelsQueuedWorkAndPreservesItsInterrupt() {
+        var executed = new AtomicBoolean();
+        var queued = new AtomicReference<Runnable>();
+        var operation = CompletableFuture.supplyAsync(() -> { executed.set(true); return 1; }, queued::set);
+        try {
+            Thread.currentThread().interrupt();
+            assertThrows(IllegalStateException.class,
+                () -> DedicatedServerExecution.awaitOperation(operation, Long.MAX_VALUE));
+            assertTrue(Thread.currentThread().isInterrupted());
+            assertTrue(operation.isCancelled());
+            queued.get().run();
+            assertFalse(executed.get());
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test void completedServerOperationsRetainTheirResultsAndOriginalFailures() {
+        assertEquals(7, DedicatedServerExecution.awaitOperation(CompletableFuture.completedFuture(7), 1));
+        var failure = new IllegalArgumentException("Invalid world observation");
+        assertSame(failure, assertThrows(IllegalArgumentException.class,
+            () -> DedicatedServerExecution.awaitOperation(CompletableFuture.failedFuture(failure), 1)));
+    }
+
     @Test void frozenServerTicksStillExpireAtWallDeadline() {
         var nanos = new AtomicLong();
         var failure = assertThrows(IllegalStateException.class, () -> DedicatedServerExecution.waitUntil(

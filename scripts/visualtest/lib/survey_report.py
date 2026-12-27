@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import struct
+from typing import Any, Literal, overload
 from urllib.parse import quote
 import uuid
 
@@ -29,7 +30,21 @@ BOUND_KEYS = ("minX", "minZ", "maxXExclusive", "maxZExclusive")
 SAFE_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,79}\Z")
 
 
-def _json_with_sha(path, *, optional=False):
+@overload
+def _json_with_sha(
+    path: Path, *, optional: Literal[False] = False,
+) -> tuple[dict[str, Any], str]: ...
+
+
+@overload
+def _json_with_sha(
+    path: Path, *, optional: Literal[True],
+) -> tuple[dict[str, Any] | None, str | None]: ...
+
+
+def _json_with_sha(
+    path: Path, *, optional: bool = False,
+) -> tuple[dict[str, Any] | None, str | None]:
     if optional and not path.is_file():
         return None, None
     if path.stat().st_size > 32 * 1024 * 1024:
@@ -41,8 +56,18 @@ def _json_with_sha(path, *, optional=False):
     return data, hashlib.sha256(raw).hexdigest()
 
 
-def _json(path, *, optional=False):
-    return _json_with_sha(path, optional=optional)[0]
+@overload
+def _json(path: Path, *, optional: Literal[False] = False) -> dict[str, Any]: ...
+
+
+@overload
+def _json(path: Path, *, optional: Literal[True]) -> dict[str, Any] | None: ...
+
+
+def _json(path: Path, *, optional: bool = False) -> dict[str, Any] | None:
+    if optional:
+        return _json_with_sha(path, optional=True)[0]
+    return _json_with_sha(path)[0]
 
 
 def _hash(path):

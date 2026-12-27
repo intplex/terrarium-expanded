@@ -200,6 +200,21 @@ class AquiferIdentityTest(unittest.TestCase):
         b["sourceIdentity"]["model"]["missingKeys"] = 1
         self.assertFalse(aquifers.compare_identities(a, b)["controlled"])
 
+    def test_empty_model_scope_requires_an_integer_schema_version(self):
+        for version in (True, 1.0):
+            with self.subTest(version=version):
+                a, b = identities()
+                empty = inventory()
+                empty.update(
+                    schemaVersion=version, records=[], recordCount=0,
+                    stableBatchIdentity=False,
+                )
+                for identity in (a, b):
+                    identity["sourceIdentity"] = dict(
+                        generation=identity["sourceIdentity"], model=deepcopy(empty)
+                    )
+                self.assertFalse(aquifers.compare_identities(a, b)["controlled"])
+
     def test_all_effective_modes_and_exact_toggle_only(self):
         self.assertEqual("off", aquifers.effective_mode(preset(False, False)))
         self.assertEqual("off", aquifers.effective_mode(preset(False, True)))
@@ -412,6 +427,8 @@ class AquiferIntervalsTest(unittest.TestCase):
 
     def test_invalid_intervals_and_modes_reject(self):
         mutations = (
+            lambda d: d.update(schemaVersion=True),
+            lambda d: d.update(schemaVersion=1.0),
             lambda d: d["columns"].append(deepcopy(d["columns"][0])),
             lambda d: d["columns"][0]["intervals"].append(
                 dict(aquifers.DRY, minY=0, maxYExclusive=1)

@@ -5,20 +5,14 @@ on:
     paths:
       - ".github/workflows/visualtest-viewer.yml"
       - "scripts/visualtest/**"
+      - "pyproject.toml"
       - "documentation/visualtest/**"
-      - "documentation/visualtest-expansion/09-map-viewer.md"
-      - "documentation/visualtest-expansion/10-before-after.md"
-      - "documentation/visualtest-expansion/contract.md"
-      - "documentation/visualtest-expansion/README.md"
   push:
     paths:
       - ".github/workflows/visualtest-viewer.yml"
       - "scripts/visualtest/**"
+      - "pyproject.toml"
       - "documentation/visualtest/**"
-      - "documentation/visualtest-expansion/09-map-viewer.md"
-      - "documentation/visualtest-expansion/10-before-after.md"
-      - "documentation/visualtest-expansion/contract.md"
-      - "documentation/visualtest-expansion/README.md"
   workflow_dispatch:
 
 permissions:
@@ -49,6 +43,11 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Create the project Python environment
+        run: |
+          python -m venv .venv
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
       - name: Set up Node for viewer syntax validation
         uses: actions/setup-node@v4
         with:
@@ -72,7 +71,7 @@ jobs:
 
       - name: Install pinned browser-check dependencies
         run: |
-          python -m pip install playwright==1.62.0 2>&1 | tee "${VIEWER_EVIDENCE}/playwright-install.log"
+          python -m pip install -r scripts/visualtest/requirements-browser.txt 2>&1 | tee "${VIEWER_EVIDENCE}/playwright-install.log"
           python -m playwright install --with-deps chromium 2>&1 | tee "${VIEWER_EVIDENCE}/chromium-install.log"
 
       - name: Verify synthetic reports directly from disk

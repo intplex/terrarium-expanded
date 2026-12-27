@@ -1,5 +1,6 @@
 // Version policy used before any version-specific client GameTest API is read.
-// A supported profile still requires a desktop, Java, accepted EULA and source data.
+// Execution still requires Java and source data, an accepted EULA for worlds,
+// and a desktop only for client observations.
 return { Map actualVersions, Object requestedValue ->
     String requested = requestedValue == null
         ? 'auto'

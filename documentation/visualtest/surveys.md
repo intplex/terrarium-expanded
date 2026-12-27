@@ -4,7 +4,7 @@ Use `survey` to generate overhead images of actual Earth terrain. New plans reta
 
 ## Generate a region
 
-Check [compatibility](compatibility.md) and use an existing accepted EULA as described in the [overview](README.md). From the repository root:
+Check [compatibility](architecture.md#compatibility-and-checks) and use an existing accepted EULA as described in the [overview](README.md). From the repository root:
 
 ```powershell
 python scripts/visualtest/cli.py survey plan --bounds -96 80 -93 82 --zoom 8 --blocks-per-pixel 8 --output documentation/visualtest/evidence/coast-map --id coast-map
@@ -78,6 +78,6 @@ The regional overview uses the planned `--blocks-per-pixel` setting; native Squa
 
 Separate fresh worlds do not certify seamless decoration, equal fluid ages or cross-tile connectivity. Halos do not count twice. Rendering success does not approve geographic terrain correctness.
 
-For a suspicious location, create a smaller plan with the same template/seed/Earth zoom using `--evidence diagnostics`. Add geography only when needed. Request screenshots only if a camera view helps, or launch that diagnostic scenario with `run --live` and use [follow-up capture](live-review.md). Map scenarios omit diagnostic expectations and cannot simply be reused as diagnostic scenarios. Follow-ups generate fresh scenes; compare source identities and clocks before interpreting differences.
+For a suspicious location, create a smaller plan with the same template/seed/Earth zoom using `--evidence diagnostics`. Add geography only when needed. Request screenshots only if a camera view helps, or launch that diagnostic scenario with `run --live` and use [follow-up capture](worlds.md#request-and-finish-camera-views). Map scenarios omit diagnostic expectations and cannot simply be reused as diagnostic scenarios. Follow-ups generate fresh scenes; compare source identities and clocks before interpreting differences.
 
-Ordinary reports exit zero when written, including partial results. `survey report DIRECTORY --require-complete` exits 2 for pending/missing planned tiles, 3 for failures, and 0 for a complete selected plan. Read geographic coverage separately. Keep separate before/after plans; see [optional diagnostics](diagnostics.md).
+Ordinary reports exit zero when written, including partial results. `survey report DIRECTORY --require-complete` exits 2 for pending/missing planned tiles, 3 for failures, and 0 for a complete selected plan. Read geographic coverage separately. Keep separate before/after plans; see [diagnostic analysis](worlds.md#analyze-retained-diagnostics).

@@ -120,8 +120,8 @@ def _uncertainty(raster: ReliefRaster, i: int) -> int:
 
 def coastline_edges(raster: ReliefRaster) -> tuple[list[int | None], list[int | None]]:
     """Transitions toward east/south, never around the frame or missing data."""
-    east = [None] * len(raster.ocean_mask)
-    south = [None] * len(raster.ocean_mask)
+    east: list[int | None] = [None] * len(raster.ocean_mask)
+    south: list[int | None] = [None] * len(raster.ocean_mask)
     for v in range(raster.height):
         for u in range(raster.width):
             i = v * raster.width + u
@@ -230,7 +230,7 @@ class WaterRenderer:
         heads = [decision.eligible_surface for decision in decisions]
         ocean_heads = [decision.eligible_ocean_surface for decision in decisions]
         depths = [
-            head - bed if head is not None else None
+            head - bed if head is not None and bed is not None else None
             for head, bed in zip(ocean_heads, raster.heights)
         ]
         uncertainty = [
@@ -255,7 +255,7 @@ class WaterRenderer:
                 kind = "ocean"
             elif decision.eligible_surface == decision.eligible_inland_surface:
                 kind = {1: "LAKE", 2: "RIVER"}.get(
-                    raster.water_body_kind[i], "unresolved"
+                    raster.water_body_kind[i] or 0, "unresolved"
                 )
             else:
                 kind = "unresolved"

@@ -11,6 +11,7 @@ import hashlib
 import json
 from pathlib import Path, PurePosixPath
 import re
+from typing import Any
 
 from preview_bundle import (
     SHA256,
@@ -202,7 +203,7 @@ def prepare_verification_inputs(
     *,
     halo_chunks: int = 2,
     project: Path,
-) -> dict:
+) -> dict[str, Any]:
     """Validate all published receipts and return a derivation without writing.
 
     ``runtimeInputs`` contains verified source Paths for the caller to copy into
@@ -243,7 +244,7 @@ def prepare_verification_inputs(
         raise ValueError("Verification requires a published preview parent")
     if not tiles:
         raise ValueError("Preview has no retained effective settings to verify")
-    settings = deepcopy(tiles[0].settings)
+    settings = deepcopy(tiles[0].effective_settings())
     seed = settings.get("seed")
     if (
         not isinstance(seed, str)
@@ -341,7 +342,8 @@ def prepare_verification_inputs(
                 )
             if parts[1] == "config":
                 retain(source)
-        if tiles[position].quality:
+        tile_quality = tiles[position].quality
+        if tile_quality:
             quality_path = verify_reference(
                 root, tiles[position].receipt["sourceQuality"]
             )
@@ -352,8 +354,10 @@ def prepare_verification_inputs(
             if isinstance(quality.get("provenance"), dict):
                 retain(verify_reference(root, quality["provenance"]))
             generation_inventories.append(
-                deepcopy(tiles[position].quality["generationInventory"]["inventory"])
+                deepcopy(tile_quality["generationInventory"]["inventory"])
             )
+    if primary is None:
+        raise ValueError("Preview has no retained input profiles to verify")
     original = primary["scenario"]
     scenario = {
         "schemaVersion": 1,

@@ -82,7 +82,7 @@ def _settings_path(name, source):
         "requested_biome_integration": "biome_integration",
     }
     head, *rest = name.split(".")
-    mapped = aliases.get(head, head)
+    mapped = aliases[head] if head in aliases else head
     if mapped in source or head in aliases:
         return ".".join(("preset", mapped, *rest))
     return "settings." + name

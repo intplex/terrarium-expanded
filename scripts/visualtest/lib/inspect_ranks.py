@@ -10,6 +10,8 @@ from collections import deque
 import hashlib
 from itertools import chain
 import json
+from typing import Any
+
 
 from preview_bundle import REGISTRY_ID
 
@@ -116,7 +118,7 @@ def _components(nodes):
         yield sorted(group)
 
 
-def _region(name, keys, nodes, spacing, denominator, pairs):
+def _region(name, keys, nodes, spacing, denominator, pairs) -> dict[str, Any]:
     cells = [nodes[key]["cell"] for key in keys]
     peak_key = min(keys, key=lambda key: (-nodes[key]["score"], *key))
     peak = nodes[peak_key]
@@ -153,7 +155,7 @@ def _region(name, keys, nodes, spacing, denominator, pairs):
         "water-loss": "The aligned model changed from eligible mapped water to dry. This does not establish a drained lake.",
         "biome-transition": "Connected surface biome source samples changed in the recorded direction. This is not an underground or generated biome observation.",
     }
-    observations = dict(description=descriptions[name], peak=peak["detail"])
+    observations: dict[str, Any] = dict(description=descriptions[name], peak=peak["detail"])
     if name == "height-step":
         observations["minimumStepBlockY"] = MINIMUM_HEIGHT_STEP
     if name == "bed-shift":

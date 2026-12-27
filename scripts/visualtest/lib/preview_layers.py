@@ -1,6 +1,6 @@
 """Registration boundary for optional offline preview layers.
 
-Renderers register as their feature plans ship; layer selection never downloads
+Layer selection uses registered renderers and never downloads
 inputs or launches a Minecraft producer. Relief uses ground and mapped-water
 planes; biomes use stored surface-source IDs.
 """
@@ -101,7 +101,7 @@ def select_layers(value: str | None) -> tuple[str, ...]:
     unavailable = [name for name in names if name not in _RENDERERS]
     if unavailable:
         raise ValueError(
-            f"Preview layers are not implemented: {', '.join(unavailable)}. Use --layers none for numeric planes; see plan 07."
+            f"Preview layers are not installed: {', '.join(unavailable)}. Use --layers none for numeric planes."
         )
     return names
 

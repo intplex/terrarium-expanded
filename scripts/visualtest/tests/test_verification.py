@@ -590,6 +590,8 @@ class VerificationLifecycleTests(unittest.TestCase):
 
     def test_observation_identity_phase_tickets_and_clock_are_verified(self):
         mutations = (
+            lambda receipt: receipt.update(schemaVersion=True),
+            lambda receipt: receipt.update(schemaVersion=1.0),
             lambda receipt: receipt.update(requestSha256="0" * 64),
             lambda receipt: receipt.update(phase="after-map"),
             lambda receipt: receipt.update(ticketsHeld=False),

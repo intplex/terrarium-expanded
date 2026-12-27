@@ -16,6 +16,7 @@ import shutil
 import sys
 import time
 import uuid
+from typing import Any
 
 from preview import atomic_json, code_identity
 from preview_bundle import (
@@ -293,7 +294,8 @@ def _footprint(receipt, prepared):
 
 def _validate_observations(receipt, prepared, request, request_path, run_id):
     if (
-        receipt.get("schemaVersion") != 1
+        type(receipt.get("schemaVersion")) is not int
+        or receipt.get("schemaVersion") != 1
         or receipt.get("kind") != "minecraft-verification-observations"
         or receipt.get("id") != request["id"]
         or receipt.get("runId") != run_id
@@ -568,7 +570,8 @@ def _analyze_caves(output, retained, probe_dir, evidence, request, receipt, resu
 
     budget = request["caves"]
     if (
-        evidence.get("schemaVersion") != 1
+        type(evidence.get("schemaVersion")) is not int
+        or evidence.get("schemaVersion") != 1
         or evidence.get("kind") != "cave-volume-evidence"
         or evidence.get("policyVersion") != "cave-volume-v1"
     ):
@@ -753,7 +756,7 @@ def _execute_single(
     accepted_eula(eula)
     identifier = _identifier or "verify-" + uuid.uuid4().hex
     run_id = identifier + "-" + _role
-    request = dict(
+    request: dict[str, Any] = dict(
         schemaVersion=1,
         kind="minecraft-verification-request",
         id=identifier,
@@ -784,7 +787,7 @@ def _execute_single(
             "generateStructures": prepared["settings"]["generate_structures"],
             "villages": prepared["settings"]["generation"]["villages"],
         }
-    cost = dict(
+    cost: dict[str, Any] = dict(
         prepared["cost"],
         expectedWorldCount=1,
         tickBudget=fluid_ticks,
@@ -805,7 +808,7 @@ def _execute_single(
     scenario_path = inputs / "scenario.json"
     request_path = inputs / "verification-request.json"
     started = time.monotonic()
-    index = dict(
+    index: dict[str, Any] = dict(
         schemaVersion=1,
         kind="terrain-verification",
         id=identifier,
@@ -831,7 +834,7 @@ def _execute_single(
     )
     for name in probes:
         index["probes"][name] = {"status": "failed"}
-    world = dict(
+    world: dict[str, Any] = dict(
         id=run_id,
         role=_role,
         status="failed",
@@ -911,7 +914,7 @@ def _execute_single(
                 record.get("evidence"), dict
             ):
                 raise ValueError(f"Observer {name} omitted its measurement evidence")
-            result = dict(
+            result: dict[str, Any] = dict(
                 schemaVersion=1,
                 kind="terrain-probe-result",
                 id=identifier + ":" + name,

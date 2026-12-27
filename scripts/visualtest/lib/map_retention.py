@@ -12,6 +12,7 @@ import re
 import shutil
 import stat
 import uuid
+from typing import Any
 
 from survey_png import _decode
 from backends import BACKEND_FIELDS, verify_backend_identity
@@ -125,7 +126,7 @@ def _relative_name(value):
     return value
 
 
-def _object(document, key):
+def _object(document, key) -> dict[str, Any]:
     value = document.get(key)
     return value if isinstance(value, dict) else {}
 
@@ -231,12 +232,12 @@ def _closed_map_run(source, expected_run_id=None):
         or manifest.get("requestedSeed") != scenario.get("seed")
     ):
         raise ValueError("Map producer scenario identity differs from retained bytes")
-    bounds = {
-        key: _object(_object(manifest, "region"), "interior").get(key)
-        for key in BOUND_KEYS
-    }
-    if any(type(value) is not int for value in bounds.values()):
-        raise ValueError("Map producer needs integer scored bounds")
+    bounds: dict[str, int] = {}
+    for key in BOUND_KEYS:
+        value = _object(_object(manifest, "region"), "interior").get(key)
+        if type(value) is not int:
+            raise ValueError("Map producer needs integer scored bounds")
+        bounds[key] = value
     width, height = (
         bounds["maxXExclusive"] - bounds["minX"],
         bounds["maxZExclusive"] - bounds["minZ"],
@@ -335,7 +336,7 @@ def export_map_run(source, destination, expected_run_id=None):
     # run ID in staging and add another full UUID ahead of those original paths.
     staging = destination.with_name(f".map-{uuid.uuid4().hex[:12]}.partial")
     staging.mkdir()
-    receipt = {
+    receipt: dict[str, Any] = {
         "schemaVersion": 1,
         "retentionMode": "maps",
         "status": "copying",
@@ -424,7 +425,8 @@ def verify_map_export(directory):
     directory = _no_links(directory).resolve(strict=True)
     receipt = _read(directory / RECEIPT)
     if (
-        receipt.get("schemaVersion") != 1
+        type(receipt.get("schemaVersion")) is not int
+        or receipt.get("schemaVersion") != 1
         or receipt.get("retentionMode") != "maps"
         or receipt.get("status") != "complete"
         or receipt.get("runStatus") != "passed"

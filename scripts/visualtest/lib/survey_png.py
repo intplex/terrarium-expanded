@@ -34,7 +34,7 @@ def _paeth(a, b, c):
 
 
 @lru_cache(maxsize=2)
-def _decode(data):
+def _decode(data: bytes) -> tuple[int, int, bytes]:
     if len(data) > MAX_INPUT_BYTES or not data.startswith(SIGNATURE):
         raise ValueError("Overview source must be a bounded PNG")
     position, width, height, color = 8, None, None, None
@@ -116,7 +116,7 @@ def _decode(data):
             raise ValueError("Unsupported PNG animation or critical chunk")
         if saw_idat and kind != b"IDAT":
             ended_idat = True
-    if not ended:
+    if not ended or width is None or height is None or color is None:
         raise ValueError("PNG did not contain a complete image and IEND")
     bpp, stride = CHANNELS[color], width * CHANNELS[color]
     expected = (stride + 1) * height
@@ -172,7 +172,7 @@ def _decode(data):
                 rgba = (grey, grey, grey, alpha)
             else:
                 index = row[start]
-                if index >= len(palette):
+                if palette is None or index >= len(palette):
                     raise ValueError("PNG references an undefined palette index")
                 alpha = (
                     transparency[index]

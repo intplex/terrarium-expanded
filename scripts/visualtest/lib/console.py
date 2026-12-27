@@ -78,6 +78,7 @@ def run_gradle(command, *, cwd, env=None):
             errors="replace",
             bufsize=1,
         ) as process:
+            assert process.stdout is not None
             for line in process.stdout:
                 stream.write(line)
                 stream.flush()

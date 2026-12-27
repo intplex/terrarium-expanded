@@ -15,6 +15,8 @@ import struct
 from types import SimpleNamespace
 from urllib.parse import quote
 import zlib
+from typing import Any
+
 
 from preview_bundle import (
     MAX_REGIONAL_SAMPLES,
@@ -145,9 +147,10 @@ def _read_rgba(path, width, height):
     return pixels
 
 
-def _pyramid(output, prefix, image, width, height, directory):
+def _pyramid(output, prefix, image, width, height, directory) -> list[dict[str, Any]]:
     pixels = _read_rgba(image, width, height)
-    levels, level = [], 0
+    levels: list[dict[str, Any]] = []
+    level = 0
     while True:
         template = f"{directory}/{prefix}/level-{{level}}/{{column}}-{{row}}.png"
         columns, rows = (
@@ -368,7 +371,7 @@ def write_viewer(
     if len(zooms) > 1:
         raise ValueError("Viewer cannot synchronize incompatible Earth projections")
     zoom = next(iter(zooms), None)
-    manifest = dict(
+    manifest: dict[str, Any] = dict(
         schemaVersion=1,
         kind="preview-map-viewer",
         id=identifier,
@@ -397,7 +400,7 @@ def write_viewer(
             samples="clamped-cell-centre-v1; gaps at spacing > 1 are unsampled",
             water="Mapped production model; no measured blocks",
             sources="Conservative batch inventory; not exact per-coordinate attribution",
-            comparison="Linked panes share this verified grid and numeric palettes; external comparisons require plan 10",
+            comparison="Linked panes share this verified grid and numeric palettes; use compare for independently retained previews",
             query="Offline inspect queries use the actual retained sample coordinate; commands are suggestions only",
         ),
     )
@@ -412,7 +415,7 @@ def write_viewer(
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", name):
             raise ValueError("Unsafe viewer layer identifier")
         image = _local(output, layer["image"])
-        item = dict(
+        item: dict[str, Any] = dict(
             id=name,
             title=layer["legend"].get("title", name),
             legend=layer["legend"],

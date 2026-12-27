@@ -3,7 +3,9 @@
 from itertools import islice
 from pathlib import Path
 from types import SimpleNamespace
+import base64
 import hashlib
+import json
 import sys
 import tempfile
 import unittest
@@ -13,6 +15,8 @@ sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
 from inspect_query import (  # noqa: E402
     MAX_SCAN,
     _encoded,
+    _followup,
+    _offset,
     _selection,
     _token,
     rectangle_cells,
@@ -33,6 +37,27 @@ def grid(*, min_x=-5, min_z=-3, max_x=5, max_z=4, spacing=4):
 
 
 class InspectQueryTests(unittest.TestCase):
+    def test_continuation_requires_an_integer_schema_version(self):
+        for version in (True, 1.0):
+            with self.subTest(version=version):
+                document = dict(
+                    schemaVersion=version, query="query", parent="parent", offset=1
+                )
+                token = base64.urlsafe_b64encode(json.dumps(document).encode()).decode()
+                with self.assertRaises(ValueError):
+                    _offset(token, "query", "parent")
+
+    def test_fine_water_lead_selects_an_available_explicit_probe(self):
+        source = SimpleNamespace(root=Path("retained-preview"), grid=grid(spacing=1))
+        followup = _followup(
+            source, dict(sampled=dict(x=-4, z=-2), rankKind="ocean-boundary")
+        )
+        self.assertEqual("available", followup["integrationStatus"])
+        self.assertEqual("explicit-verification", followup["nextStep"])
+        self.assertIn("--water-placement", followup["verificationArguments"])
+        self.assertEqual(source.grid["blockBounds"], followup["blockBounds"])
+        self.assertFalse(followup["executesAutomatically"])
+
     def test_negative_coarse_transect_and_reverse_visit_each_intersected_cell_once(
         self,
     ):

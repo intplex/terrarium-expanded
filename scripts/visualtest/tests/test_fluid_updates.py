@@ -194,6 +194,8 @@ class FluidEndpointTests(unittest.TestCase):
 
     def test_malformed_states_and_overlapping_spans_rejected(self):
         mutations = [
+            lambda d: d.update(schemaVersion=True),
+            lambda d: d.update(schemaVersion=1.0),
             lambda d: d["columns"][0]["intervals"].append(dict(DRY, minY=0, maxYExclusive=1)),
             lambda d: d["columns"][0]["intervals"][0].update(source=True),
             lambda d: d["columns"][0]["intervals"][0].update(falling=True),
@@ -248,7 +250,8 @@ class FluidPublicationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             retained = Path(tmp)
             evidence, request, receipt = install(retained, document(), document(tick=43))
-            for mutate in (lambda e: e["snapshots"].pop("final"), lambda e: e.update(finalTick=44),
+            for mutate in (lambda e: e.update(schemaVersion=True), lambda e: e.update(schemaVersion=1.0),
+                           lambda e: e["snapshots"].pop("final"), lambda e: e.update(finalTick=44),
                            lambda e: e.update(actualTickDelta=2), lambda e: e.update(voxelCount=7)):
                 bad = deepcopy(evidence)
                 mutate(bad)

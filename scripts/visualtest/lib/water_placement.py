@@ -1,6 +1,7 @@
 """Bounded, read-only comparison of mapped surface water and observed blocks."""
 
 from __future__ import annotations
+from typing import Any
 
 from copy import deepcopy
 import gzip
@@ -42,7 +43,7 @@ INTERPRETATION = (
 )
 
 
-def preflight(bounds, min_y, max_y_exclusive):
+def preflight(bounds, min_y, max_y_exclusive) -> dict[str, Any]:
     bounds = block_bounds(bounds)
     lo = integer(min_y, "water minimum Y", -32768, 32767)
     hi = integer(max_y_exclusive, "water maximum Y", lo + 1, 32768)
@@ -104,8 +105,9 @@ def _band(model, document):
     return lo, hi
 
 
-def decode_observation(document):
-    if (not isinstance(document, dict) or document.get("schemaVersion") != 1
+def decode_observation(document: dict[str, Any]) -> dict[str, Any]:
+    if (not isinstance(document, dict) or type(document.get("schemaVersion")) is not int
+            or document.get("schemaVersion") != 1
             or document.get("kind") != "water-placement-columns-v1"
             or document.get("policyVersion") != POLICY_VERSION or document.get("phase") != PHASE):
         raise ValueError("Expected water-placement-columns-v1 at the common observation phase")
@@ -196,7 +198,8 @@ def load_observation(path, *, expected_sha256=None):
 
 
 def load_evidence(retained, evidence, request, receipt):
-    if (not isinstance(evidence, dict) or evidence.get("schemaVersion") != 1
+    if (not isinstance(evidence, dict) or type(evidence.get("schemaVersion")) is not int
+            or evidence.get("schemaVersion") != 1
             or evidence.get("kind") != "water-placement-evidence" or evidence.get("policyVersion") != POLICY_VERSION):
         raise ValueError("Unsupported water placement evidence")
     plan = request["waterPlacement"]
@@ -237,7 +240,7 @@ def _category(run):
     return "otherFluidCells" if run["fluidId"] is not None else "absentCells"
 
 
-def analyze_observation(document, *, preview_samples=None):
+def analyze_observation(document, *, preview_samples=None) -> dict[str, Any]:
     decode_observation(document)
     preview_samples = preview_samples or {}
     indexed = {(column["x"], column["z"]): column for column in document["columns"]}
@@ -246,7 +249,7 @@ def analyze_observation(document, *, preview_samples=None):
                 "plainWaterCells", "sourceWaterCells", "flowingWaterCells", "waterloggedCells",
                 "embeddedWaterCells", "iceCells", "otherFluidCells", "absentCells", "absentPlainWaterCells",
                 "belowBandWaterCells", "aboveBandWaterCells", "waterWithoutCandidateCells")
-    counts = dict.fromkeys(measures, 0)
+    counts: dict[str, int] = dict.fromkeys(measures, 0)
     counts.update(plannedColumns=document["columnCount"], measuredColumns=len(indexed),
                   missingColumns=document["columnCount"] - len(indexed), eligibleColumns=0,
                   noCandidateColumns=0, unknownModelColumns=0, completeBandColumns=0,
@@ -255,7 +258,7 @@ def analyze_observation(document, *, preview_samples=None):
     for z in range(b["minZ"], b["maxZExclusive"]):
         for x in range(b["minX"], b["maxXExclusive"]):
             column = indexed.get((x, z))
-            row = dict.fromkeys(measures, 0)
+            row: dict[str, Any] = dict.fromkeys(measures, 0)
             row.update(x=x, z=z, agreement="unobserved", candidateMinY=None, candidateMaxYExclusive=None,
                        expectedWetCells=None, unobservedCandidateCells=None, actualWaterTopY=None,
                        contiguousWaterBottomY=None, observedFloorY=None, waterTopDelta=None,
@@ -364,7 +367,8 @@ def _preview_samples(source, bounds, prepared):
 def _source_map(inventory):
     from aquifer_behavior import _source_identity
     # Cached model reads can consume no new decoder bytes.
-    if (isinstance(inventory, dict) and inventory.get("schemaVersion") == 1
+    if (isinstance(inventory, dict) and type(inventory.get("schemaVersion")) is int
+            and inventory.get("schemaVersion") == 1
             and inventory.get("recordCount") == 0 and inventory.get("records") == []
             and inventory.get("changedKeys") == 0 and inventory.get("missingKeys") == 0
             and inventory.get("kind") == "source-input-inventory" and inventory.get("scope") == "conservative-batch"

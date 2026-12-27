@@ -226,6 +226,8 @@ class WaterCaptureTests(unittest.TestCase):
 
     def test_duplicate_coordinates_overlap_bad_fluid_and_contradicting_bed_reject(self):
         mutations = (
+            lambda d: d.update(schemaVersion=True),
+            lambda d: d.update(schemaVersion=1.0),
             lambda d: d["columns"].append(deepcopy(d["columns"][0])),
             lambda d: d["columns"][0]["intervals"][1].update(minY=59),
             lambda d: d["columns"][0]["intervals"][1].update(fluidId="missing namespace"),
@@ -267,6 +269,8 @@ class WaterRetainedInputTests(unittest.TestCase):
 
     def test_changed_compressed_and_decoded_lengths_and_epoch_reject(self):
         for mutate in (
+            lambda e: e.update(schemaVersion=True),
+            lambda e: e.update(schemaVersion=1.0),
             lambda e: e["columns"].update(sha256="f" * 64),
             lambda e: e["columns"].update(bytes=e["columns"]["bytes"] + 1),
             lambda e: e["columns"].update(decodedBytes=e["columns"]["decodedBytes"] + 1),
@@ -525,6 +529,17 @@ class WaterPublishedResultTests(unittest.TestCase):
 
 
 class WaterAttributionTests(unittest.TestCase):
+    def test_empty_cached_source_scope_requires_an_integer_schema_version(self):
+        for version in (True, 1.0):
+            with self.subTest(version=version):
+                empty = inventory()
+                empty.update(
+                    schemaVersion=version, records=[], recordCount=0,
+                    stableBatchIdentity=False,
+                )
+                with self.assertRaises(ValueError):
+                    water._source_map(empty)
+
     def test_missing_generation_version_and_original_source_identity_stay_unresolved(self):
         evidence = document()
         analysis = water.analyze_observation(evidence)

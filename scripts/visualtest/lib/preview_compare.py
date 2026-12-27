@@ -16,6 +16,8 @@ import math
 from pathlib import Path
 import time
 import uuid
+from typing import Any
+
 
 from preview import atomic_json
 from preview_bundle import (
@@ -44,9 +46,9 @@ SUPPORT = (
 @dataclass(frozen=True)
 class ComparisonBundle:
     root: Path
-    index: dict
+    index: dict[str, Any]
     tiles: tuple[VerifiedTile, ...]
-    grid: dict
+    grid: dict[str, Any]
     index_sha256: str | None = None
 
 
@@ -59,12 +61,12 @@ def read_comparison_bundle(root: Path) -> ComparisonBundle:
         index, tiles = read_regional_preview(root)
         plan = read_json(verify_reference(root, index["plan"]))
         grid = dict(plan["globalGrid"])
-        zoom = tiles[0].settings["zoom"] if tiles else plan.get("zoom")
+        zoom = tiles[0].effective_settings()["zoom"] if tiles else plan.get("zoom")
     else:
         index, tile = read_preview(root)
         tiles = [tile]
         grid = {**tile.receipt["grid"], "blockBounds": tile.receipt["blockBounds"]}
-        zoom = tile.settings["zoom"]
+        zoom = tile.effective_settings()["zoom"]
     bounds = grid["blockBounds"]
     grid.update(
         anchorX=bounds["minX"],
@@ -255,7 +257,7 @@ def _water(row, column, settings):
         get("effectiveSolidTopY"),
         None if get("oceanMask") is None else get("oceanMask") == "ocean",
         get("inlandWaterInterior"),
-        {"NONE": 0, "LAKE": 1, "RIVER": 2}.get(kind),
+        {"NONE": 0, "LAKE": 1, "RIVER": 2}.get(kind or ""),
         get("inlandWaterY"),
         get("mappedWaterSurfaceY"),
         settings["sea_level"],
@@ -343,7 +345,7 @@ class _Accumulator:
 
     def summary(self):
         planned = len(self.values)
-        result = dict(
+        result: dict[str, Any] = dict(
             plannedSamples=planned,
             validPairs=self.pairs,
             changedSamples=self.changed,
@@ -678,7 +680,7 @@ def execute_compare(
         raise ValueError("Comparison output must be separate from both parent bundles")
     filesystem_path(output).mkdir(parents=True, exist_ok=False)
     started = time.monotonic()
-    result = dict(
+    result: dict[str, Any] = dict(
         schemaVersion=1,
         kind="preview-comparison",
         id="comparison-" + uuid.uuid4().hex,

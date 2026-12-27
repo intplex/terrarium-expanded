@@ -17,9 +17,9 @@ from unittest.mock import patch
 
 SCRIPT_ROOT = Path(__file__).parents[1]
 sys.path.insert(0, str(SCRIPT_ROOT / "lib"))
-import preview
-import preview_bundle as bundle
-from test_preview import effective_fixture, make_fixture, reference, write_json
+import preview  # noqa: E402
+import preview_bundle as bundle  # noqa: E402
+from test_preview import effective_fixture, make_fixture, reference, write_json  # noqa: E402
 
 
 BOUNDS = dict(minX=-20, minZ=-20, maxXExclusive=13, maxZExclusive=-11)

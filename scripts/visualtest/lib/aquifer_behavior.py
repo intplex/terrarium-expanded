@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 from urllib.parse import urlsplit
 import zlib
+from typing import Any
 
 from preview_bundle import (
     REGISTRY_ID,
@@ -66,7 +67,7 @@ def _encoded(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
-def preflight(bounds, min_y, max_y_exclusive):
+def preflight(bounds, min_y, max_y_exclusive) -> dict[str, Any]:
     bounds = block_bounds(bounds)
     lo = integer(min_y, "aquifer minimum Y", -32768, 32767)
     hi = integer(max_y_exclusive, "aquifer maximum Y", lo + 1, 32768)
@@ -117,6 +118,7 @@ def _source_identity(inventory):
         # An explicitly empty model scope is not a missing generation identity.
         if (
             isinstance(model, dict)
+            and type(model.get("schemaVersion")) is int
             and model.get("schemaVersion") == 1
             and model.get("kind") == "source-input-inventory"
             and model.get("scope") == "conservative-batch"
@@ -137,6 +139,7 @@ def _source_identity(inventory):
         ]
     if (
         not isinstance(inventory, dict)
+        or type(inventory.get("schemaVersion")) is not int
         or inventory.get("schemaVersion") != 1
         or inventory.get("kind") != "source-input-inventory"
         or inventory.get("scope") != "conservative-batch"
@@ -253,7 +256,7 @@ def _packs(packs):
     return result
 
 
-def compare_identities(primary, control):
+def compare_identities(primary, control) -> dict[str, Any]:
     """Explain every controlled-input mismatch; only the aquifer boolean may differ."""
     comparisons = []
 
@@ -326,7 +329,7 @@ def compare_identities(primary, control):
         return True
 
     check("packs", pack_check)
-    patch = dict(op="replace", path=PATCH_PATH)
+    patch: dict[str, Any] = dict(op="replace", path=PATCH_PATH)
     try:
         patch.update(
             before=effective_mode(primary["preset"]) != "off",
@@ -347,7 +350,7 @@ def compare_identities(primary, control):
 def _state(interval):
     if not isinstance(interval, dict):
         raise ValueError("Invalid aquifer interval")
-    state = {key: interval.get(key) for key in DRY}
+    state: dict[str, Any] = {key: interval.get(key) for key in DRY}
     if type(state["source"]) is not bool or type(state["waterlogged"]) is not bool:
         raise ValueError("Aquifer interval lacks source/waterlogged state")
     integer(state["amount"], "fluid amount", 0, 8)
@@ -378,6 +381,7 @@ def _state(interval):
 def decode_observation(document):
     if (
         not isinstance(document, dict)
+        or type(document.get("schemaVersion")) is not int
         or document.get("schemaVersion") != 1
         or document.get("kind") != "aquifer-fluid-columns-v1"
         or document.get("policyVersion") != POLICY_VERSION
@@ -480,6 +484,7 @@ def load_evidence(retained, evidence, request, receipt):
     """Pin encoded columns to their capture receipt and pre-generation budget."""
     if (
         not isinstance(evidence, dict)
+        or type(evidence.get("schemaVersion")) is not int
         or evidence.get("schemaVersion") != 1
         or evidence.get("kind") != "aquifer-fluid-evidence"
         or evidence.get("policyVersion") != POLICY_VERSION
@@ -577,7 +582,9 @@ def compare_observations(
         ("control", control, control_identity),
     ):
         try:
-            matches = doc["effectiveMode"] == effective_mode(supplied["preset"])
+            matches = supplied is not None and doc["effectiveMode"] == effective_mode(
+                supplied["preset"]
+            )
         except (ValueError, KeyError, TypeError):
             matches = False
         if not matches:
@@ -613,10 +620,12 @@ def compare_observations(
         for x in range(b["minX"], b["maxXExclusive"]):
             ec, dc = ecolumns.get((x, z)), dcolumns.get((x, z))
             reason = "missing-column" if ec is None or dc is None else None
-            bed = None if reason else ec.get("effectiveSolidTopY")
-            if not reason and (bed is None or dc.get("effectiveSolidTopY") is None):
+            bed = None if ec is None else ec.get("effectiveSolidTopY")
+            if ec is not None and dc is not None and (
+                bed is None or dc.get("effectiveSolidTopY") is None
+            ):
                 reason = "missing-modeled-bed"
-            if not reason and bed != dc["effectiveSolidTopY"]:
+            if not reason and dc is not None and bed != dc["effectiveSolidTopY"]:
                 reason = "different-modeled-bed"
             if reason:
                 excluded.append(
@@ -630,6 +639,7 @@ def compare_observations(
                     )
                 )
                 continue
+            assert ec is not None and dc is not None and bed is not None
             cuts = {lo, hi}
             for column in (ec, dc):
                 for span in column["intervals"]:

@@ -12,6 +12,10 @@ Terrarium Expanded includes integrations for:
 Mod developers can use the **[integration API](documentation/INTEGRATION_API.md)** for Earth coordinates,
 XYZ tile addressing, and elevation-free ecoregion and mapped-biome queries.
 
+Contributors can inspect production terrain without running Minecraft using the
+**[visual testing pipeline](documentation/visualtest/README.md)**, then verify
+selected locations with a headless server or graphical camera views.
+
 > [!IMPORTANT]
 > **Requirements**
 > - Minecraft `1.21.11`

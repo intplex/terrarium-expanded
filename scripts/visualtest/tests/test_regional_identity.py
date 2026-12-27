@@ -37,7 +37,7 @@ class RegionalIdentityTests(unittest.TestCase):
     )
     NONPRODUCER_FILES = (
         "README.md",
-        "documentation/visualtest/regional-previews.md",
+            "documentation/visualtest/previews.md",
         "common/src/test/java/ProductionTest.java",
         "scripts/visualtest/tests/test_renderer.py",
         "scripts/visualtest/tests/fixtures/resource.json",

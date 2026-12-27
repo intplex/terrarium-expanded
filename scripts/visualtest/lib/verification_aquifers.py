@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import time
 import uuid
+from typing import Any
 
 from preview import atomic_json
 from preview_bundle import SHA256, digest, filesystem_path, read_json, verify_reference
@@ -228,7 +229,7 @@ def _publish_analysis(output, index, primary, captures):
         _rebase(ref, "probes/aquifers") for ref in analysis.get("evidence", [])
     ]
     clock = {key: captures[0][0][key] for key in ("tick", "gameTime")}
-    result = dict(
+    result: dict[str, Any] = dict(
         analysis,
         schemaVersion=1,
         kind="terrain-probe-result",
@@ -478,7 +479,7 @@ def execute_pair(
         )
     runner.accepted_eula(eula)
     identifier = "verify-" + uuid.uuid4().hex
-    cost = dict(
+    cost: dict[str, Any] = dict(
         primary["cost"], expectedWorldCount=2, tickBudget=fluid_ticks, aquifers=budget
     )
     if fluid_budget is not None:
@@ -488,7 +489,7 @@ def execute_pair(
     filesystem_path(output / "inputs").mkdir(parents=True, exist_ok=False)
     atomic_json(output / "inputs/aquifer-patch.json", patch)
     started = time.monotonic()
-    index = dict(
+    index: dict[str, Any] = dict(
         schemaVersion=1,
         kind="terrain-verification",
         id=identifier,

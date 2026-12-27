@@ -23,6 +23,9 @@ from map_viewer import (
     script_json,
     viewer_markup,
 )
+from typing import Any
+
+
 from preview_bundle import (
     MAX_REGIONAL_SAMPLES,
     SPACINGS,
@@ -101,12 +104,16 @@ def _validated(grid, planes, validity):
                 raise ValueError(
                     "Comparison values require lossless signed integer deltas"
                 )
-            if field["kind"] == "categorical" and not 0 <= value < len(dictionary):
+            if (
+                isinstance(dictionary, list)
+                and field["kind"] == "categorical"
+                and not 0 <= value < len(dictionary)
+            ):
                 raise ValueError(
                     "Comparison transition index is outside its dictionary"
                 )
         unchanged = field.get("unchangedCodes", [])
-        if field["kind"] == "categorical" and any(
+        if isinstance(dictionary, list) and field["kind"] == "categorical" and any(
             type(code) is not int or not 0 <= code < len(dictionary)
             for code in unchanged
         ):
@@ -116,7 +123,7 @@ def _validated(grid, planes, validity):
     return bounds, fields
 
 
-def _plane(output, relative, values, validity, width, primitive):
+def _plane(output, relative, values, validity, width, primitive) -> dict[str, Any]:
     """Canonical invalid payloads and deterministic gzip, emitted by row."""
     format_code, size = {"int64": ("q", 8), "uint32": ("I", 4), "uint8": ("B", 1)}[
         primitive
@@ -178,7 +185,7 @@ def _images(output, name, field, grid, receipt):
         def colour_at(value):
             return _colour(value, display_max)
 
-        legend = dict(
+        legend: dict[str, Any] = dict(
             title=field.get("title", f"{name} · after − before"),
             paletteVersion=PALETTE,
             units=field["units"],
@@ -199,8 +206,10 @@ def _images(output, name, field, grid, receipt):
             for code, label in enumerate(field["dictionary"])
         ]
 
-        def colour_at(value):
+        def category_colour_at(value):
             return palette[value]
+
+        colour_at = category_colour_at
 
         legend = dict(
             title=field.get("title", f"{name} transitions · before → after"),
@@ -255,7 +264,7 @@ def _images(output, name, field, grid, receipt):
 
 
 def _viewer(output, comparison, grid, bounds, fields, layers):
-    manifest = dict(
+    manifest: dict[str, Any] = dict(
         schemaVersion=1,
         kind="preview-map-viewer",
         id=comparison["id"],
