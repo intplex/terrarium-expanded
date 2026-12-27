@@ -86,6 +86,76 @@ final class WorldDiagnostics {
     }
     record FluidModel(Integer effectiveSolidTopY, Integer mappedWaterSurfaceY, boolean waterDataComplete) { }
 
+    /** A single end-of-tick observation, using the established descending-column surface policy. */
+    static WaterPlacementDiagnostics.Snapshot snapshotWaterPlacement(net.minecraft.server.MinecraftServer server,
+                                                                     JsonObject metadata, JsonObject region) {
+        var level = server.overworld();
+        if (!server.isSameThread() || server.getTickCount() != metadata.get("tick").getAsInt()
+                || level.getGameTime() != metadata.get("gameTime").getAsLong())
+            throw new IllegalStateException("Water-placement clock differs from common observation phase");
+        int minY = caveInteger(metadata, "minY"), maxY = caveInteger(metadata, "maxYExclusive");
+        if (minY != level.getMinY() || maxY != level.getMinY() + level.getHeight())
+            throw new IllegalArgumentException("Actual water-placement dimension differs from preflight");
+        JsonObject bounds = metadata.getAsJsonObject("blockBounds");
+        var costs = WaterPlacementDiagnostics.costs(bounds, minY, maxY);
+        var generator = (net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator) level.getChunkSource().getGenerator();
+        var profile = ((com.github.intplex.earth.biome.EcoregionBiomeSource) generator.getBiomeSource()).generationProfile();
+        boolean inland = com.github.intplex.earth.terrain.InlandWaterChunkPostProcessor.shouldProcess(generator);
+        List<WaterPlacementDiagnostics.Column> columns = new ArrayList<>((int) costs.columns());
+        Map<WaterPlacementDiagnostics.State, Integer> palette = new LinkedHashMap<>();
+        Map<BlockState, Traits> traitsCache = new IdentityHashMap<>();
+        var collisionView = new CaveBlockView(level, region.getAsJsonObject("halo"));
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        for (int z = caveInteger(bounds, "minZ"); z < caveInteger(bounds, "maxZExclusive"); z++)
+            for (int x = caveInteger(bounds, "minX"); x < caveInteger(bounds, "maxXExclusive"); x++) {
+                LevelChunk chunk = level.getChunkSource().getChunkNow(Math.floorDiv(x, 16), Math.floorDiv(z, 16)); requireFull(chunk, x, z);
+                JsonObject mapped = null; String modelError = null;
+                try {
+                    var view = com.github.intplex.earth.terrain.TerrainService.chunkViewAt(x, z);
+                    var reference = TerrainInvestigationEvidence.mappedColumn(view, x, z, inland, profile.seaLevel(), minY, maxY);
+                    mapped = WaterPlacementDiagnostics.mapped(reference, minY, maxY);
+                    mapped.addProperty("inlandWaterEnabled", view.inlandWaterEnabled());
+                    mapped.addProperty("sourceWaterDataAvailable", view.sourceWaterDataAvailableAt(x, z));
+                    mapped.addProperty("sourceWaterPixelKnown", view.sourceWaterPixelKnownAt(x, z));
+                } catch (RuntimeException unavailable) { modelError = unavailable.getClass().getSimpleName(); }
+                WaterPlacementDiagnostics.State[] states = new WaterPlacementDiagnostics.State[maxY - minY];
+                Traits[] traits = new Traits[maxY - minY]; CaveRuns runs = new CaveRuns(minY, maxY);
+                for (int y = minY; y < maxY; y++) {
+                    BlockState block = chunk.getBlockState(pos.set(x, y, z)); Traits t = traitsCache.computeIfAbsent(block, WorldDiagnostics::traits);
+                    Boolean upperFace = null, collisionFull = null;
+                    try {
+                        var shape = block.getCollisionShape(collisionView, pos);
+                        collisionFull = Block.isShapeFullBlock(shape);
+                        upperFace = Block.isFaceFull(shape, net.minecraft.core.Direction.UP);
+                    } catch (RuntimeException unknownNeighbour) { /* Unknown support stays nullable. */ }
+                    var fluid = block.getFluidState();
+                    var state = new WaterPlacementDiagnostics.State(t.blockId(), block.toString(), t.fluidId(), t.source(), t.amount(),
+                        WaterPlacementDiagnostics.waterlogged(block), fluid.hasProperty(FlowingFluid.FALLING) ? fluid.getValue(FlowingFluid.FALLING) : null,
+                        t.air(), t.ice(), upperFace, collisionFull);
+                    Integer index = palette.get(state);
+                    if (index == null) {
+                        if (palette.size() >= 4096 || state.state().length() > 4096) throw new IllegalArgumentException("Water-placement palette exceeds budget");
+                        index = palette.size(); palette.put(state, index);
+                    }
+                    states[y - minY] = state; traits[y - minY] = t; runs.accept(y, index);
+                }
+                ColumnScan scan = new ColumnScan(minY, maxY);
+                for (int y = maxY - 1; y >= minY; y--) scan.accept(y, traits[y - minY]);
+                int sampleY = scan.sampleY();
+                var biome = chunk.getNoiseBiome(Math.floorDiv(x, 4), Math.floorDiv(sampleY, 4), Math.floorDiv(z, 4));
+                String biomeId = biome.unwrapKey().orElseThrow(() -> new IllegalStateException("Unregistered generated biome")).identifier().toString();
+                Column observed = scan.finish(x, z, biomeId, sampleY, biome.is(BiomeTags.HAS_OCEAN_MONUMENT), biome.is(BiomeTags.IS_OCEAN));
+                JsonObject bed = null, below = null;
+                if (mapped != null) {
+                    int y = mapped.get("effectiveSolidTopY").getAsInt();
+                    if (y >= minY && y < maxY) bed = WaterPlacementDiagnostics.bed(y, states[y - minY]);
+                    if ((long) y - 1 >= minY && (long) y - 1 < maxY) below = WaterPlacementDiagnostics.bed(y - 1, states[y - 1 - minY]);
+                }
+                columns.add(new WaterPlacementDiagnostics.Column(x, z, mapped, modelError, observed, bed, below, runs.finish()));
+            }
+        return new WaterPlacementDiagnostics.Snapshot(metadata, new ArrayList<>(palette.keySet()), columns);
+    }
+
     static TimedFluidState timedFluidState(String blockId, String fluidId, boolean empty, boolean source,
                                           int amount, Boolean falling) {
         boolean water = "minecraft:water".equals(fluidId) || "minecraft:flowing_water".equals(fluidId);

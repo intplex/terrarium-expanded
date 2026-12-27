@@ -406,11 +406,15 @@ class PreviewCompareTests(unittest.TestCase):
             request = bundle.read_json(path)
             for task in request["tasks"]:
                 task_path = Path(task["request"])
-                task_request = complete_task(task_path)
+                # The watcher may read a completed receipt immediately. Build
+                # changed fixture bytes before publishing their final receipt.
+                changed = "after" in str(task_path)
+                result_name = "fixture-staged-result.json" if changed else "worker-result.json"
+                task_request = complete_task(task_path, result_name=result_name)
                 if "after" not in str(task_path):
                     continue
                 root = Path(task_request["output"])
-                result_path = root / "worker-result.json"
+                result_path = root / result_name
                 result = bundle.read_json(result_path)
                 tile_path = root / result["tile"]["path"]
                 receipt = bundle.read_json(tile_path)
@@ -428,7 +432,7 @@ class PreviewCompareTests(unittest.TestCase):
                 result.update(
                     tile=reference(root, tile_path), statistics=receipt["statistics"]
                 )
-                write_json(result_path, result)
+                preview.atomic_json(root / "worker-result.json", result)
             return 0
 
         for name, tile_blocks in (("before", 32), ("after", 16)):

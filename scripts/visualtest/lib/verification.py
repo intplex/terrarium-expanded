@@ -72,6 +72,7 @@ class ProbeSpec:
 
 
 PROBES: dict[str, ProbeSpec] = {
+    "water-placement": ProbeSpec("water-placement", max_columns=16384),
     "caves": ProbeSpec("caves"),
     "aquifers": ProbeSpec("aquifers", max_columns=16384, worlds=2),
     "vegetation": ProbeSpec("vegetation", max_columns=16384),
@@ -730,6 +731,15 @@ def _execute_single(
             prepared["settings"]["min_y"],
             prepared["settings"]["min_y"] + prepared["settings"]["height"],
         )
+    water_budget = None
+    if "water-placement" in probes:
+        from water_placement import preflight
+
+        water_budget = preflight(
+            prepared["blockBounds"],
+            prepared["settings"]["min_y"],
+            prepared["settings"]["min_y"] + prepared["settings"]["height"],
+        )
     fluid_budget = None
     if "fluid-updates" in probes:
         from fluid_updates import preflight
@@ -765,6 +775,8 @@ def _execute_single(
         request["aquifers"] = aquifer_budget
     if vegetation_budget is not None:
         request["vegetation"] = vegetation_budget
+    if water_budget is not None:
+        request["waterPlacement"] = water_budget
     if fluid_budget is not None:
         request["fluidUpdates"] = fluid_budget
     if "structures" in probes:
@@ -782,6 +794,8 @@ def _execute_single(
         cost["caves"] = cave_budget
     if vegetation_budget is not None:
         cost["vegetation"] = vegetation_budget
+    if water_budget is not None:
+        cost["waterPlacement"] = water_budget
     if fluid_budget is not None:
         cost["fluidUpdates"] = fluid_budget
         cost["additionalSimulationSecondsAt20Tps"] = fluid_ticks / 20
@@ -962,12 +976,26 @@ def _execute_single(
                     receipt,
                     result,
                 )
+            if name == "water-placement" and record["status"] == "complete":
+                from water_placement import write_analysis
+
+                write_analysis(
+                    output,
+                    retained,
+                    probe_dir,
+                    record["evidence"],
+                    request,
+                    receipt,
+                    result,
+                    prepared=prepared,
+                    source=source,
+                )
             atomic_json(probe_dir / "result.json", result)
             index["probes"][name] = {
                 "status": result["status"],
                 "result": _reference(output, probe_dir / "result.json"),
             }
-            if name in ("caves", "vegetation", "structures", "fluid-updates"):
+            if name in ("water-placement", "caves", "vegetation", "structures", "fluid-updates"):
                 index["probes"][name]["evidence"] = result["evidence"]
         index["registryResourceComparison"] = _resources(retained, receipt, prepared)
         records = _validate_closed(

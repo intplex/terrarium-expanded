@@ -67,9 +67,8 @@ class VerificationCliTests(unittest.TestCase):
         execute.assert_not_called()
         self.assertFalse(self.output.exists())
 
-    def test_empty_request_and_unimplemented_measurements_never_launch(self):
-        # Missing previews and unavailable measurements must never launch.
-        # Cave geometry is installed but still requires valid retained inputs.
+    def test_empty_request_and_missing_previews_never_launch(self):
+        # Every installed measurement still requires valid retained inputs.
         for options in (
             [],
             ["--water-placement"],

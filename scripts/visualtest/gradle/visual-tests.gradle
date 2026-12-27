@@ -219,7 +219,7 @@ def selectedTaskName = resolvedBackend == 'server' ? 'runVisualTestServer' : 'ru
 def sharedServerClasses = ['AtomicFiles', 'BiomePalette', 'EarthWorldEvidence', 'FoundationFiles', 'OperationDeadline', 'ReliefMath', 'RegionArtifacts',
     'RegionBounds', 'RegionBundle', 'RegionCacheFiles', 'RegionGeneration', 'RegionMeasurements', 'RegionReport',
     'RendererCalibration', 'ScenarioDefinition', 'SourceArchive', 'SquaremapCollector',
-    'ServerExecution', 'RuntimeInventory', 'TerrainInvestigationEvidence', 'WorldDiagnostics', 'VegetationDiagnostics', 'StructuresDiagnostics', 'WorldgenLogEvidence']
+    'ServerExecution', 'RuntimeInventory', 'TerrainInvestigationEvidence', 'WorldDiagnostics', 'WaterPlacementDiagnostics', 'VegetationDiagnostics', 'StructuresDiagnostics', 'WorldgenLogEvidence']
 sourceSets {
     serverVisualTest {
         java.srcDir 'src/gametest/java'
@@ -237,6 +237,7 @@ sourceSets {
         java.include 'com/github/intplex/visualtest/VegetationProbe.java'
         java.include 'com/github/intplex/visualtest/StructuresProbe.java'
         java.include 'com/github/intplex/visualtest/FluidUpdatesProbe.java'
+        java.include 'com/github/intplex/visualtest/WaterPlacementProbe.java'
         java.include 'com/github/intplex/visualtest/AquiferSourceBootstrap.java'
         java.include 'com/github/intplex/earth/terrain/SourceInputInventory.java'
         compileClasspath += sourceSets.gametest.compileClasspath

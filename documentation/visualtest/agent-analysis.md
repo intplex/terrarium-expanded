@@ -159,10 +159,10 @@ coarse inputs, `nextStep: finer-sampling-first` requests spacing one first.
 At spacing one it includes suggested verification arguments, marked
 `integrationStatus: pending-plan-12`. This retained status label predates the
 runner foundation; cave follow-ups are available explicitly through `--caves`.
-Other scientific follow-ups remain unavailable until their probe is implemented.
-Suggestions do not authorize or launch a game. Water leads can
-include the reserved `--water-placement` argument, which currently rejects
-before launch.
+Water leads can include `--water-placement` for the installed
+[mapped-band/block observation](water-placement.md). Suggestions do not
+authorize or launch a game; the user or agent must explicitly invoke the
+verification runner with the selected bounds and probes.
 
 ## Continue a result and retain evidence
 
@@ -244,7 +244,7 @@ The finding retains `expectationEvaluation`; its statuses are `not_requested`,
 when a later observation or check succeeds. A failed parent is never rewritten
 as successful.
 
-## Future result producers
+## Scientific result producers
 
 `inspect BUNDLE --probe ID --at X Z` reads only a matching retained verification
 probe. Missing, unrequested or unselected probes are explicit and never start
@@ -255,6 +255,7 @@ tick and game time. A `fluid-interval` requires increasing start/end ticks and
 both game times. Parity fixtures retain `model-parity` or
 `placement-difference` observations. These distinct records do not substitute
 for one another. The verification runner's synthetic lifecycle evidence does
-not establish those scientific records. Their measurement plans and plan 19
-must establish real producer integration before these fixtures can be claimed
-as scientific runtime acceptance.
+not establish those scientific records. Plans 13–18 provide the installed
+measurement producers; read each plan's verification status for measured
+generated-world cases and environment limits. Plan 19's parity producer remains
+pending. Fixture coverage is separate from scientific runtime acceptance.

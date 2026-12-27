@@ -18,7 +18,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `render PREVIEW --output DIR` | Verify stored numeric planes and redraw selected layers with the offline map viewer using Python only |
 | `compare BEFORE AFTER --output DIR` | Verify and compare retained preview grids offline; `--allow-change` declares exact intended edits and `--require-controlled` enforces attribution |
 | `inspect BUNDLE` | Query retained numbers as one JSON object; select points, transects, rectangles or ranked leads, with pinned continuation and explicit checks |
-| `verify PREVIEW --block-bounds ... --output DIR FLAGS` | Opt-in dedicated-server cave geometry, paired aquifers, vegetation, structures and timed fluids; pending scientific flags reject before launch |
+| `verify PREVIEW --block-bounds ... --output DIR FLAGS` | Opt-in dedicated-server cave geometry, paired aquifers, vegetation, structures, timed fluids and water placement |
 | `capture --run PATH --request JSON` | Request a real screenshot in an active review |
 | `finish --run PATH` | Save and close an active review normally |
 | `analyze --run PATH --finding-id ...` | Explain retained terrain by component; optional `--case`, `--geography` and `--expectations` add focused analysis |
@@ -53,6 +53,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `lib/vegetation.py` | Bounded lossless vegetation rows, recomputed cover denominators, north-up maps and coordinate observations |
 | `lib/structures.py` | Validated start census, independent box intersections, same-type halo neighbors and north-up overlay |
 | `lib/fluid_updates.py` | Validated time-separated fluid intervals, exact voxel transitions, ticking coverage and signed wet-cell maps |
+| `lib/water_placement.py` | Validated mapped-band/block joins, wet-cell denominators, support and ice distinctions, agreement and water-top maps |
 | `java/`, `common/src/preview/java/` | Shared test-tool scenario resolution and standalone worker; excluded from production JARs |
 | `lib/outcomes.py` | Separate component explanations, supported metrics and explicit expectation evaluation |
 | `lib/geography.py` | Opt-in structure-masked discontinuities, mapped plateaus, documented shoreline classification and derived figures |
@@ -72,7 +73,7 @@ work at 262,144 retained cells and returned pages at 1,000 records. Local report
 viewers can copy PowerShell or POSIX sh point-query commands; those commands
 remain suggestions until explicitly run. Verification/parity fixture readers
 do not install scientific measurements. The verification runner, cave
-geometry, paired aquifer observations, vegetation, structures and timed fluids are installed; water placement remains pending plan 18, and parity
+geometry, paired aquifer observations, vegetation, structures, timed fluids and water placement are installed; parity
 production remains pending plan 19.
 
 The [Minecraft verification guide](../../documentation/visualtest/minecraft-verification.md)
@@ -87,6 +88,10 @@ above the existing accepted ground policy. `--structures` observes
 under retained structure generation and village settings. `--fluid-ticks N` captures
 [fluid endpoints](../../documentation/visualtest/fluid-updates.md) across 1–1,200
 ordinary elapsed server ticks. Other scientific flags reject before launch.
+`--water-placement` compares one recorded block snapshot with full-resolution
+[mapped water bands](../../documentation/visualtest/water-placement.md), retaining
+the original preview join only where sampled. It adds no control or interval
+observation on its own.
 Private synthetic lifecycle acceptance uses
 `tests/check_verification_server.py` and an existing accepted EULA to launch one
 fresh dedicated server; it cannot establish a terrain conclusion. The

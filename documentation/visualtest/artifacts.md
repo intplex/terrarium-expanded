@@ -49,6 +49,22 @@ These snapshots do not establish a fluid's generation stage or equal fluid tick
 age across worlds. Surviving water may reflect ocean repair, inland submersion
 or later flow.
 
+The separate [`verify --water-placement` observation](water-placement.md) joins
+one actual block snapshot with full-resolution production water references.
+Its `probes/water-placement/result.json` links the lossless rows, categorical
+agreement map and signed actual-minus-mapped water-top map. Read the clipped
+half-open candidate interval, observed gaps and coverage denominators before
+interpreting an absent wet cell. Waterlogged plants, ice, other fluids and
+water below the mapped band retain separate observations. Such lower water
+can be legitimate shaft, bed infill or cave water. Original preview samples
+and newly sampled model references have separate phases and input attribution;
+an unsampled preview column never becomes a matched preview value.
+`absentCells` counts dry observed candidates, while `absentPlainWaterCells`
+also includes waterlogging, embedded water, ice and other fluids. Unknown
+candidate coverage enters neither dry count. Production has no independent
+generation-version identifier, so the recorded null version leaves attribution
+unresolved even when other recorded comparisons match.
+
 Structure records deduplicate actual valid starts by type and start chunk. For density, count starts whose chunk origins lie inside the scored interior. Halo starts help with spacing, but an unobserved start beyond the survey can be nearer. Report nearest-neighbor edge censoring and sample size. Column biome tags are sampled eligibility context, not the entire structure placement predicate or an expected density.
 
 The source-reference export is supporting input evidence, not actual blocks. Configured per-tile recovery zoom does not prove a replacement was applied to every column. Optional source provenance records a new bounded production replay after generation; it does not trace original chunk-generation consumption. Cache inventories include restored, prefetched, startup and recovery candidates; they do not trace exact consumed requests. Preserve source URLs, bytes and hashes before attributing a difference to code. Read the [replay limits](diagnostics.md#record-source-decisions-when-needed) before using its decisions as causal evidence.
@@ -92,6 +108,13 @@ changes remain separately inspectable. The initial state may already include
 flow since generation, and matching endpoints cannot exclude transient flow.
 Encoding and Squaremap work occur after this interval. Their later clocks and
 the saved-world epoch must not be substituted for either endpoint.
+
+Water placement uses only the common primary end-of-tick observation. Its
+reference-sampling phase and source inventories remain distinct from original
+world generation and the original preview. A single snapshot cannot identify
+the original placement instant, explain causation or establish equilibrium.
+Selecting water placement alone adds no timed second observation or control
+world; linked cave and fluid investigations run only when explicitly requested.
 
 ## Analyze a case
 

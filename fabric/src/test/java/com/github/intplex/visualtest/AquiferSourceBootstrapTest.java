@@ -47,4 +47,13 @@ class AquiferSourceBootstrapTest {
             }
         }
     }
+
+    @Test void waterPlacementAloneInstallsTheEarlyGenerationInventory() throws Exception {
+        Path input = temporary.resolve("water.json"); Files.writeString(input, "{\"probes\":[\"water-placement\"]}");
+        try (SourceInputInventory source = new AquiferSourceBootstrap.Scope().start(input)) {
+            assertNotNull(source); assertTrue(SourceInputObservation.enabled());
+            assertEquals("minecraft-generation", source.toJson().get("phase").getAsString());
+        }
+        assertFalse(SourceInputObservation.enabled());
+    }
 }

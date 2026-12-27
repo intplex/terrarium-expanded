@@ -10,9 +10,9 @@ The runner includes [cave drainage geometry](cave-drainage.md) through `--caves`
 and [paired aquifer observations](aquifer-behavior.md) through `--aquifers`,
 plus [placed vegetation](vegetation.md) through `--vegetation` and
 [actual structure starts](structures.md) through `--structures`, and
-[timed fluid observations](fluid-updates.md) through `--fluid-ticks N`.
-Water placement remains in [plan 18](../visualtest-expansion/18-water-placement.md)
-and rejects before launch. The private synthetic observers exercise the real server lifecycle;
+[timed fluid observations](fluid-updates.md) through `--fluid-ticks N`, and
+[water placement observations](water-placement.md) through `--water-placement`.
+The private synthetic observers exercise the real server lifecycle;
 they do not measure terrain or prove preview accuracy. See
 [implementation verification](../visualtest-expansion/12-minecraft-verification.md#implementation-verification--2026-12-20)
 for measured acceptance and remaining environments.
@@ -28,12 +28,12 @@ python scripts/visualtest/cli.py status
 
 `verify` requires a retained preview, a new output directory, explicit half-open
 `--block-bounds X0 Z0 X1 Z1`, and at least one implemented measurement flag.
-Every flag defaults off. The current installation rejects an empty selection
-and pending measurements before launching Gradle or Minecraft:
+Every flag defaults off. An empty or unsupported selection rejects before
+launching Gradle or Minecraft:
 
-| Flag | Probe ID | Remaining implementation |
+| Flag | Probe ID | Measurement |
 | --- | --- | --- |
-| `--water-placement` | `water-placement` | [Actual surface water placement](../visualtest-expansion/18-water-placement.md) |
+| `--water-placement` | `water-placement` | Installed: [actual surface water placement](water-placement.md) |
 | `--caves` | `caves` | Installed: [bounded cave geometry](cave-drainage.md) |
 | `--aquifers` | `aquifers` | Installed: [paired aquifer control](aquifer-behavior.md) |
 | `--vegetation` | `vegetation` | Installed: [placed vegetation](vegetation.md) |
@@ -71,6 +71,9 @@ when `--aquifers` is selected. The control inverts only `generation.aquifers`
 and runs only the aquifer observer; all other selected probes observe the
 primary. Fluid capture preflights two full-height snapshots and retains exact
 end-tick clocks plus per-chunk ticking coverage; see [limits](fluid-updates.md).
+Water placement captures one full-height observation in the primary, with its
+own [bounds and output budgets](water-placement.md). It adds no control world,
+interval wait or second snapshot.
 
 The runner prints scored columns, requested chunks including halo, expected
 world count and tick budget before execution. Minecraft may also generate spawn
@@ -128,6 +131,10 @@ timing uncertainty. Vegetation joins the measured ground, visible height and
 generated surface biome to plant categories during one top-down column scan.
 Structures copy valid deduplicated starts and inclusive bounding boxes from the
 same completed footprint, retaining the actual generation switches.
+Water placement records actual column surfaces, full-height fluid intervals,
+ice and bed support alongside full-resolution production references. Original
+preview values join only at retained sample coordinates; changed or unavailable
+input attribution remains explicit.
 Timed fluids capture at T and T+N in the same phase, with FULL and block-ticking
 coverage checked on every intervening tick. Their encoding and maps wait until
 the interval has ended. Lost eligibility leaves affected claims unresolved.

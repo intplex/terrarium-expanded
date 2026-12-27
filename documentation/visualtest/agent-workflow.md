@@ -84,8 +84,10 @@ does not imply that mutable geographic input bytes match the earlier preview.
 Only request real block diagnostics if the finer result leaves a concrete
 question. Returned verification arguments are suggestions; plan 12's `verify`
 runner foundation is installed separately; cave geometry, paired aquifer
-observations, vegetation, structures and timed fluids are installed, while water placement remains unavailable
-until their measurement plans ship. No query or report action
+observations, vegetation, structures, timed fluids and water placement are installed.
+Use [water placement](water-placement.md) to compare a mapped band with actual
+blocks at one recorded tick; its cave and timed-fluid follow-ups remain explicit
+separate selections. No query or report action
 launches a server, probes missing evidence or requests a screenshot.
 
 ## 4. Inspect a coordinate inside Minecraft

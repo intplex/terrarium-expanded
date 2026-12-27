@@ -31,7 +31,7 @@ public final class AquiferSourceBootstrap implements PreLaunchEntrypoint {
             if (Files.size(input) > 1024 * 1024) throw new IOException("Verification request exceeds its bootstrap byte budget");
             JsonObject request = JsonParser.parseString(Files.readString(input)).getAsJsonObject();
             if (request.has("probes")) for (var value : request.getAsJsonArray("probes"))
-                if ("aquifers".equals(value.getAsString())) {
+                if ("aquifers".equals(value.getAsString()) || "water-placement".equals(value.getAsString())) {
                     inventory = SourceInputInventory.start("minecraft-generation");
                     return inventory;
                 }

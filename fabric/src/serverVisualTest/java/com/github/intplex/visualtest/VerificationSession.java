@@ -76,6 +76,7 @@ public final class VerificationSession {
         available.add(new VegetationProbe(request, bounds));
         available.add(new StructuresProbe(request, bounds));
         available.add(new FluidUpdatesProbe(request));
+        available.add(new WaterPlacementProbe(request, sources));
         if (request.has("testOnly") && request.get("testOnly").getAsBoolean()) {
             for (String id : List.of("synthetic", "synthetic-one", "synthetic-two", "synthetic-exception")) available.add(synthetic(id));
         }

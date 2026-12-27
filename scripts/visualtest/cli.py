@@ -914,12 +914,13 @@ def parser() -> argparse.ArgumentParser:
         "verify",
         help="Observe terrain, structures and timed fluid changes in Minecraft",
         description="Validate retained preview inputs and run implemented measurements in fresh dedicated servers. "
+        "--water-placement compares mapped bands with actual water, gaps, ice and bed support in one snapshot. "
         "--caves captures bounded voxels and searches geometric drainage paths offline. "
         "--aquifers budgets two sequential fresh worlds, toggling only generation.aquifers; other probes run on the primary. "
         "--vegetation scans placed plants above measured ground and writes cover/canopy maps. "
         "--structures counts actual starts and crossing boxes, preserving structure and village settings. "
         "--fluid-ticks N compares fluid snapshots across 1-1200 ordinary server ticks. "
-        "Other scientific probes reject until implemented. Screenshots are unavailable.",
+        "Screenshots are unavailable.",
     )
     command.add_argument(
         "preview", type=input_path, help="Retained numeric preview directory"
@@ -949,12 +950,12 @@ def parser() -> argparse.ArgumentParser:
         type=input_path,
         help="Existing accepted EULA file; never accepted automatically",
     )
-    for name, plan in (
-        ("water-placement", 18),
-        ("caves", 13),
-        ("aquifers", 14),
-        ("vegetation", 15),
-        ("structures", 16),
+    for name in (
+        "water-placement",
+        "caves",
+        "aquifers",
+        "vegetation",
+        "structures",
     ):
         command.add_argument(
             "--" + name,
@@ -971,7 +972,7 @@ def parser() -> argparse.ArgumentParser:
                         else (
                             "Observe actual deduplicated structure starts and crossing boxes; preserves generation and village settings"
                             if name == "structures"
-                            else f"Request {name} measurement (pending plan {plan})"
+                            else "Compare mapped water bands with actual water, gaps, ice and supporting blocks at one observation"
                         )
                     )
                 )

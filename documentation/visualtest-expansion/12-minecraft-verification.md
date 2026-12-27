@@ -1,20 +1,20 @@
 # 12 · Opt-in Minecraft verification runner
 
-**Status** — Runner foundation implemented. The [operator guide](../visualtest/minecraft-verification.md) describes retained-input validation, the dedicated-server observer lifecycle and evidence publication. Plans 13 and 14 add [cave geometry](../visualtest/cave-drainage.md) and [paired aquifer observations](../visualtest/aquifer-behavior.md); the other scientific probe flags remain unavailable until plans 15–18 implement their measurements. Unsupported requests fail before launch. Synthetic observers exercise lifecycle plumbing only. Requires [headless Squaremap](01-headless-squaremap.md) and [Java preview](03-java-preview.md). Read the [handoff index](README.md) and [contract](contract.md).
+**Status** — Runner foundation implemented. The [operator guide](../visualtest/minecraft-verification.md) describes retained-input validation, the dedicated-server observer lifecycle and evidence publication. Plans 13 and 14 add [cave geometry](../visualtest/cave-drainage.md) and [paired aquifer observations](../visualtest/aquifer-behavior.md); plans 15–18 add [vegetation](../visualtest/vegetation.md), [structures](../visualtest/structures.md), [timed fluids](../visualtest/fluid-updates.md) and [water placement](../visualtest/water-placement.md). Unsupported requests fail before launch. Synthetic observers exercise lifecycle plumbing only. Requires [headless Squaremap](01-headless-squaremap.md) and [Java preview](03-java-preview.md). Read the [handoff index](README.md) and [contract](contract.md).
 
 ## Outcome
 
 Let a reviewer pick a small rectangle from a preview and request specific measurements in real Minecraft. Keep the cost visible. `preview`, `render`, `compare`, `inspect` and `parity` must never start a world, even when data is missing. Existing `run` and `survey` retain their own generation and diagnostic behaviour.
 
-## Scientific interface reserved for plans 13–18
+## Scientific interface supplied by plans 13–18
 
-The following example is the target interface. It currently rejects the pending
-measurement flags without starting a world. Use `verify --help` for installed
-behavior and the private acceptance helper described in the operator guide for
-synthetic lifecycle verification.
+The following example selects installed water-placement and timed-fluid
+measurements. Use `verify --help` for installed behavior and the private
+acceptance helper described in the operator guide for synthetic lifecycle
+verification.
 
 ```console
-python scripts/visualtest/cli.py verify documentation/visualtest/evidence/preview-a --block-bounds -32 -32 32 32 --water-placement --fluid-ticks 100 --output documentation/visualtest/evidence/check-a
+python scripts/visualtest/cli.py verify documentation/visualtest/evidence/preview-a --block-bounds -16 -16 16 16 --water-placement --fluid-ticks 100 --output documentation/visualtest/evidence/check-a
 ```
 
 Require explicit bounds and at least one implemented flag. All flags default off. Keep them scoped to `verify`. Reject an empty selection, unknown probes, screenshots and live review before launch. Each option requests a measurement. Minecraft still executes the generation stages required by the preset.
@@ -144,7 +144,9 @@ status checks).
 The [CI workflow](../../.github/workflows/visualtest-verification.yml) configures
 Ubuntu/Windows Python fixture checks and Ubuntu Java/compatibility checks.
 That workflow has not been executed here; generated-world Linux acceptance
-remains pending. Scientific water-placement integration remains pending plan
-18 and timed observations plan 17. The second aquifer-control world is now
+remains pending. Scientific water placement and timed observations were pending
+at this foundation verification; [plan 18](18-water-placement.md) and
+[plan 17](17-fluid-updates.md) now provide their own implementation and
+verification status. The second aquifer-control world is now
 implemented separately by [plan 14](14-aquifer-behavior.md); read its own
 verification status for measured acceptance.

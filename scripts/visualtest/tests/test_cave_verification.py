@@ -61,10 +61,9 @@ class CaveCliTests(unittest.TestCase):
         self.assertFalse(any("fluid" in key.lower() for key in properties))
         self.assertFalse(any("cave" in key.lower() for key in properties))
 
-    def test_absent_flag_and_unimplemented_combination_never_launch(self):
+    def test_absent_flag_never_launches(self):
         for options in (
             [],
-            ["--caves", "--water-placement"],
         ):
             with (
                 self.subTest(options=options),

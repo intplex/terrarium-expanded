@@ -50,7 +50,7 @@ def coordinates(plan, window=None):
             )
 
 
-def complete_task(request_path, source_version=None):
+def complete_task(request_path, source_version=None, *, result_name="worker-result.json"):
     """Write real compressed planes and receipt references for one fake JVM task."""
     request = bundle.read_json(request_path)
     root = Path(request["output"])
@@ -202,7 +202,7 @@ def complete_task(request_path, source_version=None):
             "sourceProvenance": "not-requested",
         },
     }
-    write_json(root / "worker-result.json", result)
+    write_json(root / result_name, result)
     return request
 
 

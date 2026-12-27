@@ -30,6 +30,7 @@ The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibi
 | Inspect placed leaves, woody blocks and other plants above measured ground | [Vegetation observations](vegetation.md) |
 | Count actual structure starts and inspect crossing bounding boxes | [Structure observations](structures.md) |
 | Observe water and lava changes over an exact ordinary tick interval | [Timed fluid observations](fluid-updates.md) |
+| Compare mapped water bands with actual blocks at one recorded tick | [Water placement observations](water-placement.md) |
 
 Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/visualtest/cli.py), from the repository root:
 
