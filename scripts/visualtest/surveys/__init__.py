@@ -1,0 +1,1 @@
+"""Visualtest surveys responsibilities."""

@@ -1,26 +1,24 @@
 """Opt-in vegetation dispatch, durable publication and offline coordinate lookup."""
 
 import contextlib
-from copy import deepcopy
 import io
 import json
-from unittest.mock import patch
+import shutil
 import unittest
+from copy import deepcopy
+from unittest.mock import patch
 
-import test_verification as lifecycle
-from test_vegetation import fixture, encoded_fixture
+import visualtest.commands.entrypoint as cli
+import visualtest.previews.bundle as bundle
+import visualtest.verification.runner as verification
+import visualtest.verification.runtime.policy as verification_runtime_policy
+from visualtest.analysis.results import load_result_source
+from visualtest.tests.support.verification import VerificationFixture
+from visualtest.tests.test_preview import write_json
+from visualtest.tests.test_vegetation import encoded_fixture, fixture
 
-bundle = lifecycle.bundle
-verification = lifecycle.verification
-cli = lifecycle.cli
 
-
-class VegetationVerificationTests(unittest.TestCase):
-    setUp = lifecycle.VerificationLifecycleTests.setUp
-    write_run = lifecycle.VerificationLifecycleTests.write_run
-    execute = lifecycle.VerificationLifecycleTests.execute
-    index = lifecycle.VerificationLifecycleTests.index
-
+class VegetationVerificationTests(VerificationFixture):
     def producer(
         self, *arguments, mutate_columns=None, mutate_evidence=None, mutate_receipt=None
     ):
@@ -49,16 +47,16 @@ class VegetationVerificationTests(unittest.TestCase):
         receipt["probes"]["vegetation"]["evidence"] = evidence
         if mutate_receipt:
             mutate_receipt(receipt)
-        lifecycle.write_json(receipt_path, receipt)
+        write_json(receipt_path, receipt)
         self.assertEqual(request["vegetation"]["columnCount"], 70)
         return code, run
 
     def execute_vegetation(self, **options):
         return self.execute(
             probes=("vegetation",),
-            registry=verification.PROBES,
+            registry=verification_runtime_policy.PROBES,
             launcher=options.pop("launcher", self.producer),
-            **options
+            **options,
         )
 
     def test_single_world_no_ticks_maps_counts_and_inspection_preserve_overlap(self):
@@ -96,8 +94,8 @@ class VegetationVerificationTests(unittest.TestCase):
         original = self.launched[0] / "verification/vegetation/columns.json.gz"
         published = self.output / "probes/vegetation/columns.json.gz"
         self.assertEqual(original.read_bytes(), published.read_bytes())
-        lifecycle.shutil.rmtree(self.launched[0])
-        source = lifecycle.load_result_source(self.output, probe="vegetation")
+        shutil.rmtree(self.launched[0])
+        source = load_result_source(self.output, probe="vegetation")
         row = source.cell(0, 0)
         self.assertEqual("observed", row["status"])
         self.assertEqual(6, row["fields"]["canopyHeight"])
@@ -157,7 +155,7 @@ class VegetationVerificationTests(unittest.TestCase):
                     *args,
                     mutate_receipt=lambda r: r["footprint"]["chunks"][0].update(
                         complete=False
-                    )
+                    ),
                 )
             ),
         )
@@ -217,8 +215,9 @@ class VegetationVerificationTests(unittest.TestCase):
             self.assertEqual(0, cli.main(arguments))
         self.assertEqual(["vegetation"], execute.call_args.kwargs["probes"])
         self.assertEqual(0, execute.call_args.kwargs["fluid_ticks"])
-        with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(
-            SystemExit
+        with (
+            contextlib.redirect_stdout(io.StringIO()) as output,
+            self.assertRaises(SystemExit),
         ):
             cli.main(["verify", "--help"])
         self.assertIn("placed plant categories", output.getvalue())

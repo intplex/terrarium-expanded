@@ -1,17 +1,15 @@
 """Relief exports keep sample inspectors optional without changing map pixels."""
 
 import json
-from pathlib import Path
 import re
-import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import relief_renderer
-import test_relief as fixtures
+import visualtest.maps.relief_renderer as relief_renderer
+import visualtest.tests.test_relief as fixtures
 
 
 class ReliefDetailsTests(unittest.TestCase):

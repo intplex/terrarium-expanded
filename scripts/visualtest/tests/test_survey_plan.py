@@ -2,21 +2,13 @@
 
 import copy
 import hashlib
-import importlib.util
 import json
 import math
-from pathlib import Path
-import sys
 import tempfile
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-
-SPEC = importlib.util.spec_from_file_location(
-    "visualtest_survey_plan", Path(__file__).resolve().parents[1] / "lib/survey_plan.py"
-)
-planner = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(planner)
+import visualtest.surveys.plan as planner
 
 
 def template():

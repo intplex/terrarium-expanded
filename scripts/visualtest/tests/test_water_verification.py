@@ -1,20 +1,24 @@
 """Water placement dispatch, budgets and durable lifecycle without Minecraft."""
 
 import contextlib
-from copy import deepcopy
 import io
 import json
-from pathlib import Path
+import shutil
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
-import test_verification as lifecycle
-from test_water_placement import AIR, WATER, document, install
-
-bundle = lifecycle.bundle
-cli = lifecycle.cli
-verification = lifecycle.verification
+import visualtest.commands.entrypoint as cli
+import visualtest.previews.bundle as bundle
+import visualtest.verification.runner as verification
+import visualtest.verification.runtime.policy as verification_policy
+import visualtest.verification.water.identity as water_identity
+from visualtest.runtime import process
+from visualtest.tests.support.verification import VerificationFixture
+from visualtest.tests.support.water_placement import AIR, WATER, document, install
+from visualtest.tests.test_preview import write_json
 
 
 class WaterCliTests(unittest.TestCase):
@@ -23,53 +27,77 @@ class WaterCliTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
         self.arguments = [
-            "verify", str(root / "parent preview"),
-            "--block-bounds", "-5", "-3", "5", "4",
-            "--output", str(root / "evidence"),
+            "verify",
+            str(root / "parent preview"),
+            "--block-bounds",
+            "-5",
+            "-3",
+            "5",
+            "4",
+            "--output",
+            str(root / "evidence"),
         ]
 
     def test_water_alone_selects_one_initial_observer_without_interval(self):
         with (
-            patch.object(verification, "execute_verification", return_value=0) as execute,
-            patch.object(cli, "gradle") as gradle,
+            patch.object(
+                verification, "execute_verification", return_value=0
+            ) as execute,
+            patch.object(process, "gradle") as gradle,
         ):
             self.assertEqual(0, cli.main([*self.arguments, "--water-placement"]))
         self.assertEqual(["water-placement"], execute.call_args.kwargs["probes"])
         self.assertEqual(0, execute.call_args.kwargs["fluid_ticks"])
         gradle.assert_not_called()
-        self.assertEqual(1, verification.PROBES["water-placement"].worlds)
-        self.assertEqual(0, verification.PROBES["water-placement"].max_ticks)
+        self.assertEqual(1, verification_policy.PROBES["water-placement"].worlds)
+        self.assertEqual(0, verification_policy.PROBES["water-placement"].max_ticks)
 
     def test_water_combines_with_independently_requested_observers(self):
-        with patch.object(verification, "execute_verification", return_value=0) as execute:
+        with patch.object(
+            verification, "execute_verification", return_value=0
+        ) as execute:
             self.assertEqual(
-                0, cli.main([
-                    *self.arguments, "--water-placement", "--caves", "--aquifers",
-                    "--vegetation", "--structures", "--fluid-ticks", "1",
-                ]),
+                0,
+                cli.main(
+                    [
+                        *self.arguments,
+                        "--water-placement",
+                        "--caves",
+                        "--aquifers",
+                        "--vegetation",
+                        "--structures",
+                        "--fluid-ticks",
+                        "1",
+                    ]
+                ),
             )
         self.assertEqual(
-            ["water-placement", "caves", "aquifers", "vegetation", "structures", "fluid-updates"],
+            [
+                "water-placement",
+                "caves",
+                "aquifers",
+                "vegetation",
+                "structures",
+                "fluid-updates",
+            ],
             execute.call_args.kwargs["probes"],
         )
         self.assertEqual(1, execute.call_args.kwargs["fluid_ticks"])
 
     def test_help_describes_installed_measurement(self):
-        with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit):
+        with (
+            contextlib.redirect_stdout(io.StringIO()) as output,
+            self.assertRaises(SystemExit),
+        ):
             cli.main(["verify", "--help"])
         help_text = output.getvalue()
         self.assertIn("Compare mapped water bands", help_text)
         self.assertNotIn("pending", help_text)
 
 
-class WaterVerificationTests(unittest.TestCase):
-    setUp = lifecycle.VerificationLifecycleTests.setUp
-    write_run = lifecycle.VerificationLifecycleTests.write_run
-    execute = lifecycle.VerificationLifecycleTests.execute
-    index = lifecycle.VerificationLifecycleTests.index
-
+class WaterVerificationTests(VerificationFixture):
     def test_preflight_and_analysis_dispatch_retain_one_primary_world(self):
-        import water_placement
+        import visualtest.verification.water_placement as water_placement
 
         requests = []
 
@@ -77,8 +105,18 @@ class WaterVerificationTests(unittest.TestCase):
             requests.append(bundle.read_json(arguments[1]))
             return self.write_run(*arguments)
 
-        def analyze(output, retained, probe_dir, evidence, request, receipt, result,
-                    *, prepared, source):
+        def analyze(
+            output,
+            retained,
+            probe_dir,
+            evidence,
+            request,
+            receipt,
+            result,
+            *,
+            prepared,
+            source,
+        ):
             self.assertEqual(self.prepared, prepared)
             self.assertEqual(self.source, source)
             self.assertEqual({"synthetic": True}, evidence)
@@ -87,10 +125,16 @@ class WaterVerificationTests(unittest.TestCase):
             self.assertEqual(output / "probes/water-placement", probe_dir)
             result.update(counts={"valid": 70, "excluded": 0, "denominator": "columns"})
 
-        with patch.object(water_placement, "write_analysis", side_effect=analyze) as analyze_call:
+        with patch.object(
+            water_placement, "write_analysis", side_effect=analyze
+        ) as analyze_call:
             self.assertEqual(
-                0, self.execute(probes=("water-placement",), registry=verification.PROBES,
-                                launcher=launch),
+                0,
+                self.execute(
+                    probes=("water-placement",),
+                    registry=verification_policy.PROBES,
+                    launcher=launch,
+                ),
             )
         analyze_call.assert_called_once()
         self.assertEqual(1, len(requests))
@@ -105,8 +149,9 @@ class WaterVerificationTests(unittest.TestCase):
         self.assertEqual(1, budget["snapshotCount"])
         self.assertEqual(16384, budget["limits"]["maxColumns"])
         self.assertEqual(1048576, budget["limits"]["maxVoxels"])
-        self.assertEqual(budget["voxelCount"] * 192 + 70 * 2048,
-                         budget["estimatedRetainedBytes"])
+        self.assertEqual(
+            budget["voxelCount"] * 192 + 70 * 2048, budget["estimatedRetainedBytes"]
+        )
         index = self.index()
         self.assertEqual("complete", index["status"])
         self.assertEqual(1, index["cost"]["expectedWorldCount"])
@@ -123,16 +168,21 @@ class WaterVerificationTests(unittest.TestCase):
     def test_oversized_volume_rejects_before_output_or_launch(self):
         prepared = deepcopy(self.prepared)
         prepared["settings"]["height"] = 4096
-        prepared["blockBounds"] = dict(minX=0, minZ=0, maxXExclusive=32, maxZExclusive=32)
+        prepared["blockBounds"] = dict(
+            minX=0, minZ=0, maxXExclusive=32, maxZExclusive=32
+        )
         prepared["cost"]["scoredColumns"] = 1024
         with self.assertRaisesRegex(ValueError, "budget"):
-            self.execute(probes=("water-placement",), registry=verification.PROBES,
-                         prepared=prepared)
+            self.execute(
+                probes=("water-placement",),
+                registry=verification_policy.PROBES,
+                prepared=prepared,
+            )
         self.assertFalse(self.output.exists())
         self.assertEqual([], self.launched)
 
     def test_failed_capture_preserves_outcome_without_analyzer(self):
-        import water_placement
+        import visualtest.verification.water_placement as water_placement
 
         def fail(documents):
             receipt = documents["verification-observations"]
@@ -143,8 +193,12 @@ class WaterVerificationTests(unittest.TestCase):
 
         with patch.object(water_placement, "write_analysis") as analyzer:
             self.assertNotEqual(
-                0, self.execute(probes=("water-placement",), registry=verification.PROBES,
-                                mutate=fail),
+                0,
+                self.execute(
+                    probes=("water-placement",),
+                    registry=verification_policy.PROBES,
+                    mutate=fail,
+                ),
             )
         analyzer.assert_not_called()
         index = self.index()
@@ -154,29 +208,31 @@ class WaterVerificationTests(unittest.TestCase):
         self.assertEqual([], result["observations"])
 
     def test_real_analysis_maps_and_offline_inspection_survive_removed_runtime(self):
-        import water_placement
-
         def launch(*arguments):
             code, run = self.write_run(*arguments)
             captured = document(
-                {(-5, 63, -3): WATER, (-5, 64, -3): WATER,
-                 (-4, 62, -3): AIR},
-                bounds=self.bounds, min_y=self.settings["min_y"],
+                {(-5, 63, -3): WATER, (-5, 64, -3): WATER, (-4, 62, -3): AIR},
+                bounds=self.bounds,
+                min_y=self.settings["min_y"],
                 max_y=self.settings["min_y"] + self.settings["height"],
             )
             evidence, _, _ = install(run, captured)
             receipt_path = run / "verification-observations.json"
             receipt = bundle.read_json(receipt_path)
             receipt["probes"]["water-placement"]["evidence"] = evidence
-            lifecycle.write_json(receipt_path, receipt)
+            write_json(receipt_path, receipt)
             return code, run
 
-        from survey_png import _decode
+        from visualtest.maps.survey_png import _decode
 
-        with patch.object(water_placement, "_preview_samples", return_value={}):
+        with patch.object(water_identity, "_preview_samples", return_value={}):
             self.assertEqual(
-                0, self.execute(probes=("water-placement",), registry=verification.PROBES,
-                                launcher=launch),
+                0,
+                self.execute(
+                    probes=("water-placement",),
+                    registry=verification_policy.PROBES,
+                    launcher=launch,
+                ),
             )
         result_path = self.output / "probes/water-placement/result.json"
         result = bundle.read_json(result_path)
@@ -197,15 +253,33 @@ class WaterVerificationTests(unittest.TestCase):
         self.assertTrue((probe_dir / "joined-columns.json.gz").is_file())
         self.assertTrue((probe_dir / "transects.json").is_file())
         self.assertEqual(
-            (self.launched[0] / "verification/water-placement/columns.json.gz").read_bytes(),
+            (
+                self.launched[0] / "verification/water-placement/columns.json.gz"
+            ).read_bytes(),
             (probe_dir / "columns.json.gz").read_bytes(),
         )
-        lifecycle.shutil.rmtree(self.launched[0])
-        with patch("socket.socket", side_effect=AssertionError("offline query opened network")), \
-             contextlib.redirect_stdout(io.StringIO()) as output:
-            self.assertEqual(0, cli.main([
-                "inspect", str(self.output), "--probe", "water-placement", "--at", "-5", "-3",
-            ]))
+        shutil.rmtree(self.launched[0])
+        with (
+            patch(
+                "socket.socket",
+                side_effect=AssertionError("offline query opened network"),
+            ),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
+            self.assertEqual(
+                0,
+                cli.main(
+                    [
+                        "inspect",
+                        str(self.output),
+                        "--probe",
+                        "water-placement",
+                        "--at",
+                        "-5",
+                        "-3",
+                    ]
+                ),
+            )
         answer = json.loads(output.getvalue())
         self.assertEqual("observed", answer["status"])
         self.assertEqual(2, answer["fields"]["waterTopDelta"])

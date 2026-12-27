@@ -1,16 +1,14 @@
 """Future result-reader contracts use fixtures without running a producer."""
 
-from copy import deepcopy
-from pathlib import Path
 import shutil
-import sys
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-from inspect_results import load_result_source  # noqa: E402
-from preview_bundle import digest, read_json  # noqa: E402
-from test_preview import write_json  # noqa: E402
+from visualtest.analysis.results import load_result_source
+from visualtest.previews.bundle import digest, read_json
+from visualtest.tests.test_preview import write_json
 
 FIXTURES = Path(__file__).parent / "fixtures/inspection-results-v1"
 

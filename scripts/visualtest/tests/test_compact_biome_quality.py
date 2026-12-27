@@ -1,16 +1,13 @@
 """Optional biome and source-quality inspectors leave map pixels unchanged."""
 
 import json
-from pathlib import Path
-import sys
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-from biome_renderer import SurfaceBiomeRenderer
-from quality import QualityRenderer
-import test_biome_renderer as biome_fixtures
-import test_quality as quality_fixtures
+import visualtest.tests.test_biome_renderer as biome_fixtures
+import visualtest.tests.test_quality as quality_fixtures
+from visualtest.maps.biome_renderer import SurfaceBiomeRenderer
+from visualtest.maps.quality import QualityRenderer
 
 
 class CompactBiomeTests(unittest.TestCase):
@@ -48,7 +45,10 @@ class CompactBiomeTests(unittest.TestCase):
         tile = self.tile(["minecraft:river", "minecraft:frozen_river"])
         tile.receipt["blockBounds"].update(maxXExclusive=7, maxZExclusive=5)
         renderer = SurfaceBiomeRenderer()
-        with patch("biome_renderer._html", side_effect=AssertionError("not requested")):
+        with patch(
+            "visualtest.maps.biome_renderer._html",
+            side_effect=AssertionError("not requested"),
+        ):
             small = renderer.render(tile, self.root / "small", map_details="none")
             large = renderer.render_tiles(
                 [tile],
@@ -128,8 +128,14 @@ class CompactQualityTests(unittest.TestCase):
         )
         renderer = QualityRenderer()
         with (
-            patch("quality._html", side_effect=AssertionError("not requested")),
-            patch("quality._records_html", side_effect=AssertionError("not requested")),
+            patch(
+                "visualtest.maps.quality._html",
+                side_effect=AssertionError("not requested"),
+            ),
+            patch(
+                "visualtest.maps.quality._records_html",
+                side_effect=AssertionError("not requested"),
+            ),
         ):
             small = renderer.render(tile, self.root / "small", map_details="none")
             large = renderer.render_tiles(

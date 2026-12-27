@@ -1,17 +1,15 @@
 """Verify frozen selection, phase separation and consumed-input receipts."""
 
 import copy
-from pathlib import Path
-import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import preview
-import preview_bundle as bundle
-from source_quality import replay_sampling, scenario_bounds
-from test_preview import make_fixture, reference, write_json
+import visualtest.previews.bundle as bundle
+import visualtest.previews.controller as preview
+from visualtest.previews.source_quality import replay_sampling, scenario_bounds
+from visualtest.tests.test_preview import make_fixture, reference, write_json
 
 
 class SourceQualityProtocolTests(unittest.TestCase):

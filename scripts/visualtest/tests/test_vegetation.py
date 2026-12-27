@@ -1,18 +1,20 @@
 """Lossless vegetation observations, overlap policies and exact raster alignment."""
 
-from copy import deepcopy
 import gzip
 import json
-from pathlib import Path
-import sys
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import vegetation
-from preview_bundle import digest
-from survey_png import _decode
+import visualtest.verification.vegetation.metrics as vegetation_analysis_metrics
+import visualtest.verification.vegetation.policy as vegetation_analysis_policy
+import visualtest.verification.vegetation.presentation as vegetation_presentation
+import visualtest.verification.vegetation.reader as vegetation_analysis_reader
+import visualtest.verification.vegetation_report as vegetation
+from visualtest.maps.survey_png import _decode
+from visualtest.previews.bundle import digest
 
 
 def fixture(bounds=None, min_y=-64, max_y=320):
@@ -29,11 +31,11 @@ def fixture(bounds=None, min_y=-64, max_y=320):
     }
     policy = dict(
         minecraftVersion="1.21.11",
-        precedence=list(vegetation.CATEGORIES),
+        precedence=list(vegetation_analysis_policy.CATEGORIES),
         tagBlockIds=tags,
         explicitBlockIds=explicit,
         resolvedBlockIds={
-            **dict(zip(vegetation.CATEGORIES[:4], tags.values())),
+            **dict(zip(vegetation_analysis_policy.CATEGORIES[:4], tags.values())),
             **explicit,
         },
         excludedBlockIds=[
@@ -66,7 +68,7 @@ def fixture(bounds=None, min_y=-64, max_y=320):
                             voxelCount=0,
                             waterloggedVoxels=0,
                         )
-                        for name in vegetation.CATEGORIES
+                        for name in vegetation_analysis_policy.CATEGORIES
                     },
                     highestPlantCategory=None,
                     highestPlantY=None,
@@ -138,8 +140,8 @@ def fixture(bounds=None, min_y=-64, max_y=320):
     return dict(
         schemaVersion=1,
         kind="vegetation-columns-v1",
-        policyVersion=vegetation.POLICY_VERSION,
-        phase=vegetation.PHASE,
+        policyVersion=vegetation_analysis_policy.POLICY_VERSION,
+        phase=vegetation_analysis_policy.PHASE,
         tick=143,
         gameTime=721,
         blockBounds=deepcopy(bounds),
@@ -172,7 +174,9 @@ class VegetationTests(unittest.TestCase):
         self.path = self.root / "world/verification/vegetation/columns.json.gz"
 
     def test_known_ground_denominator_overlap_waterlogging_and_unmatched_cover(self):
-        result = vegetation.summarize(vegetation.decode_columns(self.document))
+        result = vegetation_analysis_metrics.summarize(
+            vegetation_analysis_reader.decode_columns(self.document)
+        )
         self.assertEqual(1 / 3, result["counts"]["leafCover"])
         self.assertEqual(3, result["counts"]["leafCoverDenominator"])
         self.assertEqual(1, result["counts"]["unknownGroundColumns"])
@@ -202,7 +206,9 @@ class VegetationTests(unittest.TestCase):
             ):
                 row[key] = None
             row["unknownGround"] = True
-        result = vegetation.summarize(vegetation.decode_columns(self.document))
+        result = vegetation_analysis_metrics.summarize(
+            vegetation_analysis_reader.decode_columns(self.document)
+        )
         self.assertIsNone(result["counts"]["leafCover"])
         self.assertEqual(0, result["counts"]["leafCoverDenominator"])
         self.assertTrue(
@@ -222,7 +228,7 @@ class VegetationTests(unittest.TestCase):
             highestPlantBlockId="minecraft:oak_log",
         )
         row["categories"]["woody"].update(highestY=8)
-        vegetation.decode_columns(self.document)
+        vegetation_analysis_reader.decode_columns(self.document)
         self.assertEqual(6, row["canopyHeight"])
 
     def test_corrupt_rows_and_policies_reject(self):
@@ -261,16 +267,18 @@ class VegetationTests(unittest.TestCase):
                 value = deepcopy(self.document)
                 mutate(value)
                 with self.assertRaises(ValueError):
-                    vegetation.decode_columns(value)
+                    vegetation_analysis_reader.decode_columns(value)
 
     def test_gzip_budget_hash_truncation_duplicates_and_trailing_stream(self):
         encoded_fixture(self.path, self.document)
         self.assertEqual(
             self.document,
-            vegetation.load_columns(self.path, expected_sha256=digest(self.path)),
+            vegetation_analysis_reader.load_columns(
+                self.path, expected_sha256=digest(self.path)
+            ),
         )
         with self.assertRaisesRegex(ValueError, "SHA-256"):
-            vegetation.load_columns(self.path, expected_sha256="0" * 64)
+            vegetation_analysis_reader.load_columns(self.path, expected_sha256="0" * 64)
         original = self.path.read_bytes()
         for data in (
             original[:-1],
@@ -281,16 +289,18 @@ class VegetationTests(unittest.TestCase):
         ):
             self.path.write_bytes(data)
             with self.subTest(length=len(data)), self.assertRaises(ValueError):
-                vegetation.load_columns(self.path)
+                vegetation_analysis_reader.load_columns(self.path)
         self.path.write_bytes(original)
-        with patch.object(vegetation, "MAX_DECODED_BYTES", 128), self.assertRaisesRegex(
-            ValueError, "budget"
+        with (
+            patch.object(vegetation_analysis_reader, "MAX_DECODED_BYTES", 128),
+            self.assertRaisesRegex(ValueError, "budget"),
         ):
-            vegetation.load_columns(self.path)
-        with patch.object(
-            vegetation, "MAX_COMPRESSED_BYTES", 128
-        ), self.assertRaisesRegex(ValueError, "budget"):
-            vegetation.load_columns(self.path)
+            vegetation_analysis_reader.load_columns(self.path)
+        with (
+            patch.object(vegetation_analysis_reader, "MAX_COMPRESSED_BYTES", 128),
+            self.assertRaisesRegex(ValueError, "budget"),
+        ):
+            vegetation_analysis_reader.load_columns(self.path)
 
     def test_preflight_rejects_oversized_scan(self):
         for bounds, lo, hi in (
@@ -298,18 +308,20 @@ class VegetationTests(unittest.TestCase):
             (dict(minX=0, minZ=0, maxXExclusive=128, maxZExclusive=128), -64, 320),
         ):
             with self.assertRaisesRegex(ValueError, "smaller"):
-                vegetation.preflight(bounds, lo, hi)
+                vegetation_analysis_policy.preflight(bounds, lo, hi)
 
     def test_impossible_overlap_and_boolean_derived_height_reject(self):
         for mutate in (
             lambda d: d["columns"][0]["categories"]["flowers"].update(highestY=5),
-            lambda d: d["columns"][0]["categories"]["flowers"].update(highestBlockId="minecraft:poppy"),
+            lambda d: d["columns"][0]["categories"]["flowers"].update(
+                highestBlockId="minecraft:poppy"
+            ),
             lambda d: d["columns"][0].update(canopyHeight=True),
         ):
             value = deepcopy(self.document)
             mutate(value)
             with self.assertRaises(ValueError):
-                vegetation.decode_columns(value)
+                vegetation_analysis_reader.decode_columns(value)
 
     def test_maps_and_coordinate_records_keep_exact_row_major_block_ids(self):
         reference = encoded_fixture(self.path, self.document)
@@ -320,9 +332,11 @@ class VegetationTests(unittest.TestCase):
         }
         evidence.update(kind="vegetation-evidence", columns=reference)
         request = dict(
-            vegetation=vegetation.preflight(self.document["blockBounds"], -64, 320)
+            vegetation=vegetation_analysis_policy.preflight(
+                self.document["blockBounds"], -64, 320
+            )
         )
-        receipt = dict(phase=vegetation.PHASE, tick=143, gameTime=721)
+        receipt = dict(phase=vegetation_analysis_policy.PHASE, tick=143, gameTime=721)
         output = self.root / "output"
         probe = output / "probes/vegetation"
         probe.mkdir(parents=True)
@@ -341,7 +355,7 @@ class VegetationTests(unittest.TestCase):
             bytes(
                 sum(
                     (
-                        list(vegetation.COLORS[name])
+                        list(vegetation_analysis_policy.COLORS[name])
                         for name in ("leaves", "aquatic-plants", "bare", "unknown")
                     ),
                     [],
@@ -350,8 +364,8 @@ class VegetationTests(unittest.TestCase):
             rgba,
         )
         _, _, canopy = _decode((probe / "canopy-height.png").read_bytes())
-        self.assertEqual(bytes(vegetation.canopy_color(6)), canopy[:4])
-        self.assertEqual(bytes(vegetation.COLORS["bare"]), canopy[8:12])
+        self.assertEqual(bytes(vegetation_presentation.canopy_color(6)), canopy[:4])
+        self.assertEqual(bytes(vegetation_analysis_policy.COLORS["bare"]), canopy[8:12])
         self.assertNotEqual(canopy[8:12], canopy[12:16])
         row = result["observations"][0]
         self.assertEqual("minecraft:oak_leaves", row["values"]["highestPlantBlockId"])
@@ -362,8 +376,21 @@ class VegetationTests(unittest.TestCase):
         self.assertIn("overlap", result["interpretation"])
         another = output / "probes/vegetation-too-large"
         another.mkdir()
-        with patch.object(vegetation, "MAX_RESULT_BYTES", 128), self.assertRaisesRegex(ValueError, "coordinate-reader budget"):
-            vegetation.write_analysis(output, self.root / "world", another, evidence, request, receipt, dict(worldId="world-1", clock=dict(tick=143, gameTime=721), evidence=[]))
+        with (
+            patch.object(vegetation, "MAX_RESULT_BYTES", 128),
+            self.assertRaisesRegex(ValueError, "coordinate-reader budget"),
+        ):
+            vegetation.write_analysis(
+                output,
+                self.root / "world",
+                another,
+                evidence,
+                request,
+                receipt,
+                dict(
+                    worldId="world-1", clock=dict(tick=143, gameTime=721), evidence=[]
+                ),
+            )
 
 
 if __name__ == "__main__":

@@ -1,14 +1,12 @@
 """Regional resume identities follow actual producer inputs in a real Git tree."""
 
-from pathlib import Path
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-from regional_preview import code_identity
+from visualtest.previews.regional import code_identity
 
 
 @unittest.skipUnless(
@@ -19,7 +17,14 @@ class RegionalIdentityTests(unittest.TestCase):
         "common/src/main/java/terrain/Production.java",
         "common/src/main/resources/data/example/resource.json",
         "common/src/preview/java/Worker.java",
-        "scripts/visualtest/lib/renderer.py",
+        "scripts/visualtest/__init__.py",
+        "scripts/visualtest/__main__.py",
+        "scripts/visualtest/commands/previews.py",
+        "scripts/visualtest/runtime/process.py",
+        "scripts/visualtest/previews/controller.py",
+        "scripts/visualtest/maps/renderer.py",
+        "scripts/visualtest/assets/map-viewer.js",
+        "pyproject.toml",
         "scripts/visualtest/java/ScenarioDefinition.java",
         "scripts/visualtest/gradle/java-preview.gradle",
         "scripts/visualtest/cli.py",
@@ -37,7 +42,7 @@ class RegionalIdentityTests(unittest.TestCase):
     )
     NONPRODUCER_FILES = (
         "README.md",
-            "documentation/visualtest/previews.md",
+        "documentation/visualtest/previews.md",
         "common/src/test/java/ProductionTest.java",
         "scripts/visualtest/tests/test_renderer.py",
         "scripts/visualtest/tests/fixtures/resource.json",

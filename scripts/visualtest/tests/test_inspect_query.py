@@ -1,18 +1,16 @@
 """Exact offline coordinate traversal and bounded continuation work."""
 
-from itertools import islice
-from pathlib import Path
-from types import SimpleNamespace
 import base64
 import hashlib
 import json
-import sys
 import tempfile
 import unittest
+from itertools import islice
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-from inspect_query import (  # noqa: E402
+from visualtest.analysis.query import (
     MAX_SCAN,
     _encoded,
     _followup,
@@ -202,8 +200,10 @@ class InspectQueryTests(unittest.TestCase):
             ).hexdigest()
             args.continuation = _token(4096 * 4096 - 4, signature, parent_digest)
             with (
-                patch("inspect_data.load_source", return_value=source),
-                patch("inspect_query.digest", return_value=parent_digest),
+                patch(
+                    "visualtest.analysis.inspection.load_source", return_value=source
+                ),
+                patch("visualtest.analysis.query.digest", return_value=parent_digest),
             ):
                 finding, code = run_inspection(args)
             self.assertEqual(0, code)

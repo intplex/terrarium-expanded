@@ -1,18 +1,16 @@
 """Structure census invariants, halo distances and north-up rendering."""
 
-from copy import deepcopy
 import json
-from pathlib import Path
 import random
-import sys
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import structures
-from preview_bundle import digest
-from survey_png import _decode
-from test_structures_verification import install_structure_evidence
+import visualtest.verification.structures as structures
+from visualtest.maps.survey_png import _decode
+from visualtest.previews.bundle import digest
+from visualtest.tests.test_structures_verification import install_structure_evidence
 
 
 def start(cx, cz, name="minecraft:monument", box=None):

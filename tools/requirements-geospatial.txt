@@ -1,0 +1,10 @@
+# Optional data builders; the visualtest runtime does not require these packages.
+numpy
+Pillow>=10.3
+geopandas
+pyogrio
+pyproj
+rasterio>=1.4
+shapely>=2
+h5py
+scipy

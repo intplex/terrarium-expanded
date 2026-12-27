@@ -1,16 +1,19 @@
 """Geometric cave-path acceptance using retained synthetic volumes."""
 
-from copy import deepcopy
 import gzip
 import json
-from pathlib import Path
-import sys
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import cave_drainage as caves  # noqa: E402
+import visualtest.verification.cave_drainage as caves
+import visualtest.verification.caves.paths as cave_analysis_paths
+import visualtest.verification.caves.policy as cave_analysis_policy
+import visualtest.verification.caves.search as cave_analysis_search
+import visualtest.verification.caves.volume as cave_analysis_volume
+from visualtest.previews.bundle import digest
 
 PALETTE = [
     {
@@ -64,7 +67,7 @@ PALETTE = [
 def document(cells=None, overrides=None, *, bounds=(-2, -1, 2, 2), missing=()):
     cells, overrides = cells or {}, overrides or {}
     selected = dict(zip(("minX", "minZ", "maxXExclusive", "maxZExclusive"), bounds))
-    b = caves.preflight(selected, 0, 0, 12)["observedBounds"]
+    b = cave_analysis_policy.preflight(selected, 0, 0, 12)["observedBounds"]
     columns = []
     for z in range(b["minZ"], b["maxZExclusive"]):
         for x in range(b["minX"], b["maxXExclusive"]):
@@ -153,10 +156,10 @@ def roof(*, lower_head=False):
 
 class CaveDrainageTests(unittest.TestCase):
     def analyze(self, raw, **options):
-        volume = caves.decode_volume(raw)
-        result, paths = caves.analyze_volume(volume, **options)
+        volume = cave_analysis_volume.decode_volume(raw)
+        result, paths = cave_analysis_search.analyze_volume(volume, **options)
         for path in paths:
-            self.assertTrue(caves.replay_path(volume, path))
+            self.assertTrue(cave_analysis_paths.replay_path(volume, path))
         return volume, result, paths
 
     def test_open_shaft_crosses_negative_chunk_plane_and_every_path_replays(self):
@@ -177,7 +180,7 @@ class CaveDrainageTests(unittest.TestCase):
         altered = deepcopy(paths[0])
         altered["steps"][2]["highestPermittedY"] += 1
         with self.assertRaises(ValueError):
-            caves.replay_path(volume, altered)
+            cave_analysis_paths.replay_path(volume, altered)
 
     def test_diagonal_gap_is_not_face_connected(self):
         _, result, paths = self.analyze(shaft(diagonal=True))
@@ -299,30 +302,30 @@ class CaveDrainageTests(unittest.TestCase):
             else:
                 changed["chunkCrossings"] = []
             with self.assertRaises(ValueError):
-                caves.replay_path(volume, changed)
+                cave_analysis_paths.replay_path(volume, changed)
 
     def test_compressed_runs_hash_and_retained_artifacts(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             path = root / "volume.json.gz"
             path.write_bytes(gzip.compress(json.dumps(shaft()).encode()))
-            volume = caves.load_volume(
-                path, expected_sha256=caves.digest(path), expected_tick=24
+            volume = cave_analysis_volume.load_volume(
+                path, expected_sha256=digest(path), expected_tick=24
             )
             result = caves.write_analysis(
                 volume, root / "analysis", voxel_reference={"path": "volume.json.gz"}
             )
             self.assertEqual(2, len(result["evidence"]))
             paths = json.loads((root / "analysis/paths.json").read_text())["paths"]
-            self.assertTrue(caves.replay_path(volume, paths[0]))
+            self.assertTrue(cave_analysis_paths.replay_path(volume, paths[0]))
             self.assertIn(
                 "highest permitted Y", (root / "analysis/cross-section.svg").read_text()
             )
             with self.assertRaises(ValueError):
-                caves.load_volume(path, expected_sha256="0" * 64)
+                cave_analysis_volume.load_volume(path, expected_sha256="0" * 64)
             path.write_bytes(path.read_bytes() + gzip.compress(b"{}"))
             with self.assertRaises(ValueError):
-                caves.load_volume(path)
+                cave_analysis_volume.load_volume(path)
 
     def test_bad_runs_and_oversized_volume_reject(self):
         for changed in ("gap", "overlap", "palette", "duplicate", "ceiling"):
@@ -339,9 +342,9 @@ class CaveDrainageTests(unittest.TestCase):
             else:
                 first["permittedWaterCeilingY"] += 1
             with self.subTest(changed=changed), self.assertRaises(ValueError):
-                caves.decode_volume(raw)
+                cave_analysis_volume.decode_volume(raw)
         with self.assertRaisesRegex(ValueError, "smaller rectangle --block-bounds"):
-            caves.preflight(
+            cave_analysis_policy.preflight(
                 dict(minX=0, minZ=0, maxXExclusive=512, maxZExclusive=512), 1, -64, 320
             )
 
@@ -350,10 +353,10 @@ class CaveDrainageTests(unittest.TestCase):
             path = Path(temporary) / "volume.json.gz"
             path.write_bytes(gzip.compress(b" " * 4096))
             with (
-                patch.object(caves, "MAX_DECODED_BYTES", 100),
+                patch.object(cave_analysis_volume, "MAX_DECODED_BYTES", 100),
                 self.assertRaisesRegex(ValueError, "byte budget"),
             ):
-                caves.load_volume(path)
+                cave_analysis_volume.load_volume(path)
 
 
 if __name__ == "__main__":

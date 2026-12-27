@@ -2,16 +2,14 @@
 
 import copy
 import json
-from pathlib import Path
-import sys
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-from quality import COVERAGE_STOPS, QualityRenderer, recovery_category  # noqa: E402
-from survey_png import _decode  # noqa: E402
-import test_relief  # noqa: E402
-import test_water_renderer  # noqa: E402
+import visualtest.tests.test_relief as test_relief
+import visualtest.tests.test_water_renderer as test_water_renderer
+from visualtest.maps.quality import QualityRenderer
+from visualtest.maps.quality_policy import COVERAGE_STOPS, recovery_category
+from visualtest.maps.survey_png import _decode
 
 bounds = test_relief.bounds
 

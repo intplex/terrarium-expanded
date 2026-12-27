@@ -1,18 +1,20 @@
 """Paired aquifer acceptance from exact synthetic fluid spans, without Minecraft."""
 
-from copy import deepcopy
 import gzip
 import json
-from pathlib import Path
-import sys
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import aquifer_behavior as aquifers  # noqa: E402
-from preview_bundle import digest  # noqa: E402
-from survey_png import _decode  # noqa: E402
+import visualtest.verification.aquifer.identity as aquifer_analysis_identity
+import visualtest.verification.aquifer.intervals as aquifer_analysis_intervals
+import visualtest.verification.aquifer.policy as aquifer_analysis_policy
+import visualtest.verification.aquifer.reader as aquifer_analysis_reader
+import visualtest.verification.aquifer_report as aquifers
+from visualtest.maps.survey_png import _decode
+from visualtest.previews.bundle import digest
 
 BOUNDS = dict(minX=-1, minZ=-2, maxXExclusive=1, maxZExclusive=-1)
 WATER = dict(
@@ -113,25 +115,30 @@ def identities(enabled=True, lava=True):
         packs=[
             dict(
                 id="file/server-earth",
-                files={aquifers.PRESET_PATH: "1" * 64, "pack.mcmeta": "f" * 64},
+                files={
+                    aquifer_analysis_policy.PRESET_PATH: "1" * 64,
+                    "pack.mcmeta": "f" * 64,
+                },
             )
         ],
     )
     control = deepcopy(original)
     control["preset"] = preset(not enabled, lava)
-    control["packs"][0]["files"][aquifers.PRESET_PATH] = "2" * 64
+    control["packs"][0]["files"][aquifer_analysis_policy.PRESET_PATH] = "2" * 64
     return original, control
 
 
 def document(enabled=True, lava=True, cells=None):
     cells = cells or {}
-    budget = aquifers.preflight(BOUNDS, -2, 5)
+    budget = aquifer_analysis_policy.preflight(BOUNDS, -2, 5)
     columns = []
     for x in (-1, 0):
         intervals = []
         for y in range(-2, 5):
-            state = cells.get((x, y), aquifers.DRY)
-            if intervals and all(intervals[-1][k] == state[k] for k in aquifers.DRY):
+            state = cells.get((x, y), aquifer_analysis_policy.DRY)
+            if intervals and all(
+                intervals[-1][k] == state[k] for k in aquifer_analysis_policy.DRY
+            ):
                 intervals[-1]["maxYExclusive"] = y + 1
             else:
                 intervals.append(dict(state, minY=y, maxYExclusive=y + 1))
@@ -149,9 +156,9 @@ def document(enabled=True, lava=True, cells=None):
         budget,
         schemaVersion=1,
         kind="aquifer-fluid-columns-v1",
-        policyVersion=aquifers.POLICY_VERSION,
-        effectiveMode=aquifers.effective_mode(preset(enabled, lava)),
-        phase=aquifers.PHASE,
+        policyVersion=aquifer_analysis_policy.POLICY_VERSION,
+        effectiveMode=aquifer_analysis_identity.effective_mode(preset(enabled, lava)),
+        phase=aquifer_analysis_policy.PHASE,
         tick=42 if enabled else 50,
         gameTime=123,
         haloChunks=0,
@@ -165,7 +172,9 @@ def analyze(a, b, identities_pair=None):
         a["effectiveMode"] != "off",
         a["effectiveMode"] != "water_only" and b["effectiveMode"] != "water_only",
     )
-    return aquifers.compare_observations(a, b, primary_identity=ia, control_identity=ib)
+    return aquifer_analysis_intervals.compare_observations(
+        a, b, primary_identity=ia, control_identity=ib
+    )
 
 
 class AquiferIdentityTest(unittest.TestCase):
@@ -174,16 +183,25 @@ class AquiferIdentityTest(unittest.TestCase):
             with self.subTest(field=field):
                 a, b = identities()
                 if field == "preset":
-                    source = b["preset"]["dimensions"]["minecraft:overworld"]["generator"]["biome_source"]
+                    source = b["preset"]["dimensions"]["minecraft:overworld"][
+                        "generator"
+                    ]["biome_source"]
                     source["zoom"] = 10.0
                 elif field == "region":
                     b["region"]["concurrency"] = 4.0
                 else:
                     a["runtime"]["enabled"] = False
                     b["runtime"]["enabled"] = 0
-                result = aquifers.compare_identities(a, b)
+                result = aquifer_analysis_identity.compare_identities(a, b)
                 self.assertFalse(result["controlled"])
-                self.assertIn(field, [row["field"] for row in result["comparisons"] if row["status"] == "mismatched"])
+                self.assertIn(
+                    field,
+                    [
+                        row["field"]
+                        for row in result["comparisons"]
+                        if row["status"] == "mismatched"
+                    ],
+                )
 
     def test_empty_model_scope_is_valid_only_with_complete_generation_identity(self):
         a, b = identities()
@@ -193,12 +211,18 @@ class AquiferIdentityTest(unittest.TestCase):
             identity["sourceIdentity"] = dict(
                 generation=identity["sourceIdentity"], model=deepcopy(empty)
             )
-        self.assertTrue(aquifers.compare_identities(a, b)["controlled"])
+        self.assertTrue(
+            aquifer_analysis_identity.compare_identities(a, b)["controlled"]
+        )
         b["sourceIdentity"]["generation"] = deepcopy(empty)
-        self.assertFalse(aquifers.compare_identities(a, b)["controlled"])
+        self.assertFalse(
+            aquifer_analysis_identity.compare_identities(a, b)["controlled"]
+        )
         b["sourceIdentity"]["generation"] = inventory()
         b["sourceIdentity"]["model"]["missingKeys"] = 1
-        self.assertFalse(aquifers.compare_identities(a, b)["controlled"])
+        self.assertFalse(
+            aquifer_analysis_identity.compare_identities(a, b)["controlled"]
+        )
 
     def test_empty_model_scope_requires_an_integer_schema_version(self):
         for version in (True, 1.0):
@@ -206,25 +230,38 @@ class AquiferIdentityTest(unittest.TestCase):
                 a, b = identities()
                 empty = inventory()
                 empty.update(
-                    schemaVersion=version, records=[], recordCount=0,
+                    schemaVersion=version,
+                    records=[],
+                    recordCount=0,
                     stableBatchIdentity=False,
                 )
                 for identity in (a, b):
                     identity["sourceIdentity"] = dict(
                         generation=identity["sourceIdentity"], model=deepcopy(empty)
                     )
-                self.assertFalse(aquifers.compare_identities(a, b)["controlled"])
+                self.assertFalse(
+                    aquifer_analysis_identity.compare_identities(a, b)["controlled"]
+                )
 
     def test_all_effective_modes_and_exact_toggle_only(self):
-        self.assertEqual("off", aquifers.effective_mode(preset(False, False)))
-        self.assertEqual("off", aquifers.effective_mode(preset(False, True)))
-        self.assertEqual("water_only", aquifers.effective_mode(preset(True, False)))
-        self.assertEqual("water_and_lava", aquifers.effective_mode(preset(True, True)))
+        self.assertEqual(
+            "off", aquifer_analysis_identity.effective_mode(preset(False, False))
+        )
+        self.assertEqual(
+            "off", aquifer_analysis_identity.effective_mode(preset(False, True))
+        )
+        self.assertEqual(
+            "water_only", aquifer_analysis_identity.effective_mode(preset(True, False))
+        )
+        self.assertEqual(
+            "water_and_lava",
+            aquifer_analysis_identity.effective_mode(preset(True, True)),
+        )
         for enabled in (False, True):
             for lava in (False, True):
                 with self.subTest(enabled=enabled, lava=lava):
                     a, b = identities(enabled, lava)
-                    result = aquifers.compare_identities(a, b)
+                    result = aquifer_analysis_identity.compare_identities(a, b)
                     self.assertTrue(result["controlled"], result)
                     self.assertEqual(enabled, result["expectedPatch"]["before"])
                     self.assertEqual(not enabled, result["expectedPatch"]["after"])
@@ -247,7 +284,7 @@ class AquiferIdentityTest(unittest.TestCase):
                     b["preset"]["dimensions"]["minecraft:overworld"]["generator"][
                         "biome_source"
                     ]["zoom"] = 9
-                result = aquifers.compare_identities(a, b)
+                result = aquifer_analysis_identity.compare_identities(a, b)
                 self.assertFalse(result["controlled"])
                 self.assertIn(
                     expected,
@@ -273,14 +310,20 @@ class AquiferIdentityTest(unittest.TestCase):
         for mutate in mutations:
             a, b = identities()
             mutate(b)
-            self.assertFalse(aquifers.compare_identities(a, b)["controlled"])
+            self.assertFalse(
+                aquifer_analysis_identity.compare_identities(a, b)["controlled"]
+            )
 
     def test_source_bytes_match_independent_of_origin_count_and_order(self):
         a, b = identities()
         b["sourceIdentity"]["records"][0].update(origins=["network"], observations=33)
-        self.assertTrue(aquifers.compare_identities(a, b)["controlled"])
+        self.assertTrue(
+            aquifer_analysis_identity.compare_identities(a, b)["controlled"]
+        )
         b["sourceIdentity"]["records"][0]["versions"][0]["sha256"] = "b" * 64
-        self.assertFalse(aquifers.compare_identities(a, b)["controlled"])
+        self.assertFalse(
+            aquifer_analysis_identity.compare_identities(a, b)["controlled"]
+        )
         for inventory_change in (
             dict(records=[], recordCount=0),
             dict(stableBatchIdentity=False),
@@ -290,7 +333,9 @@ class AquiferIdentityTest(unittest.TestCase):
         ):
             a, b = identities()
             b["sourceIdentity"].update(inventory_change)
-            self.assertFalse(aquifers.compare_identities(a, b)["controlled"])
+            self.assertFalse(
+                aquifer_analysis_identity.compare_identities(a, b)["controlled"]
+            )
 
     def test_generation_and_model_sources_are_independent(self):
         a, b = identities()
@@ -298,9 +343,13 @@ class AquiferIdentityTest(unittest.TestCase):
             identity["sourceIdentity"] = dict(
                 generation=identity["sourceIdentity"], model=inventory()
             )
-        self.assertTrue(aquifers.compare_identities(a, b)["controlled"])
+        self.assertTrue(
+            aquifer_analysis_identity.compare_identities(a, b)["controlled"]
+        )
         b["sourceIdentity"]["model"]["records"][0]["versions"][0]["sha256"] = "b" * 64
-        self.assertFalse(aquifers.compare_identities(a, b)["controlled"])
+        self.assertFalse(
+            aquifer_analysis_identity.compare_identities(a, b)["controlled"]
+        )
 
     def test_missing_and_duplicate_source_keys_never_establish_equality(self):
         for mutation in (
@@ -311,7 +360,9 @@ class AquiferIdentityTest(unittest.TestCase):
         ):
             a, b = identities()
             mutation(b["sourceIdentity"])
-            self.assertFalse(aquifers.compare_identities(a, b)["controlled"])
+            self.assertFalse(
+                aquifer_analysis_identity.compare_identities(a, b)["controlled"]
+            )
 
 
 class AquiferIntervalsTest(unittest.TestCase):
@@ -375,8 +426,8 @@ class AquiferIntervalsTest(unittest.TestCase):
         enabled = document(cells={(-1, 0): WATER})
         disabled = document(False)
         disabled["columns"][0]["intervals"] = [
-            dict(aquifers.DRY, minY=-2, maxYExclusive=0),
-            dict(aquifers.DRY, minY=1, maxYExclusive=5),
+            dict(aquifer_analysis_policy.DRY, minY=-2, maxYExclusive=0),
+            dict(aquifer_analysis_policy.DRY, minY=1, maxYExclusive=5),
         ]
         result = analyze(enabled, disabled)
         self.assertEqual("partial", result["status"])
@@ -431,7 +482,7 @@ class AquiferIntervalsTest(unittest.TestCase):
             lambda d: d.update(schemaVersion=1.0),
             lambda d: d["columns"].append(deepcopy(d["columns"][0])),
             lambda d: d["columns"][0]["intervals"].append(
-                dict(aquifers.DRY, minY=0, maxYExclusive=1)
+                dict(aquifer_analysis_policy.DRY, minY=0, maxYExclusive=1)
             ),
             lambda d: d["columns"][0]["intervals"][0].update(fluidId="minecraft:water"),
             lambda d: d["columns"][0]["intervals"][0].update(minY=-3),
@@ -442,7 +493,7 @@ class AquiferIntervalsTest(unittest.TestCase):
             doc = document()
             mutation(doc)
             with self.assertRaises(ValueError):
-                aquifers.decode_observation(doc)
+                aquifer_analysis_reader.decode_observation(doc)
         with self.assertRaises(ValueError):
             analyze(document(), document())
 
@@ -451,8 +502,8 @@ class AquiferRetentionTest(unittest.TestCase):
     def test_partial_column_map_is_transparent_and_total_is_unknown(self):
         a, b = document(cells={(-1, 0): WATER}), document(False)
         b["columns"][0]["intervals"] = [
-            dict(aquifers.DRY, minY=-2, maxYExclusive=0),
-            dict(aquifers.DRY, minY=1, maxYExclusive=5),
+            dict(aquifer_analysis_policy.DRY, minY=-2, maxYExclusive=0),
+            dict(aquifer_analysis_policy.DRY, minY=1, maxYExclusive=5),
         ]
         with tempfile.TemporaryDirectory() as tmp:
             result = aquifers.write_analysis(
@@ -469,8 +520,9 @@ class AquiferRetentionTest(unittest.TestCase):
 
     def test_signed_maps_exact_intervals_and_gaps(self):
         with tempfile.TemporaryDirectory() as tmp:
-            a, b = document(cells={(-1, 0): WATER}), document(
-                False, cells={(0, 0): LAVA}
+            a, b = (
+                document(cells={(-1, 0): WATER}),
+                document(False, cells={(0, 0): LAVA}),
             )
             result = aquifers.write_analysis(
                 a,
@@ -499,11 +551,11 @@ class AquiferRetentionTest(unittest.TestCase):
 
     def test_budget_and_bounded_gzip_protocol(self):
         with self.assertRaisesRegex(ValueError, "pre-generation budget"):
-            aquifers.preflight(
+            aquifer_analysis_policy.preflight(
                 dict(minX=0, minZ=0, maxXExclusive=256, maxZExclusive=256), -2, 5
             )
         with self.assertRaisesRegex(ValueError, "pre-generation budget"):
-            aquifers.preflight(
+            aquifer_analysis_policy.preflight(
                 dict(minX=0, minZ=0, maxXExclusive=128, maxZExclusive=128), 0, 4096
             )
         with tempfile.TemporaryDirectory() as tmp:
@@ -512,21 +564,23 @@ class AquiferRetentionTest(unittest.TestCase):
             path.write_bytes(gzip.compress(data))
             self.assertEqual(
                 document(),
-                aquifers.load_observation(path, expected_sha256=digest(path)),
+                aquifer_analysis_reader.load_observation(
+                    path, expected_sha256=digest(path)
+                ),
             )
             path.write_bytes(gzip.compress(data) + gzip.compress(data))
             with self.assertRaisesRegex(ValueError, "exactly one"):
-                aquifers.load_observation(path)
+                aquifer_analysis_reader.load_observation(path)
             path.write_bytes(gzip.compress(data)[:-8])
             with self.assertRaisesRegex(ValueError, "incomplete"):
-                aquifers.load_observation(path)
+                aquifer_analysis_reader.load_observation(path)
             path.write_bytes(gzip.compress(b'{"schemaVersion":1,"schemaVersion":2}'))
             with self.assertRaises(ValueError):
-                aquifers.load_observation(path)
+                aquifer_analysis_reader.load_observation(path)
             path.write_bytes(gzip.compress(data))
-            with patch.object(aquifers, "MAX_DECODED_BYTES", 100):
+            with patch.object(aquifer_analysis_reader, "MAX_DECODED_BYTES", 100):
                 with self.assertRaisesRegex(ValueError, "decoded observation exceeds"):
-                    aquifers.load_observation(path)
+                    aquifer_analysis_reader.load_observation(path)
 
     def test_load_evidence_matches_receipt_clocks_and_lengths(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -544,18 +598,21 @@ class AquiferRetentionTest(unittest.TestCase):
                 bytes=path.stat().st_size,
                 decodedBytes=len(data),
             )
-            request = dict(aquifers=aquifers.preflight(BOUNDS, -2, 5), haloChunks=0)
-            receipt = dict(tick=42, gameTime=123, phase=aquifers.PHASE)
+            request = dict(
+                aquifers=aquifer_analysis_policy.preflight(BOUNDS, -2, 5), haloChunks=0
+            )
+            receipt = dict(tick=42, gameTime=123, phase=aquifer_analysis_policy.PHASE)
             self.assertEqual(
-                doc, aquifers.load_evidence(root, evidence, request, receipt)
+                doc,
+                aquifer_analysis_reader.load_evidence(root, evidence, request, receipt),
             )
             evidence["columns"]["decodedBytes"] += 1
             with self.assertRaisesRegex(ValueError, "decoded byte length"):
-                aquifers.load_evidence(root, evidence, request, receipt)
+                aquifer_analysis_reader.load_evidence(root, evidence, request, receipt)
             evidence["columns"]["decodedBytes"] -= 1
             evidence["tick"] += 1
             with self.assertRaisesRegex(ValueError, "receipt: tick"):
-                aquifers.load_evidence(root, evidence, request, receipt)
+                aquifer_analysis_reader.load_evidence(root, evidence, request, receipt)
 
 
 if __name__ == "__main__":

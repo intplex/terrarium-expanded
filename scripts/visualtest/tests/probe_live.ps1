@@ -7,7 +7,7 @@ param(
     [switch] $Disconnect
 )
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '../lib/session.ps1')
+. (Join-Path $PSScriptRoot '../runtime/session.ps1')
 $reviewRun = Resolve-ReviewRun $RunDirectory
 $state = Read-ReviewSession $reviewRun.path
 if (Get-ReviewSessionFailure $state $reviewRun.manifest.runId) {

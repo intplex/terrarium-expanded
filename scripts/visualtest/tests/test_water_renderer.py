@@ -2,18 +2,16 @@
 
 import gzip
 import json
-from pathlib import Path
 import struct
-import sys
 import unittest
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-from preview_bundle import TYPES, VerifiedPlane, digest  # noqa: E402
-from relief import height_color, water_color  # noqa: E402
-from survey_png import _decode  # noqa: E402
-import test_relief  # noqa: E402
-from water_renderer import TYPE_COLORS, WaterRenderer  # noqa: E402
-from water_report import water_html  # noqa: E402
+import visualtest.tests.test_relief as test_relief
+from visualtest.maps.relief import height_color, water_color
+from visualtest.maps.survey_png import _decode
+from visualtest.maps.water_policy import TYPE_COLORS
+from visualtest.maps.water_renderer import WaterRenderer
+from visualtest.maps.water_report import water_html
+from visualtest.previews.bundle import TYPES, VerifiedPlane, digest
 
 bounds = test_relief.bounds
 

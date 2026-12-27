@@ -1,17 +1,15 @@
 """Arithmetic boundaries and topology that can change comparison conclusions."""
 
+import unittest
 from array import array
 from pathlib import Path
-import sys
-import unittest
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-from preview_compare import (
+from visualtest.analysis.comparison import (
     ComparisonBundle,
     _Accumulator,
     changed_regions,
     compare_bundles,
-)  # noqa: E402
+)
 
 
 def grid(width=3, height=3, spacing=1):

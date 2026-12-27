@@ -1,26 +1,24 @@
 """Regional image seams, explicit holes and physical sample ownership."""
 
-from copy import deepcopy
 import contextlib
 import gzip
-from html.parser import HTMLParser
 import io
-from pathlib import Path
 import struct
-import sys
 import tempfile
 import unittest
+from copy import deepcopy
+from html.parser import HTMLParser
+from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import unquote
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import preview_bundle as bundle
-import regional_preview as regional
-from preview_layers import LAYER_NAMES, render_regional_layers
-from relief import ReliefRaster
-from survey_plan import plan_document_digest
-from test_preview import reference, write_json
-from test_regional_preview import complete_task
+import visualtest.previews.bundle as bundle
+import visualtest.previews.regional as regional
+from visualtest.maps.preview_layers import LAYER_NAMES, render_regional_layers
+from visualtest.maps.relief import ReliefRaster
+from visualtest.surveys.plan import plan_document_digest
+from visualtest.tests.support.regional import complete_task
+from visualtest.tests.test_preview import reference, write_json
 
 
 def bounds(x0, z0, x1, z1):
@@ -374,7 +372,7 @@ class RegionalRenderTests(unittest.TestCase):
             return result
 
         with patch(
-            "preview_layers.render_regional_layers",
+            "visualtest.maps.preview_layers.render_regional_layers",
             side_effect=render_then_change_parent,
         ):
             with self.assertRaisesRegex(ValueError, "SHA-256"):

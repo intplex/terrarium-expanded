@@ -1,0 +1,131 @@
+"""Public arguments for previews operations."""
+
+from __future__ import annotations
+
+from ...runtime import paths
+from .common import (
+    build_options,
+    map_output_options,
+)
+
+
+def register_preview(commands):
+    from ..previews import preview
+
+    command = commands.add_parser(
+        "preview",
+        help="Sample production Earth terrain without a client, server or world",
+    )
+    command.add_argument(
+        "--scenario",
+        help="Catalogue ID or scenario JSON file; area-only requests use gibraltar-z10-vanilla",
+    )
+    command.add_argument(
+        "--block-bounds",
+        nargs=4,
+        type=int,
+        metavar=("X0", "Z0", "X1", "Z1"),
+        help="Scored half-open bounds; regional requests use one frozen profile across tiles",
+    )
+    command.add_argument(
+        "--blocks-per-pixel",
+        type=int,
+        choices=(1, 2, 4, 8, 16, 32, 64),
+        default=None,
+        help="Retained sample spacing (default: 1); larger values leave unsampled columns",
+    )
+    command.add_argument(
+        "--output",
+        type=paths.input_path,
+        help="New preview bundle directory (required unless resuming)",
+    )
+    command.add_argument(
+        "--bounds",
+        nargs=4,
+        type=float,
+        metavar=("WEST", "SOUTH", "EAST", "NORTH"),
+        help="Nonwrapping geographic bounds in degrees",
+    )
+    command.add_argument(
+        "--preset",
+        choices=("canadian-arctic",),
+        help="Geographic area preset; generation settings still come from the scenario",
+    )
+    command.add_argument(
+        "--zoom",
+        type=int,
+        choices=range(8, 13),
+        help="Override zoom on an editable server-earth template; otherwise inherit",
+    )
+    command.add_argument(
+        "--tile-blocks",
+        type=int,
+        help="Regional tile edge, multiples of 16 in 16..512 (default 512)",
+    )
+    command.add_argument(
+        "--plan-only",
+        action="store_true",
+        help="Freeze a regional workload offline without starting Java or downloading geographic data",
+    )
+    command.add_argument(
+        "--resume", type=paths.input_path, help="Continue a frozen regional preview"
+    )
+    command.add_argument(
+        "--max-tiles",
+        type=int,
+        help="Strictly positive bounded batch budget; execution defaults to one tile",
+    )
+    command.add_argument(
+        "--workers",
+        type=int,
+        help="Maximum in-flight production snapshots, 1..8 (default one or frozen plan)",
+    )
+    command.add_argument(
+        "--tile", action="append", help="Select a planned tile ID on resume; repeatable"
+    )
+    command.add_argument(
+        "--retry-failed",
+        action="store_true",
+        help="Retry failed regional attempts with fresh immutable attempt IDs",
+    )
+    command.add_argument(
+        "--retry-interrupted",
+        action="store_true",
+        help="Retry interrupted attempts after their owners exit; preserve stale locks and attempts",
+    )
+    command.add_argument(
+        "--layers",
+        help="Comma-separated topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality; default: topography; all selects installed layers; none retains numeric planes only",
+    )
+    command.add_argument(
+        "--source-provenance",
+        action="store_true",
+        help="Replay at most 4096 frozen retained points; separate source inventory and clock",
+    )
+    build_options(command)
+    map_output_options(command, resumable=True)
+    command.set_defaults(handler=preview)
+
+
+def register_render(commands):
+    from ..previews import render
+
+    command = commands.add_parser(
+        "render",
+        help="Redraw retained maps and an offline layer/coordinate viewer without Java, downloads or Minecraft",
+    )
+    command.add_argument(
+        "preview", type=paths.input_path, help="Verified preview bundle directory"
+    )
+    command.add_argument(
+        "--output",
+        type=paths.input_path,
+        required=True,
+        help="New rendered report directory",
+    )
+    command.add_argument(
+        "--layers",
+        help="Comma-separated topography,height,hillshade,slope,water,water-height,coastline,bathymetry,biomes,quality; default: topography; all requires every installed layer's retained planes",
+    )
+    map_output_options(command)
+    command.set_defaults(handler=render)

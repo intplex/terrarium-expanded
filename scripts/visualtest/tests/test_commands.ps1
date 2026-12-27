@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '../lib/session.ps1')
+. (Join-Path $PSScriptRoot '../runtime/session.ps1')
 $testRoot = Join-Path (Get-VisualTestProjectRoot) "build/visual-test-config/command-tests/$([guid]::NewGuid().ToString('N'))"
 [IO.Directory]::CreateDirectory($testRoot) | Out-Null
 $pwshPath = (Get-Command pwsh).Source
@@ -117,7 +117,7 @@ Assert-Check ((Test-Path -LiteralPath (Join-Path $sessionPath 'request.json')) -
     -not (Test-Path -LiteralPath (Join-Path $sessionPath 'receipt.json'))) 'A command deadline must preserve the pending request without fabricating a GameTest receipt.'
 
 $acceptedFixture = New-Fixture 'accepted-is-not-complete'
-$worker = Start-Job -ArgumentList (Join-Path $PSScriptRoot '../lib/session.ps1'), $acceptedFixture.path -ScriptBlock {
+$worker = Start-Job -ArgumentList (Join-Path $PSScriptRoot '../runtime/session.ps1'), $acceptedFixture.path -ScriptBlock {
     param($Helper, $RunPath)
     . $Helper
     $requestPath = Join-Path $RunPath 'capture-sessions/test-request/request.json'
@@ -155,7 +155,7 @@ try {
 }
 
 $closingFixture = New-Fixture 'stop-after-publication'
-$worker = Start-Job -ArgumentList (Join-Path $PSScriptRoot '../lib/session.ps1'), $closingFixture.path -ScriptBlock {
+$worker = Start-Job -ArgumentList (Join-Path $PSScriptRoot '../runtime/session.ps1'), $closingFixture.path -ScriptBlock {
     param($Helper, $RunPath)
     . $Helper
     $requestPath = Join-Path $RunPath 'capture-sessions/test-request/request.json'
@@ -234,7 +234,7 @@ Assert-Check ($failureSummary.status -eq 'failed' -and
     $failureSummary.reason -match 'Renderer crashed') 'Normal output must keep failures and their explanation.'
 
 $finishFailure = New-Fixture 'failed-finalizer'
-$worker = Start-Job -ArgumentList (Join-Path $PSScriptRoot '../lib/session.ps1'), $finishFailure.path -ScriptBlock {
+$worker = Start-Job -ArgumentList (Join-Path $PSScriptRoot '../runtime/session.ps1'), $finishFailure.path -ScriptBlock {
     param($Helper, $RunPath)
     . $Helper
     $deadline = [DateTimeOffset]::UtcNow.AddSeconds(20)

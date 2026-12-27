@@ -134,6 +134,7 @@ runs/
 __pycache__/
 .venv/
 .ruff_cache/
+*.egg-info/
 
 # Local Minecraft EULA acceptance, recorded only after explicit user approval.
 /eula.txt

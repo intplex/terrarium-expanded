@@ -6,6 +6,13 @@ verification. Java owns production model decisions and Minecraft observations.
 Images are derived presentations; lossless values and receipt chains are the
 measurement boundary.
 
+The editable `visualtest` package separates commands, previews, analysis, maps,
+surveys, verification and shared runtime services. The
+[module map](../../scripts/visualtest/README.md) identifies each owner.
+`scripts/terrain_tools/` shares standard-library ecoregion utilities with other
+maintenance tools. Console, module and checkout-wrapper entry points all dispatch
+to the same command layer.
+
 ```mermaid
 flowchart TD
     A[Scenario and effective Earth preset] --> B[Production terrain services]
@@ -113,9 +120,11 @@ New producers retain `sourceQuality` references to generation and optional repla
 inventories. Scope is `conservative-batch`; `perTileEqualitySupported` and
 `reconstructsBytes` are false. Code identity includes actual source changes;
 URLs, branch names and provider configuration are insufficient source identity.
-Regional resume scopes code to production sources, preview tools, build inputs
-and datapacks, excluding docs/tests. A source edit during execution prevents
-publication. Historical receipt policies remain unchanged when read.
+Regional resume uses `preview-production-v2`: production/preview Java, the Python
+package and viewer assets, datapacks, Gradle inputs/wrapper and `pyproject.toml`,
+excluding documentation and tests. A source edit during execution prevents
+publication. Older receipts retain their recorded policies; readers do not
+silently upgrade their identity scope.
 
 Comparison bundles pin both parents and store signed int64 `after-before` deltas,
 uint32 directional transition dictionaries and uint8 validity. Int64 avoids
@@ -155,9 +164,17 @@ evidence, failed attempts and unverifiable publications stay intact. Publication
 budgets, ownership and schema checks are part of correctness, not optional
 presentation. Keep missing observations explicit throughout readers and reports.
 
+Keep commands thin, readers responsible for schema/receipt validation, algorithms
+focused on validated values and presentation independent of producers. Lifecycle
+code owns processes, locks and publication order. Aim for modules below 500 lines;
+the layout check enforces a 700-line ceiling for maintained Python, including
+tests. Import concrete owners through `visualtest.*` or package-relative imports,
+and patch those owners in tests. Avoid forwarding facades and library import-path
+mutation.
+
 ## Compatibility and checks
 
-Use `python scripts/visualtest/cli.py status` before runtime work. It writes
+Use `visualtest status` before runtime work. It writes
 `fabric/build/reports/visualtest/support.json` and reports actual/validated
 versions, supported/enabled policy, reason, configured source sets/backends and
 separate preview support. `:common:javaPreviewStatus` reports the worker alone.
@@ -174,18 +191,24 @@ a flag does not change mappings, APIs or datapack formats.
 From the activated [`.venv`](README.md#set-up-once):
 
 ```console
-python scripts/visualtest/cli.py check --group lint
-python scripts/visualtest/cli.py check --group python
-python scripts/visualtest/cli.py check --group powershell
-python scripts/visualtest/cli.py check --group gradle
+visualtest check --group lint
+visualtest check --group python
+visualtest check --group powershell
+visualtest check --group gradle
 ```
 
-The default runs all groups. Lint runs Ruff over scripts and tests, and Pyright
-over the runtime CLI/libraries using root `pyproject.toml`; the Python group runs
-unittest fixtures. PowerShell checks need `pwsh`. Gradle script checks need Java, disable
-the visual backend and create no world. Enabled `:common:test` and `:fabric:test`
+The default runs all groups. Lint runs Ruff linting and `format --check` across
+`scripts/` and `tools/`; Pyright checks maintained runtime packages and selected
+maintenance/validation tools, excluding tests and optional native GIS builders.
+Root `pyproject.toml` defines both. The Python group runs unittest fixtures,
+including package-layout checks. PowerShell checks need `pwsh`. Gradle script
+checks need Java, disable the visual backend and create no world. Enabled
+`:common:test` and `:fabric:test`
 exercise production sampling, worker and observer fixtures. A disabled suite is
 not runtime acceptance.
+
+Native GIS builders have separate optional
+[tool requirements](../../tools/README.md); visualtest does not need them.
 
 Optional viewer browser acceptance uses its separate development requirements:
 

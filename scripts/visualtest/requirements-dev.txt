@@ -1,3 +1,5 @@
 -r requirements.txt
+-e .
 ruff==0.9.10
 pyright==1.1.404
+jsonschema==4.22.0

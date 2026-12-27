@@ -19,15 +19,18 @@ or fluid simulation. Reserve the graphical client for requested camera views.
 
 Agents should also read the short [investigation workflow](agent-workflow.md).
 All commands below run from the repository root. Discover options through the
-single public entry point: `python scripts/visualtest/cli.py --help`.
+installed command: `visualtest --help`. `python -m visualtest` and the retained
+`python scripts/visualtest/cli.py` wrapper accept the same commands.
 
 ## Set up once
 
 Use Python **3.11+** in the repository's ignored `.venv`. The runtime uses the
 standard library, declared in [requirements.txt](../../scripts/visualtest/requirements.txt).
-[Development requirements](../../scripts/visualtest/requirements-dev.txt) pin
-Ruff and Pyright; [browser requirements](../../scripts/visualtest/requirements-browser.txt)
-are optional.
+[Development requirements](../../scripts/visualtest/requirements-dev.txt) install
+the local package in editable mode and pin Ruff, Pyright and schema validation
+tools. Edits take effect without reinstalling. Optional
+[browser requirements](../../scripts/visualtest/requirements-browser.txt) also
+install the package and add Playwright.
 
 Windows PowerShell:
 
@@ -62,10 +65,10 @@ environment.
 ## Make and inspect a preview
 
 ```console
-python scripts/visualtest/cli.py status
-python scripts/visualtest/cli.py preview --scenario gibraltar-z10-vanilla --blocks-per-pixel 4 --layers topography,water,biomes,quality --output documentation/visualtest/evidence/preview-a
-python scripts/visualtest/cli.py inspect documentation/visualtest/evidence/preview-a
-python scripts/visualtest/cli.py inspect documentation/visualtest/evidence/preview-a --rank height-step --limit 3
+visualtest status
+visualtest preview --scenario gibraltar-z10-vanilla --blocks-per-pixel 4 --layers topography,water,biomes,quality --output documentation/visualtest/evidence/preview-a
+visualtest inspect documentation/visualtest/evidence/preview-a
+visualtest inspect documentation/visualtest/evidence/preview-a --rank height-step --limit 3
 ```
 
 Open the new bundle's `report.html` locally. Switch layers, click a retained

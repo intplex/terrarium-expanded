@@ -2,15 +2,13 @@
 
 import hashlib
 import os
-from pathlib import Path
 import shutil
-import sys
 import tempfile
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import preview_bundle as bundle
-from test_preview import make_fixture, reference, write_json
+import visualtest.previews.bundle as bundle
+from visualtest.tests.test_preview import make_fixture, reference, write_json
 
 
 class FilesystemPathTests(unittest.TestCase):

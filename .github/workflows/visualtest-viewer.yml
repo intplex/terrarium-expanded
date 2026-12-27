@@ -56,23 +56,24 @@ jobs:
       - name: Prepare synthetic evidence directory
         run: mkdir -p "${VIEWER_EVIDENCE}"
 
+      - name: Install the editable package and pinned browser-check dependencies
+        run: python -m pip install -r scripts/visualtest/requirements-browser.txt 2>&1 | tee "${VIEWER_EVIDENCE}/playwright-install.log"
+
       - name: Check local viewer JavaScript syntax
         run: node --check scripts/visualtest/assets/map-viewer.js 2>&1 | tee "${VIEWER_EVIDENCE}/javascript-syntax.log"
 
       - name: Verify map exporter and report integration
-        run: python -m unittest discover -s scripts/visualtest/tests -p test_map_viewer.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/python-tests.log"
+        run: python -m unittest discover -s scripts/visualtest/tests -t scripts -p test_map_viewer.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/python-tests.log"
 
       - name: Verify offline comparison arithmetic, identities and products
         run: |
-          python -m unittest discover -s scripts/visualtest/tests -p test_preview_compare.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/comparison-tests.log"
-          python -m unittest discover -s scripts/visualtest/tests -p test_preview_identity.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/identity-tests.log"
-          python -m unittest discover -s scripts/visualtest/tests -p test_comparison_report.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/comparison-products-tests.log"
-          python -m unittest discover -s scripts/visualtest/tests -p test_comparison_math.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/comparison-math-tests.log"
+          python -m unittest discover -s scripts/visualtest/tests -t scripts -p test_preview_compare.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/comparison-tests.log"
+          python -m unittest discover -s scripts/visualtest/tests -t scripts -p test_preview_identity.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/identity-tests.log"
+          python -m unittest discover -s scripts/visualtest/tests -t scripts -p test_comparison_report.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/comparison-products-tests.log"
+          python -m unittest discover -s scripts/visualtest/tests -t scripts -p test_comparison_math.py -v 2>&1 | tee "${VIEWER_EVIDENCE}/comparison-math-tests.log"
 
-      - name: Install pinned browser-check dependencies
-        run: |
-          python -m pip install -r scripts/visualtest/requirements-browser.txt 2>&1 | tee "${VIEWER_EVIDENCE}/playwright-install.log"
-          python -m playwright install --with-deps chromium 2>&1 | tee "${VIEWER_EVIDENCE}/chromium-install.log"
+      - name: Install Chromium and system browser dependencies
+        run: python -m playwright install --with-deps chromium 2>&1 | tee "${VIEWER_EVIDENCE}/chromium-install.log"
 
       - name: Verify synthetic reports directly from disk
         run: >-
@@ -84,7 +85,7 @@ jobs:
 
       - name: Verify comparison report directly from disk
         run: |
-          python -c 'import os,sys; from pathlib import Path; sys.path.insert(0,"scripts/visualtest/tests"); from test_preview_compare import build_fixture; build_fixture(Path(os.environ["VIEWER_EVIDENCE"]) / "comparison fixture with spaces")'
+          python -c 'import os; from pathlib import Path; from visualtest.tests.test_preview_compare import build_fixture; build_fixture(Path(os.environ["VIEWER_EVIDENCE"]) / "comparison fixture with spaces")'
           python scripts/visualtest/tests/check_map_viewer_browser.py \
             --report "${VIEWER_EVIDENCE}/comparison fixture with spaces/comparison with spaces/report.html" \
             --output "${VIEWER_EVIDENCE}/comparison-browser-check.json" \

@@ -1,15 +1,18 @@
 """Lossless surface biome dictionary validation without a producer or game."""
 
 import gzip
-from pathlib import Path
 import struct
-import sys
 import tempfile
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import preview_bundle as bundle  # noqa: E402
-from test_preview import effective_fixture, make_fixture, reference, write_json  # noqa: E402
+import visualtest.previews.bundle as bundle
+from visualtest.tests.test_preview import (
+    effective_fixture,
+    make_fixture,
+    reference,
+    write_json,
+)
 
 
 class BiomeBundleTests(unittest.TestCase):

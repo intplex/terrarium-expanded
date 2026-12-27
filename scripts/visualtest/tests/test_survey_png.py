@@ -1,18 +1,13 @@
 """Exact PNG filter/color tests for bounded derived survey previews."""
 
 import hashlib
-import importlib.util
-from pathlib import Path
 import struct
 import tempfile
 import unittest
 import zlib
+from pathlib import Path
 
-SPEC = importlib.util.spec_from_file_location(
-    "visualtest_survey_png", Path(__file__).resolve().parents[1] / "lib/survey_png.py"
-)
-png = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(png)
+import visualtest.maps.survey_png as png
 
 
 def chunk(kind, payload):

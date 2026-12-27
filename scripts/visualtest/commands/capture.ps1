@@ -13,7 +13,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '../lib/session.ps1')
+. (Join-Path $PSScriptRoot '../runtime/session.ps1')
 $reviewRun = Resolve-ReviewRun $RunDirectory
 $payload = Read-ReviewJson (Resolve-Path -LiteralPath $Request).Path
 Assert-ReviewId $payload['requestId'] 'requestId'

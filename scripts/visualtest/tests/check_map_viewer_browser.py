@@ -7,13 +7,13 @@ Opens file:// directly without unrestricted file access or a terrain producer.
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
-from html.parser import HTMLParser
 import json
 import math
-from pathlib import Path
 import sys
 import time
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 
@@ -99,13 +99,11 @@ def state(page):
 
 def build_fixtures(directory):
     """Make retained synthetic CI cases using the maintained numeric fixtures."""
-    sys.path.insert(0, str(Path(__file__).parent))
-    sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-    from map_presentation import observed_window
-    from map_viewer import write_viewer
-    from preview import _layer_records, _write_report
-    from preview_layers import render_regional_layers
-    import test_regional_render as fixtures
+    import visualtest.tests.test_regional_render as fixtures
+    from visualtest.maps.map_presentation import observed_window
+    from visualtest.maps.map_viewer import write_viewer
+    from visualtest.maps.preview_layers import render_regional_layers
+    from visualtest.previews.controller import _layer_records, _write_report
 
     directory = directory.resolve()
     directory.mkdir(parents=True, exist_ok=False)
@@ -211,8 +209,7 @@ def wait_for_cell(page, column, row):
 
 def check_edge_pixels(page, report, manifest):
     """Compare actual browser composition with opaque level-zero edge pixels."""
-    sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-    from survey_png import _decode
+    from visualtest.maps.survey_png import _decode
 
     records = manifest["dataTiles"]
     if not records or not manifest["layers"]:

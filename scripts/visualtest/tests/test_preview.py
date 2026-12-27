@@ -2,25 +2,21 @@
 
 import contextlib
 import gzip
-import importlib.util
 import io
 import json
-from pathlib import Path
 import struct
-import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-SCRIPT_ROOT = Path(__file__).parents[1]
-sys.path.insert(0, str(SCRIPT_ROOT / "lib"))
-import preview  # noqa: E402
-import preview_bundle as bundle  # noqa: E402
-import preview_layers  # noqa: E402
+import visualtest.commands.entrypoint as cli
+import visualtest.maps.preview_layers as preview_layers
+import visualtest.previews.bundle as bundle
+import visualtest.previews.controller as preview
+from visualtest.runtime import process
 
-spec = importlib.util.spec_from_file_location("preview_cli", SCRIPT_ROOT / "cli.py")
-cli = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(cli)
+SCRIPT_ROOT = Path(__file__).parents[1]
 
 
 def write_json(path, value):
@@ -79,7 +75,7 @@ def effective_fixture():
 
 
 def quality_fixture(root, request, receipt):
-    from source_quality import replay_sampling
+    from visualtest.previews.source_quality import replay_sampling
 
     identifier = request["id"]
     references = {}
@@ -437,7 +433,7 @@ class PreviewCliTests(unittest.TestCase):
 
     def test_success_publishes_only_after_independent_receipt_verification(self):
         with (
-            patch.object(cli, "gradle", side_effect=self.complete_worker),
+            patch.object(process, "gradle", side_effect=self.complete_worker),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(0, cli.main(self.arguments))
@@ -454,7 +450,7 @@ class PreviewCliTests(unittest.TestCase):
         )
 
     def test_failed_child_propagates_exit_and_keeps_inspectable_request(self):
-        with patch.object(cli, "gradle", return_value=17) as child:
+        with patch.object(process, "gradle", return_value=17) as child:
             self.assertEqual(17, cli.main(self.arguments))
             self.assertEqual(1, child.call_count)
         self.assertTrue((self.output / "request.json").is_file())
@@ -463,7 +459,7 @@ class PreviewCliTests(unittest.TestCase):
 
     def test_zero_exit_without_receipts_is_failed_not_complete(self):
         with (
-            patch.object(cli, "gradle", return_value=0),
+            patch.object(process, "gradle", return_value=0),
             contextlib.redirect_stderr(io.StringIO()),
         ):
             self.assertEqual(1, cli.main(self.arguments))
@@ -475,7 +471,7 @@ class PreviewCliTests(unittest.TestCase):
     def test_output_collision_and_oversized_bounds_reject_before_launch(self):
         self.output.mkdir()
         with (
-            patch.object(cli, "gradle") as child,
+            patch.object(process, "gradle") as child,
             contextlib.redirect_stderr(io.StringIO()),
         ):
             self.assertEqual(1, cli.main(self.arguments))
@@ -484,7 +480,7 @@ class PreviewCliTests(unittest.TestCase):
         oversized = self.arguments.copy()
         oversized[oversized.index("5")] = "600"
         with (
-            patch.object(cli, "gradle") as child,
+            patch.object(process, "gradle") as child,
             contextlib.redirect_stderr(io.StringIO()),
         ):
             self.assertEqual(1, cli.main(oversized))
@@ -514,7 +510,7 @@ class PreviewCliTests(unittest.TestCase):
         for names in ("unknown", "all,height", "height,height"):
             with (
                 self.subTest(names=names),
-                patch.object(cli, "gradle") as child,
+                patch.object(process, "gradle") as child,
                 contextlib.redirect_stderr(io.StringIO()),
             ):
                 self.assertEqual(1, cli.main([*self.arguments, "--layers", names]))
@@ -543,7 +539,7 @@ class PreviewCliTests(unittest.TestCase):
 
     def test_published_index_cannot_change_seed_grid_or_statistics(self):
         with (
-            patch.object(cli, "gradle", side_effect=self.complete_worker),
+            patch.object(process, "gradle", side_effect=self.complete_worker),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(0, cli.main(self.arguments))
@@ -571,7 +567,7 @@ class PreviewCliTests(unittest.TestCase):
             return 0
 
         with (
-            patch.object(cli, "gradle", side_effect=mutated_worker),
+            patch.object(process, "gradle", side_effect=mutated_worker),
             contextlib.redirect_stderr(io.StringIO()),
         ):
             self.assertEqual(1, cli.main(self.arguments))
@@ -593,7 +589,7 @@ class PreviewCliTests(unittest.TestCase):
             return 0
 
         with (
-            patch.object(cli, "gradle", side_effect=incomplete_worker),
+            patch.object(process, "gradle", side_effect=incomplete_worker),
             contextlib.redirect_stderr(io.StringIO()),
         ):
             self.assertEqual(1, cli.main(self.arguments))
@@ -604,7 +600,7 @@ class PreviewCliTests(unittest.TestCase):
         after = {"status": "complete", "sourceTreeSha256": "b" * 64}
         with (
             patch.object(preview, "code_identity", side_effect=[before, after]),
-            patch.object(cli, "gradle", side_effect=self.complete_worker),
+            patch.object(process, "gradle", side_effect=self.complete_worker),
             contextlib.redirect_stderr(io.StringIO()),
         ):
             self.assertEqual(1, cli.main(self.arguments))

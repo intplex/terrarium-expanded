@@ -4,7 +4,8 @@ on:
   pull_request:
     paths:
       - ".github/workflows/visualtest-*.yml"
-      - "scripts/visualtest/**"
+      - "scripts/**"
+      - "tools/**"
       - "fabric/**"
       - "common/**"
       - "datapacks/server-earth/**"
@@ -17,7 +18,8 @@ on:
   push:
     paths:
       - ".github/workflows/visualtest-*.yml"
-      - "scripts/visualtest/**"
+      - "scripts/**"
+      - "tools/**"
       - "fabric/**"
       - "common/**"
       - "datapacks/server-earth/**"
@@ -61,12 +63,20 @@ jobs:
           python -c 'import os; from pathlib import Path; p = Path(".venv").resolve() / ("Scripts" if os.name == "nt" else "bin"); open(os.environ["GITHUB_PATH"], "a").write(str(p) + "\n")'
       - name: Install pinned development tools
         run: python -m pip install -r scripts/visualtest/requirements-dev.txt
-      - name: Check Python lint and types
-        run: python scripts/visualtest/cli.py check --group lint
+      - name: Check installed and checkout command entry points
+        shell: bash
+        run: |
+          visualtest --help
+          python -m visualtest --help
+          python scripts/visualtest/cli.py --help
+      - name: Check Python lint, formatting and types
+        run: visualtest check --group lint
+      - name: Validate server datapack and guide examples
+        run: python tools/validate_server_datapack.py
       - name: Run the complete offline Python suite
-        run: python scripts/visualtest/cli.py check --group python
+        run: visualtest check --group python
       - name: Check session protocol adapters
-        run: python scripts/visualtest/cli.py check --group powershell
+        run: visualtest check --group powershell
 
   java:
     runs-on: ubuntu-latest
@@ -86,12 +96,14 @@ jobs:
         run: |
           python -m venv .venv
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Install the editable runtime package
+        run: .venv/bin/python -m pip install -e .
       - name: Check the current backend compatibility
-        run: .venv/bin/python scripts/visualtest/cli.py status
+        run: .venv/bin/python -m visualtest status
       - name: Run all common and Fabric tests without launching Minecraft
         run: bash gradlew --console=plain :common:test :fabric:test :fabric:visualTestCompatibilityTest
       - name: Check publication and finalizers with the backend disabled
-        run: .venv/bin/python scripts/visualtest/cli.py check --group gradle
+        run: .venv/bin/python -m visualtest check --group gradle
       - name: Verify disabled preview and server tasks reject dry runs
         shell: bash
         run: |

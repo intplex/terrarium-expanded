@@ -50,20 +50,28 @@ def normalize_optional_biome_id(raw: str, label: str) -> str:
     return value
 
 
-def normalize_optional_priority(raw: str, biome_id: str, biome_label: str, priority_label: str) -> str:
+def normalize_optional_priority(
+    raw: str, biome_id: str, biome_label: str, priority_label: str
+) -> str:
     value = raw.strip()
     if not biome_id:
         if value:
-            raise ValueError(f"{priority_label} must be blank when {biome_label} is blank")
+            raise ValueError(
+                f"{priority_label} must be blank when {biome_label} is blank"
+            )
         return ""
     if not value:
         raise ValueError(f"{priority_label} cannot be blank when {biome_label} is set")
     try:
         parsed = int(value)
     except ValueError as exc:
-        raise ValueError(f"Invalid {priority_label} {raw!r}; expected non-negative integer") from exc
+        raise ValueError(
+            f"Invalid {priority_label} {raw!r}; expected non-negative integer"
+        ) from exc
     if parsed < 0:
-        raise ValueError(f"Invalid {priority_label} {raw!r}; expected non-negative integer")
+        raise ValueError(
+            f"Invalid {priority_label} {raw!r}; expected non-negative integer"
+        )
     return str(parsed)
 
 
@@ -106,7 +114,9 @@ def validate_provider_biome(
         )
 
 
-def validate_unique_provider_priorities(row: dict[str, str], path: Path, line_number: int) -> None:
+def validate_unique_provider_priorities(
+    row: dict[str, str], path: Path, line_number: int
+) -> None:
     priority_columns = [
         "BIOMES_O_PLENTY_BIOME_PRIORITY",
         "REGIONS_UNEXPLORED_BIOME_PRIORITY",
@@ -192,7 +202,9 @@ def load_rows(
                     "NATURES_SPIRIT_BIOME",
                     "NATURES_SPIRIT_BIOME_PRIORITY",
                 )
-                minecraft_biome_id = normalize_biome_id(row["MINECRAFT_BIOME"], "MINECRAFT_BIOME")
+                minecraft_biome_id = normalize_biome_id(
+                    row["MINECRAFT_BIOME"], "MINECRAFT_BIOME"
+                )
                 validate_provider_biome(
                     bop_biome_id,
                     valid_bop_biome_ids,

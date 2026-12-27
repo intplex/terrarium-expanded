@@ -1,5 +1,8 @@
 # Ecoregions 2017 Sources
 
+Use the repository `.venv` and install the editable development package and optional
+geospatial dependencies as described in [data builder setup](../README.md).
+
 Go to (https://ecoregions.appspot.com/)[https://ecoregions.appspot.com/] then click on "About" then you should see "Shapefile (150mb zip) Licensed under CC-BY 4.0" which includes a link to download the Ecoregions 2017 shapefile and metadata.
 
 Extract that zip into `tools/Ecoregions2017/shapefiles/` so these files exist:

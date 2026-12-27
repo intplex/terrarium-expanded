@@ -3,16 +3,14 @@
 import gzip
 import json
 import math
-from pathlib import Path
 import struct
-import sys
 import tempfile
 import unittest
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import preview_bundle as bundle  # noqa: E402
-import relief  # noqa: E402
-from survey_png import _decode  # noqa: E402
+import visualtest.maps.relief as relief
+import visualtest.previews.bundle as bundle
+from visualtest.maps.survey_png import _decode
 
 
 def bounds(x0, z0, x1, z1):
@@ -439,7 +437,7 @@ class ReliefTests(unittest.TestCase):
                     )
 
     def test_topography_keeps_base_color_when_relief_is_insufficient(self):
-        from relief_renderer import ReliefRenderer
+        from visualtest.maps.relief_renderer import ReliefRenderer
 
         tile = self.tile(bounds(0, 0, 1, 3), surface=lambda x, z: z - 10)
         result = ReliefRenderer("topography").render(tile, self.root / "unshaded")
@@ -458,7 +456,7 @@ class ReliefTests(unittest.TestCase):
         self.assertNotIn("rows.join('\n')", page)
 
     def test_actual_pngs_match_for_one_and_four_adjoining_tiles(self):
-        from relief_renderer import ReliefRenderer
+        from visualtest.maps.relief_renderer import ReliefRenderer
 
         for spacing in (1, 8):
             with self.subTest(spacing=spacing):
@@ -483,7 +481,7 @@ class ReliefTests(unittest.TestCase):
                     self.assertEqual(a.coverage, b.coverage)
 
     def test_topography_uses_water_depth_palette_without_bed_hillshade(self):
-        from relief_renderer import ReliefRenderer
+        from visualtest.maps.relief_renderer import ReliefRenderer
 
         tile = self.tile(bounds(-2, -2, 3, 3), surface=lambda x, z: 40 + 4 * x + z)
         self.replace_plane(tile, "oceanMask", [1] * 25)
@@ -501,7 +499,7 @@ class ReliefTests(unittest.TestCase):
     def test_topography_missing_ground_transparent_and_height_retains_raw_alignment(
         self,
     ):
-        from relief_renderer import ReliefRenderer
+        from visualtest.maps.relief_renderer import ReliefRenderer
 
         tile = self.tile(
             bounds(-2, -2, 3, 3), surface=lambda x, z: x + z, holes={(0, 0)}

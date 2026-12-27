@@ -1,21 +1,42 @@
 """Strict effective packs, runtime modifiers and required consumed dependencies."""
-from copy import deepcopy
-from pathlib import Path
+
 import shutil
-import sys
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-from parity_identity import assess_identity, _packs, _records, _tree_digest, _runtime_modules, _required_dependencies, _production
+from visualtest.analysis.parity_identity import (
+    _packs,
+    _production,
+    _records,
+    _required_dependencies,
+    _runtime_modules,
+    _tree_digest,
+    assess_identity,
+)
 
 
 class ParityIdentityTests(unittest.TestCase):
-    def test_canonical_v2_retains_raw_identity_without_comparing_layout_differences(self):
-        raw = {"schemaVersion": 1, "kind": "shared-production-identity", "status": "complete",
-            "policy": "common-loaded-class-bytes-v1", "sha256": "a" * 64, "classes": 3}
-        canonical = {**raw, "policy": "common-loaded-class-canonical-v2", "sha256": "b" * 64,
-            "rawPolicy": raw["policy"], "rawSha256": raw["sha256"], "asmVersion": "9.9"}
+    def test_canonical_v2_retains_raw_identity_without_comparing_layout_differences(
+        self,
+    ):
+        raw = {
+            "schemaVersion": 1,
+            "kind": "shared-production-identity",
+            "status": "complete",
+            "policy": "common-loaded-class-bytes-v1",
+            "sha256": "a" * 64,
+            "classes": 3,
+        }
+        canonical = {
+            **raw,
+            "policy": "common-loaded-class-canonical-v2",
+            "sha256": "b" * 64,
+            "rawPolicy": raw["policy"],
+            "rawSha256": raw["sha256"],
+            "asmVersion": "9.9",
+        }
         other_layout = {**canonical, "rawSha256": "c" * 64}
         self.assertIsNotNone(_production(raw))
         self.assertIsNone(_production({**raw, "schemaVersion": True}))
@@ -36,21 +57,52 @@ class ParityIdentityTests(unittest.TestCase):
             shutil.copytree(staged, active)
             expected = _tree_digest(staged)
             manifest = {
-                "configurationSource": {"packs": [{"id": "server-earth", "origin": "starter", "source_sha256": expected,
-                    "sha256": expected, "path": staged.relative_to(root).as_posix()}]},
-                "installedWorldPacks": [{"id": "server-earth", "sha256": expected, "path": active.relative_to(root).as_posix()}],
+                "configurationSource": {
+                    "packs": [
+                        {
+                            "id": "server-earth",
+                            "origin": "starter",
+                            "source_sha256": expected,
+                            "sha256": expected,
+                            "path": staged.relative_to(root).as_posix(),
+                        }
+                    ]
+                },
+                "installedWorldPacks": [
+                    {
+                        "id": "server-earth",
+                        "sha256": expected,
+                        "path": active.relative_to(root).as_posix(),
+                    }
+                ],
             }
-            self.assertEqual([{"id": "server-earth", "origin": "starter", "sha256": expected}], _packs(root, manifest))
+            self.assertEqual(
+                [{"id": "server-earth", "origin": "starter", "sha256": expected}],
+                _packs(root, manifest),
+            )
             absent = deepcopy(manifest)
             del absent["installedWorldPacks"]
             self.assertIsNone(_packs(root, absent))
             (active / "pack.mcmeta").write_text("changed active pack")
-            with self.assertRaisesRegex(ValueError, "Active diagnostic datapack SHA-256"):
+            with self.assertRaisesRegex(
+                ValueError, "Active diagnostic datapack SHA-256"
+            ):
                 _packs(root, manifest)
 
     def test_aggregate_cannot_hide_a_changed_version_between_tiles(self):
-        first = {"stableBatchIdentity": True, "records": [{"dataset": "terrarium", "provider": "https://example.test",
-            "zoom": 10, "resource": "1/2", "versions": [{"sha256": "a" * 64, "bytes": 30}], "outcomes": ["decoded"]}]}
+        first = {
+            "stableBatchIdentity": True,
+            "records": [
+                {
+                    "dataset": "terrarium",
+                    "provider": "https://example.test",
+                    "zoom": 10,
+                    "resource": "1/2",
+                    "versions": [{"sha256": "a" * 64, "bytes": 30}],
+                    "outcomes": ["decoded"],
+                }
+            ],
+        }
         same = deepcopy(first)
         self.assertTrue(_records([first, same])[1])
         same["records"][0]["versions"][0]["sha256"] = "b" * 64
@@ -64,36 +116,75 @@ class ParityIdentityTests(unittest.TestCase):
         resource_zoom["records"][0]["zoom"] = -1
         self.assertTrue(_records([resource_zoom])[1])
 
-    def test_dependency_policy_requires_terrain_configuration_recovery_and_enabled_water(self):
+    def test_dependency_policy_requires_terrain_configuration_recovery_and_enabled_water(
+        self,
+    ):
         off = [{"settings": {"inland_water": {"enabled": False}}}]
-        self.assertEqual({"terrarium", "runtime-config", "recovery-rules"}, _required_dependencies(off, []))
+        self.assertEqual(
+            {"terrarium", "runtime-config", "recovery-rules"},
+            _required_dependencies(off, []),
+        )
         on = [{"settings": {"inland_water": {"enabled": True}}}]
         observed = [("osm-coastline-mask", "provider", 6, "1/2")]
-        self.assertEqual({"terrarium", "runtime-config", "recovery-rules", "surface-water", "osm-coastline-mask"}, _required_dependencies(on, observed))
+        self.assertEqual(
+            {
+                "terrarium",
+                "runtime-config",
+                "recovery-rules",
+                "surface-water",
+                "osm-coastline-mask",
+            },
+            _required_dependencies(on, observed),
+        )
 
     def test_unknown_mods_cannot_be_normalized_as_observation_tools(self):
         runtime = {"mods": [{"id": "minecraft", "version": "1.21.11"}]}
         self.assertEqual([], _runtime_modules(runtime)[0])
-        runtime["mods"].append({"id": "terrain_modifier", "version": "1", "allowed": True})
-        self.assertIn("unrecognized-or-unpinned-runtime-mod:terrain_modifier", _runtime_modules(runtime)[0])
-        runtime["mods"][-1] = {"id": "generated_1234", "version": "1", "generated_terrarium_common_container": True}
-        self.assertIn("generated-common-content-unverified:generated_1234", _runtime_modules(runtime)[0])
+        runtime["mods"].append(
+            {"id": "terrain_modifier", "version": "1", "allowed": True}
+        )
+        self.assertIn(
+            "unrecognized-or-unpinned-runtime-mod:terrain_modifier",
+            _runtime_modules(runtime)[0],
+        )
+        runtime["mods"][-1] = {
+            "id": "generated_1234",
+            "version": "1",
+            "generated_terrarium_common_container": True,
+        }
+        self.assertIn(
+            "generated-common-content-unverified:generated_1234",
+            _runtime_modules(runtime)[0],
+        )
 
     def test_stable_unrelated_inventories_and_unknown_loaded_packs_cannot_pass(self):
-        from test_preview_parity import parity_fixture
-        from test_preview import write_json, reference
-        from preview_compare import read_comparison_bundle
+        from visualtest.analysis.comparison import read_comparison_bundle
+        from visualtest.tests.support.parity_fixture import parity_fixture
+        from visualtest.tests.test_preview import reference, write_json
+
         with tempfile.TemporaryDirectory(prefix="parity identity inputs ") as directory:
             pair = parity_fixture(Path(directory) / "case", spacing=8)
             parent = read_comparison_bundle(pair.preview)
             metadata = {**pair.source, "investigationInputs": pair.metadata}
-            for loaded in ([{"id": "generated_untracked_override"}], [None], [{"id": "vanilla"}, {"id": "vanilla"}]):
+            for loaded in (
+                [{"id": "generated_untracked_override"}],
+                [None],
+                [{"id": "vanilla"}, {"id": "vanilla"}],
+            ):
                 manifest = deepcopy(pair.manifest)
                 manifest["world"]["loaded_packs"] = loaded
-                outcome = assess_identity(parent, pair.run, manifest, pair.results, pair.launcher, metadata)
+                outcome = assess_identity(
+                    parent, pair.run, manifest, pair.results, pair.launcher, metadata
+                )
                 self.assertEqual("uncontrolled", outcome["status"])
-            inventory = deepcopy(parent.tiles[0].quality["generationInventory"]["inventory"])
-            inventory["records"] = [row for row in inventory["records"] if row["dataset"] == "runtime-config"]
+            inventory = deepcopy(
+                parent.tiles[0].quality["generationInventory"]["inventory"]
+            )
+            inventory["records"] = [
+                row
+                for row in inventory["records"]
+                if row["dataset"] == "runtime-config"
+            ]
             inventory["recordCount"] = len(inventory["records"])
             parent.tiles[0].quality["generationInventory"]["inventory"] = inventory
             diagnostic = deepcopy(inventory)
@@ -101,14 +192,24 @@ class ParityIdentityTests(unittest.TestCase):
             path = pair.run / "data/model-source-inventory.json"
             write_json(path, diagnostic)
             pair.metadata["modelSourceInventory"] = reference(pair.run, path)
-            outcome = assess_identity(parent, pair.run, pair.manifest, pair.results, pair.launcher, metadata)
+            outcome = assess_identity(
+                parent, pair.run, pair.manifest, pair.results, pair.launcher, metadata
+            )
             self.assertEqual("uncontrolled", outcome["status"])
-            self.assertTrue(any(reason["reason"] == "required-production-dependency-unobserved" for reason in outcome["reasons"]))
+            self.assertTrue(
+                any(
+                    reason["reason"] == "required-production-dependency-unobserved"
+                    for reason in outcome["reasons"]
+                )
+            )
 
     def test_malformed_nested_identity_objects_are_invalid_inputs(self):
-        from test_preview_parity import parity_fixture
-        from preview_compare import read_comparison_bundle
-        with tempfile.TemporaryDirectory(prefix="malformed parity identity ") as directory:
+        from visualtest.analysis.comparison import read_comparison_bundle
+        from visualtest.tests.support.parity_fixture import parity_fixture
+
+        with tempfile.TemporaryDirectory(
+            prefix="malformed parity identity "
+        ) as directory:
             pair = parity_fixture(Path(directory) / "case", spacing=8)
             parent = read_comparison_bundle(pair.preview)
             metadata = {**pair.source, "investigationInputs": pair.metadata}
@@ -117,7 +218,25 @@ class ParityIdentityTests(unittest.TestCase):
                     with self.subTest(name=name, value=value):
                         manifest = deepcopy(pair.manifest)
                         manifest[name] = value
-                        with self.assertRaisesRegex(ValueError, "must be a JSON object"):
-                            assess_identity(parent, pair.run, manifest, pair.results, pair.launcher, metadata)
-            with self.assertRaisesRegex(ValueError, "investigationInputs must be a JSON object"):
-                assess_identity(parent, pair.run, pair.manifest, pair.results, pair.launcher, {**metadata, "investigationInputs": []})
+                        with self.assertRaisesRegex(
+                            ValueError, "must be a JSON object"
+                        ):
+                            assess_identity(
+                                parent,
+                                pair.run,
+                                manifest,
+                                pair.results,
+                                pair.launcher,
+                                metadata,
+                            )
+            with self.assertRaisesRegex(
+                ValueError, "investigationInputs must be a JSON object"
+            ):
+                assess_identity(
+                    parent,
+                    pair.run,
+                    pair.manifest,
+                    pair.results,
+                    pair.launcher,
+                    {**metadata, "investigationInputs": []},
+                )

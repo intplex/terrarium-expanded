@@ -10,7 +10,8 @@ Close Minecraft and extract the archive into `path/to/minecraft/cache/` so that 
 
 ## Usage
 
-To download tiles yourself, use Python 3.10+ and Pillow. Run from the repository root:
+To download tiles yourself, use Python 3.11+ in the repository `.venv` and Pillow.
+See [data builder setup](../README.md), then run from the repository root:
 
 ```powershell
 python -m pip install -r tools/Offline-mode/requirements.txt

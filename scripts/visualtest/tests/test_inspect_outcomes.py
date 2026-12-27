@@ -1,12 +1,12 @@
 """Explicit units, sample support and comparator validation for agent checks."""
 
-from copy import deepcopy
-from pathlib import Path
-import sys
 import unittest
+from copy import deepcopy
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-from outcomes import conclusion_exit_code, evaluate_expectations  # noqa: E402
+from visualtest.analysis.outcomes import (
+    conclusion_exit_code,
+    evaluate_expectations,
+)
 
 
 class InspectOutcomeTests(unittest.TestCase):

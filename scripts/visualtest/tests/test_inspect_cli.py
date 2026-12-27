@@ -1,24 +1,24 @@
 """Subprocess acceptance for bounded offline agent queries over saved evidence."""
 
-from copy import deepcopy
 import contextlib
 import io
 import json
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
-import test_preview as preview_fixtures
-import test_preview_compare as comparison_fixtures
-import test_regional_preview as regional_fixtures
+import visualtest.previews.bundle as bundle
+import visualtest.tests.support.regional as regional_fixtures
+import visualtest.tests.test_preview as preview_fixtures
+import visualtest.tests.test_preview_compare as comparison_fixtures
+from visualtest.runtime import process
 
 SCRIPT_ROOT = Path(__file__).parents[1]
 PROJECT_ROOT = SCRIPT_ROOT.parents[1]
-sys.path.insert(0, str(SCRIPT_ROOT / "lib"))
-import preview_bundle as bundle  # noqa: E402
 
 
 def retained_preview(directory):
@@ -47,9 +47,7 @@ def retained_preview(directory):
         str(fixture.output),
     ]
     with (
-        patch.object(
-            preview_fixtures.cli, "gradle", side_effect=fixture.complete_worker
-        ),
+        patch.object(process, "gradle", side_effect=fixture.complete_worker),
         patch.object(
             preview_fixtures.preview,
             "code_identity",
@@ -167,7 +165,7 @@ class InspectCliTests(unittest.TestCase):
 
     def test_queries_never_call_network_gradle_or_a_producer(self):
         with (
-            patch.object(preview_fixtures.cli, "gradle") as gradle,
+            patch.object(process, "gradle") as gradle,
             patch.object(preview_fixtures.preview, "execute_preview") as producer,
             patch(
                 "socket.socket",
@@ -219,7 +217,7 @@ class InspectCliTests(unittest.TestCase):
         self.command("--require-conclusion", expected=2)
 
     def test_transect_preserves_missing_tile_gaps_once_in_order(self):
-        fixture = regional_fixtures.RegionalExecutionTests()
+        fixture = regional_fixtures.RegionalCase()
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
         fixture.plan(tile_blocks=32, spacing=8, layers="none")

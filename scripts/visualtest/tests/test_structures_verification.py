@@ -1,14 +1,16 @@
 """Structure probe selection and durable closed-server publication fixtures."""
 
-from copy import deepcopy
 import unittest
+from copy import deepcopy
 from unittest.mock import patch
 
-import test_verification as lifecycle
-
-bundle = lifecycle.bundle
-verification = lifecycle.verification
-cli = lifecycle.cli
+import visualtest.commands.entrypoint as cli
+import visualtest.previews.bundle as bundle
+import visualtest.verification.runner as verification
+import visualtest.verification.runtime.policy as verification_policy
+from visualtest.runtime import process
+from visualtest.tests.support.verification import VerificationFixture
+from visualtest.tests.test_preview import write_json
 
 
 def install_structure_evidence(run, request, *, starts=None, mutate_generation=None):
@@ -104,7 +106,7 @@ def install_structure_evidence(run, request, *, starts=None, mutate_generation=N
     header = dict(
         schemaVersion=1,
         policyVersion="structures-v1",
-        phase=verification.PHASE,
+        phase=verification_policy.PHASE,
         tick=receipt["tick"],
         gameTime=receipt["gameTime"],
         blockBounds=deepcopy(bounds),
@@ -117,7 +119,7 @@ def install_structure_evidence(run, request, *, starts=None, mutate_generation=N
         scope="Valid unique starts in completed interior and declared halo chunks.",
         eligibilityContext="Surface tags do not establish full-radius eligibility.",
     )
-    lifecycle.write_json(run / "data/structures.json", records)
+    write_json(run / "data/structures.json", records)
     configuration = dict(
         schemaVersion=1,
         snapshotTick=receipt["tick"],
@@ -139,7 +141,7 @@ def install_structure_evidence(run, request, *, starts=None, mutate_generation=N
         resourceStack=[],
         eligibilityLimit="Surface tags are descriptive, not full-radius eligibility.",
     )
-    lifecycle.write_json(run / "configuration/vanilla-monument.json", configuration)
+    write_json(run / "configuration/vanilla-monument.json", configuration)
 
     def reference(relative):
         path = run / relative
@@ -155,16 +157,11 @@ def install_structure_evidence(run, request, *, starts=None, mutate_generation=N
         monumentConfiguration=reference("configuration/vanilla-monument.json"),
     )
     receipt["probes"]["structures"]["evidence"] = evidence
-    lifecycle.write_json(receipt_path, receipt)
+    write_json(receipt_path, receipt)
     return evidence
 
 
-class StructuresVerificationTests(unittest.TestCase):
-    setUp = lifecycle.VerificationLifecycleTests.setUp
-    write_run = lifecycle.VerificationLifecycleTests.write_run
-    execute = lifecycle.VerificationLifecycleTests.execute
-    index = lifecycle.VerificationLifecycleTests.index
-
+class StructuresVerificationTests(VerificationFixture):
     def producer(self, *arguments, starts=None, mutate_generation=None):
         code, run = self.write_run(*arguments)
         request = bundle.read_json(arguments[1])
@@ -176,7 +173,7 @@ class StructuresVerificationTests(unittest.TestCase):
     def execute_structures(self, **options):
         return self.execute(
             probes=("structures",),
-            registry=verification.PROBES,
+            registry=verification_policy.PROBES,
             launcher=options.pop("launcher", self.producer),
             **options,
         )
@@ -205,7 +202,7 @@ class StructuresVerificationTests(unittest.TestCase):
                 patch.object(
                     verification, "execute_verification", return_value=0
                 ) as execute,
-                patch.object(cli, "gradle", return_value=0) as gradle,
+                patch.object(process, "gradle", return_value=0) as gradle,
             ):
                 self.assertEqual(0, cli.main([*arguments, *flags]))
                 options = execute.call_args.kwargs

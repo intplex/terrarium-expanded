@@ -2,25 +2,26 @@
 
 import contextlib
 import io
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-import test_regional_preview as fixtures
-from test_preview import cli
+import visualtest.tests.support.regional as fixtures
+from visualtest.runtime import process
+from visualtest.tests.test_preview import cli
 
 
 class RegionalCliTests(unittest.TestCase):
-    runner = fixtures.RegionalExecutionTests.runner
+    runner = fixtures.RegionalCase.runner
 
     def setUp(self):
-        fixtures.RegionalExecutionTests.setUp(self)
+        fixtures.RegionalCase.setUp(self)
 
     def command(self, *arguments):
         with (
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()),
-            patch.object(cli, "gradle", side_effect=self.gradle) as launch,
+            patch.object(process, "gradle", side_effect=self.gradle) as launch,
         ):
             code = cli.main(["preview", *arguments])
         return code, launch

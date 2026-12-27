@@ -1,27 +1,28 @@
 """Offline viewer acceptance: verified cells, bounded packs and aligned images."""
 
 import contextlib
-from dataclasses import replace
-from html.parser import HTMLParser
 import io
 import json
-from pathlib import Path
-import sys
 import tempfile
 import unittest
+from dataclasses import replace
+from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import unquote, urlparse
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import map_viewer  # noqa: E402
-import preview  # noqa: E402
-import preview_bundle as bundle  # noqa: E402
-from map_presentation import map_cards  # noqa: E402
-from preview_layers import render_layers, render_regional_layers  # noqa: E402
-from survey_png import _decode  # noqa: E402
-import test_preview_render as preview_fixtures  # noqa: E402
-import test_regional_render as regional_fixtures  # noqa: E402
-import test_relief as relief_fixtures  # noqa: E402
-from test_preview import effective_fixture, make_fixture  # noqa: E402
+import visualtest.maps.map_viewer as map_viewer
+import visualtest.previews.bundle as bundle
+import visualtest.previews.controller as preview
+import visualtest.tests.test_preview_render as preview_fixtures
+import visualtest.tests.test_regional_render as regional_fixtures
+import visualtest.tests.test_relief as relief_fixtures
+from visualtest.maps.map_presentation import map_cards
+from visualtest.maps.preview_layers import (
+    render_layers,
+    render_regional_layers,
+)
+from visualtest.maps.survey_png import _decode
+from visualtest.tests.test_preview import effective_fixture, make_fixture
 
 
 class Document(HTMLParser):

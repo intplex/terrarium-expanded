@@ -2,19 +2,18 @@
 
 import gzip
 import json
-from pathlib import Path
 import struct
-import sys
 import tempfile
 import unittest
+from pathlib import Path
+
+import visualtest.maps.biome_palette as biome_palette
+import visualtest.maps.preview_layers as preview_layers
+import visualtest.previews.bundle as bundle
+from visualtest.maps.biome_renderer import SurfaceBiomeRenderer
+from visualtest.maps.survey_png import _decode
 
 SCRIPT_ROOT = Path(__file__).parents[1]
-sys.path.insert(0, str(SCRIPT_ROOT / "lib"))
-import biome_palette  # noqa: E402
-from biome_renderer import SurfaceBiomeRenderer  # noqa: E402
-import preview_bundle as bundle  # noqa: E402
-import preview_layers  # noqa: E402
-from survey_png import _decode  # noqa: E402
 
 
 class BiomeRendererTests(unittest.TestCase):

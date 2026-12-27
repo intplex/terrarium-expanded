@@ -24,10 +24,12 @@ The 130 regions in the table intersect the Canadian Arctic rule. Regional builds
 
 ## Build the tiles
 
-The normal Gradle build requires no geospatial tools. To build the dataset, use Python 3.11+ and run the following commands from the repository root.
+The normal Gradle build requires no geospatial tools. To build the dataset, use
+Python 3.11+ in the repository `.venv` from [data builder setup](../README.md),
+then run these commands from the repository root.
 
 ```powershell
-python -m pip install geopandas numpy pyogrio pyproj "rasterio>=1.4" "shapely>=2"
+python -m pip install -r tools/requirements-geospatial.txt
 python tools/coastline/build_masks.py --world --workers 4
 ```
 

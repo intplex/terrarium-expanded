@@ -1,22 +1,28 @@
 """Offline before/after acceptance with independently verifiable numeric rows."""
 
-from collections import Counter
 import contextlib
-from copy import deepcopy
 import gzip
 import io
-from pathlib import Path
 import struct
-import sys
 import tempfile
 import unittest
+from collections import Counter
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
+import visualtest.previews.bundle as bundle
+import visualtest.previews.controller as preview
+from visualtest.runtime import process
+from visualtest.tests.test_preview import (
+    cli,
+    make_fixture,
+    reference,
+    write_json,
+)
+
 SCRIPT_ROOT = Path(__file__).parents[1]
-sys.path.insert(0, str(SCRIPT_ROOT / "lib"))
-import preview  # noqa: E402
-import preview_bundle as bundle  # noqa: E402
-from test_preview import cli, make_fixture, reference, write_json  # noqa: E402
+
 
 BOUNDS = dict(minX=-2, minZ=-1, maxXExclusive=3, maxZExclusive=0)
 BEFORE = {
@@ -229,7 +235,7 @@ class PreviewCompareTests(unittest.TestCase):
     def compare(self, before, after, name="comparison with spaces", *flags):
         output = self.root / name
         with (
-            patch.object(cli, "gradle") as gradle,
+            patch.object(process, "gradle") as gradle,
             patch.object(preview, "execute_preview") as producer,
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()) as errors,
@@ -391,8 +397,9 @@ class PreviewCompareTests(unittest.TestCase):
             self.assertEqual(0, result["fields"][name]["changedSamples"], name)
 
     def test_changed_region_joins_different_regional_partitions_across_seams(self):
-        import regional_preview as regional
-        from test_regional_preview import complete_task
+        import visualtest.previews.regional as regional
+        from visualtest.previews.regional import identity as regional_identity
+        from visualtest.tests.support.regional import complete_task
 
         scenario = bundle.read_json(
             SCRIPT_ROOT.parents[1]
@@ -409,7 +416,9 @@ class PreviewCompareTests(unittest.TestCase):
                 # The watcher may read a completed receipt immediately. Build
                 # changed fixture bytes before publishing their final receipt.
                 changed = "after" in str(task_path)
-                result_name = "fixture-staged-result.json" if changed else "worker-result.json"
+                result_name = (
+                    "fixture-staged-result.json" if changed else "worker-result.json"
+                )
                 task_request = complete_task(task_path, result_name=result_name)
                 if "after" not in str(task_path):
                     continue
@@ -438,7 +447,7 @@ class PreviewCompareTests(unittest.TestCase):
         for name, tile_blocks in (("before", 32), ("after", 16)):
             with (
                 patch.object(
-                    regional,
+                    regional_identity,
                     "code_identity",
                     return_value={"status": "complete", "sourceTreeSha256": "a" * 64},
                 ),

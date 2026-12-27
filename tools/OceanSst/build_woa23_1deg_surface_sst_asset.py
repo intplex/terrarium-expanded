@@ -69,7 +69,9 @@ def extract_surface_mean(path: Path) -> np.ndarray:
         fill_value = float(dataset["t_an"].attrs["_FillValue"][0])
     sst[sst == fill_value] = np.nan
     if sst.shape != (LAT_CELLS, LON_CELLS):
-        raise ValueError(f"Unexpected SST shape: {sst.shape}, expected {(LAT_CELLS, LON_CELLS)}")
+        raise ValueError(
+            f"Unexpected SST shape: {sst.shape}, expected {(LAT_CELLS, LON_CELLS)}"
+        )
     return sst
 
 
@@ -84,7 +86,9 @@ def fill_nan_nearest_wrap_lon(grid: np.ndarray) -> np.ndarray:
     tiled = np.concatenate([grid, grid, grid], axis=1)
     tiled_valid = np.isfinite(tiled)
     tiled_invalid = ~tiled_valid
-    nearest = distance_transform_edt(tiled_invalid, return_distances=False, return_indices=True)
+    nearest = distance_transform_edt(
+        tiled_invalid, return_distances=False, return_indices=True
+    )
     filled = tiled.copy()
     filled[tiled_invalid] = tiled[tuple(nearest[:, tiled_invalid])]
     center = filled[:, LON_CELLS : 2 * LON_CELLS]
@@ -102,8 +106,7 @@ def main() -> None:
     args = parse_args()
     if not args.netcdf.exists():
         raise FileNotFoundError(
-            f"Missing NetCDF file: {args.netcdf}\n"
-            f"Download it from: {args.source_url}"
+            f"Missing NetCDF file: {args.netcdf}\nDownload it from: {args.source_url}"
         )
 
     raw = extract_surface_mean(args.netcdf)

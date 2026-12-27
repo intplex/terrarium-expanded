@@ -4,19 +4,17 @@ import contextlib
 import copy
 import hashlib
 import io
-from pathlib import Path
-import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import preview
-import preview_bundle as bundle
-from preview_identity import assess_identity
-from preview_compare import execute_compare
-from test_preview import make_fixture, reference, write_json
+import visualtest.previews.bundle as bundle
+import visualtest.previews.controller as preview
+from visualtest.analysis.comparison import execute_compare
+from visualtest.previews.identity import assess_identity
+from visualtest.tests.test_preview import make_fixture, reference, write_json
 
 
 def identity_fixture(

@@ -1,15 +1,13 @@
 """Optional water inspectors and observed-only uncertainty stay separate from maps."""
 
 import json
-from pathlib import Path
-import sys
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-from survey_png import _decode
-from water_renderer import TYPE_COLORS, WaterRenderer
-import test_water_renderer as fixtures
+import visualtest.tests.test_water_renderer as fixtures
+from visualtest.maps.survey_png import _decode
+from visualtest.maps.water_policy import TYPE_COLORS
+from visualtest.maps.water_renderer import WaterRenderer
 
 
 class CompactWaterTests(unittest.TestCase):
@@ -138,7 +136,7 @@ class CompactWaterTests(unittest.TestCase):
         tile = self.water_tile([{}])
         renderer = WaterRenderer("water")
         with patch(
-            "water_renderer.water_html",
+            "visualtest.maps.water_renderer.water_html",
             side_effect=AssertionError("HTML should not be constructed"),
         ):
             small = renderer.render(

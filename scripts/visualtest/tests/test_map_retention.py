@@ -3,16 +3,14 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import struct
-import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 import zlib
+from pathlib import Path
+from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-import map_retention as retention
+import visualtest.maps.map_retention as retention
 
 
 def write(path, value):

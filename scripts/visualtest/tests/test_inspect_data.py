@@ -3,22 +3,23 @@
 import contextlib
 import gzip
 import io
-from pathlib import Path
 import struct
-import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-SCRIPT_ROOT = Path(__file__).parents[1]
-sys.path.insert(0, str(SCRIPT_ROOT / "lib"))
+import visualtest.analysis.inspection as inspect_data
+import visualtest.previews.bundle as bundle
+import visualtest.previews.controller as preview
+import visualtest.tests.support.regional as regional_tests
+from visualtest.analysis.inspection import comparison as comparison_reader
+from visualtest.analysis.inspection import source as inspection_source
+from visualtest.previews.bundle import worker as bundle_worker
+from visualtest.tests.test_preview import make_fixture, write_json
+from visualtest.tests.test_preview_compare import build_fixture
 
-import inspect_data  # noqa: E402
-import preview  # noqa: E402
-import preview_bundle as bundle  # noqa: E402
-from test_preview import make_fixture, write_json  # noqa: E402
-from test_preview_compare import build_fixture  # noqa: E402
-import test_regional_preview as regional_tests  # noqa: E402
+SCRIPT_ROOT = Path(__file__).parents[1]
 
 
 class InspectionDataTests(unittest.TestCase):
@@ -180,7 +181,7 @@ class InspectionDataTests(unittest.TestCase):
             comparison={"terrainY": metadata},
         )
         with patch.object(
-            inspect_data,
+            comparison_reader,
             "_decode_comparison",
             side_effect=AssertionError("must not decode"),
         ):
@@ -191,11 +192,11 @@ class InspectionDataTests(unittest.TestCase):
     def test_comparison_cache_cap_accounts_for_all_cached_fields(self):
         root = build_fixture(self.root / "comparison")
         source = inspect_data.load_source(root)
-        with patch.object(inspect_data, "MAX_COMPARISON_CACHE_BYTES", 60):
+        with patch.object(inspection_source, "MAX_COMPARISON_CACHE_BYTES", 60):
             source.cell(0, 0, ["terrainY"])
             self.assertEqual(45, source._comparison_cache_bytes)
             with patch.object(
-                inspect_data,
+                comparison_reader,
                 "_decode_comparison",
                 side_effect=AssertionError("must not decode"),
             ):
@@ -234,12 +235,12 @@ class InspectionDataTests(unittest.TestCase):
 
 
 class InspectionRegionalTests(unittest.TestCase):
-    plan = regional_tests.RegionalPlanTests.plan
-    runner = regional_tests.RegionalExecutionTests.runner
-    execute = regional_tests.RegionalExecutionTests.execute
+    plan = regional_tests.RegionalCase.plan
+    runner = regional_tests.RegionalCase.runner
+    execute = regional_tests.RegionalCase.execute
 
     def setUp(self):
-        regional_tests.RegionalExecutionTests.setUp(self)
+        regional_tests.RegionalCase.setUp(self)
 
     def test_partial_missing_owners_remain_explicit(self):
         self.plan(tile_blocks=32, spacing=8, layers="none")
@@ -275,9 +276,9 @@ class InspectionRegionalTests(unittest.TestCase):
         payload = worker_path.parent / receipt["fields"]["terrainY"]["path"]
         payload.write_bytes(b"corrupt unrelated numeric payload")
         with patch.object(
-            inspect_data,
+            bundle_worker,
             "verify_worker_result",
-            wraps=inspect_data.verify_worker_result,
+            wraps=bundle_worker.verify_worker_result,
         ) as verify:
             source = inspect_data.load_source(self.output, block_bounds=selection)
             self.assertEqual(1, verify.call_count)

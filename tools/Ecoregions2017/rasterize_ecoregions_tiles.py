@@ -16,46 +16,24 @@ from rasterio.transform import from_bounds
 from shapely.geometry import box
 from shapely.geometry.base import BaseGeometry
 
+from terrain_tools.ecoregions import (
+    REQUIRED_COLUMNS,
+    normalize_eco_id,
+    parse_hex_rgb,
+    rgb_to_int,
+)
+
 WEB_MERCATOR_HALF_WORLD = 20037508.342789244
 TILE_SIZE = 256
-REQUIRED_COLUMNS = [
-    "ECO_ID",
-    "ECO_NAME",
-    "BIOME_NUM",
-    "BIOME_NAME",
-    "REALM",
-    "COLOR",
-    "COLOR_BIO",
-    "UNIQUE_ECOREGION_COLOR",
-]
-
-
-def normalize_eco_id(value: object) -> int:
-    text = str(value).strip()
-    if not text:
-        raise ValueError("Empty ECO_ID value")
-    number = float(text)
-    if not number.is_integer():
-        raise ValueError(f"ECO_ID must be integral, got {value!r}")
-    return int(number)
-
-
-def parse_hex_rgb(hex_value: str) -> tuple[int, int, int]:
-    value = hex_value.strip()
-    if len(value) != 7 or not value.startswith("#"):
-        raise ValueError(f"Invalid hex color {hex_value!r}; expected #RRGGBB")
-    return (int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16))
-
-
-def rgb_to_int(rgb: tuple[int, int, int]) -> int:
-    return (rgb[0] << 16) | (rgb[1] << 8) | rgb[2]
 
 
 def parse_unique_color_csv(csv_path: Path) -> dict[int, int]:
     color_by_eco_id: dict[int, int] = {}
     with csv_path.open("r", encoding="utf-8", newline="") as handle:
         reader = csv.DictReader(handle)
-        missing = [name for name in REQUIRED_COLUMNS if name not in (reader.fieldnames or [])]
+        missing = [
+            name for name in REQUIRED_COLUMNS if name not in (reader.fieldnames or [])
+        ]
         if missing:
             raise ValueError(f"CSV missing required columns: {missing}")
 
@@ -63,7 +41,9 @@ def parse_unique_color_csv(csv_path: Path) -> dict[int, int]:
             eco_id = normalize_eco_id(raw["ECO_ID"])
             if eco_id in color_by_eco_id:
                 raise ValueError(f"Duplicate ECO_ID in CSV: {eco_id}")
-            color_by_eco_id[eco_id] = rgb_to_int(parse_hex_rgb(raw["UNIQUE_ECOREGION_COLOR"]))
+            color_by_eco_id[eco_id] = rgb_to_int(
+                parse_hex_rgb(raw["UNIQUE_ECOREGION_COLOR"])
+            )
     return color_by_eco_id
 
 
@@ -82,7 +62,9 @@ def rasterize_column(
     color_by_eco_id: dict[int, int],
     total_height_px: int,
 ) -> np.ndarray:
-    candidate_indices = [int(idx) for idx in gdf_3857.sindex.intersection(column_polygon.bounds)]
+    candidate_indices = [
+        int(idx) for idx in gdf_3857.sindex.intersection(column_polygon.bounds)
+    ]
     if not candidate_indices:
         return np.zeros((total_height_px, TILE_SIZE), dtype=np.uint32)
 

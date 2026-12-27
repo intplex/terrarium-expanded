@@ -1,20 +1,24 @@
 """CLI preview/render integration with verified surface biome fixture planes."""
 
 import contextlib
-from collections import Counter
 import gzip
 import io
-from pathlib import Path
 import struct
-import sys
 import tempfile
 import unittest
+from collections import Counter
+from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import preview  # noqa: E402
-import preview_bundle as bundle  # noqa: E402
-from test_preview import cli, make_fixture, reference, write_json  # noqa: E402
+import visualtest.previews.bundle as bundle
+import visualtest.previews.controller as preview
+from visualtest.runtime import process
+from visualtest.tests.test_preview import (
+    cli,
+    make_fixture,
+    reference,
+    write_json,
+)
 
 
 class PreviewRenderCliTests(unittest.TestCase):
@@ -142,7 +146,7 @@ class PreviewRenderCliTests(unittest.TestCase):
         if layers is not None:
             arguments += ["--layers", layers]
         with (
-            patch.object(cli, "gradle", side_effect=self.complete_worker) as child,
+            patch.object(process, "gradle", side_effect=self.complete_worker) as child,
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()) as errors,
         ):
@@ -218,8 +222,8 @@ class PreviewRenderCliTests(unittest.TestCase):
         index, _ = self.produce()
         before = self.tree_hashes(self.source)
         with (
-            patch.object(cli, "gradle") as child,
-            patch.object(preview.subprocess, "run") as processes,
+            patch.object(process, "gradle") as child,
+            patch.object(process.subprocess, "run") as processes,
             patch.object(preview, "code_identity") as identity,
             contextlib.redirect_stdout(io.StringIO()),
         ):
@@ -253,8 +257,8 @@ class PreviewRenderCliTests(unittest.TestCase):
         index, _ = self.produce(layers="none")
         before = self.tree_hashes(self.source)
         with (
-            patch.object(cli, "gradle") as child,
-            patch.object(preview.subprocess, "run") as processes,
+            patch.object(process, "gradle") as child,
+            patch.object(process.subprocess, "run") as processes,
             patch.object(preview, "code_identity") as identity,
             contextlib.redirect_stdout(io.StringIO()),
         ):
@@ -286,8 +290,8 @@ class PreviewRenderCliTests(unittest.TestCase):
         self.assertEqual("not-requested", index["components"]["surfaceBiomes"])
         before = self.tree_hashes(self.source)
         with (
-            patch.object(cli, "gradle") as child,
-            patch.object(preview.subprocess, "run") as processes,
+            patch.object(process, "gradle") as child,
+            patch.object(process.subprocess, "run") as processes,
             contextlib.redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(
@@ -339,7 +343,7 @@ class PreviewRenderCliTests(unittest.TestCase):
         reordered_render = self.root / "reordered render"
         self.produce(reordered_source)
         with (
-            patch.object(cli, "gradle") as child,
+            patch.object(process, "gradle") as child,
             contextlib.redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(0, cli.main(self.render_arguments()))
@@ -370,7 +374,7 @@ class PreviewRenderCliTests(unittest.TestCase):
     def test_missing_plane_fails_before_output_creation_or_producer_launch(self):
         self.produce(layers="none")
         with (
-            patch.object(cli, "gradle") as child,
+            patch.object(process, "gradle") as child,
             patch.object(preview, "render_layers") as renderer,
             contextlib.redirect_stderr(io.StringIO()) as errors,
         ):
@@ -385,7 +389,7 @@ class PreviewRenderCliTests(unittest.TestCase):
         plane = tile.planes["biomeId"].path
         plane.write_bytes(plane.read_bytes()[:-1])
         with (
-            patch.object(cli, "gradle") as child,
+            patch.object(process, "gradle") as child,
             contextlib.redirect_stderr(io.StringIO()) as errors,
         ):
             self.assertEqual(1, cli.main(self.render_arguments()))
@@ -400,7 +404,7 @@ class PreviewRenderCliTests(unittest.TestCase):
         sentinel = self.rendered / "existing.txt"
         sentinel.write_text("retained evidence", encoding="utf-8")
         with (
-            patch.object(cli, "gradle") as child,
+            patch.object(process, "gradle") as child,
             contextlib.redirect_stderr(io.StringIO()) as errors,
         ):
             self.assertEqual(1, cli.main(self.render_arguments()))
@@ -421,7 +425,7 @@ class PreviewRenderCliTests(unittest.TestCase):
             return rendered
 
         with (
-            patch.object(cli, "gradle") as child,
+            patch.object(process, "gradle") as child,
             patch.object(preview, "render_layers", side_effect=change_parent),
             contextlib.redirect_stderr(io.StringIO()) as errors,
         ):

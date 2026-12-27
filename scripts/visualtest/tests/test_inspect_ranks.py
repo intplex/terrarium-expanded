@@ -1,15 +1,13 @@
 """Numeric, deterministic lead selection without network or game producers."""
 
-from pathlib import Path
 import contextlib
 import io
-import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-from inspect_ranks import MAX_RANK_SAMPLES, rank_source  # noqa: E402
+from visualtest.analysis.ranks import MAX_RANK_SAMPLES, rank_source
 
 
 class Source:
@@ -237,8 +235,8 @@ class InspectRanksTests(unittest.TestCase):
     def test_verified_comparison_reader_integrates_with_numeric_and_directional_ranks(
         self,
     ):
-        from inspect_data import load_source
-        from test_preview_compare import build_fixture
+        from visualtest.analysis.inspection import load_source
+        from visualtest.tests.test_preview_compare import build_fixture
 
         with tempfile.TemporaryDirectory() as temporary:
             with contextlib.redirect_stdout(io.StringIO()):

@@ -3,18 +3,19 @@
 import contextlib
 import io
 import json
-from pathlib import Path
-import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-import map_retention
-import survey_plan
-import survey_report
-import survey_run
-import test_map_retention as fixtures
+import visualtest.maps.map_retention as map_retention
+import visualtest.surveys.plan as survey_plan
+import visualtest.surveys.report as survey_report
+import visualtest.surveys.runner as survey_run
+import visualtest.tests.test_map_retention as fixtures
+from visualtest.runtime import paths
+from visualtest.surveys.execution import files as execution_files
+from visualtest.surveys.execution import process as execution_process
 
 write = fixtures.write
 
@@ -50,7 +51,7 @@ class MapSurveyTests(unittest.TestCase):
                 {
                     "id": "tile-0",
                     "scenarioPath": "scenarios/tile-0.json",
-                    "scenarioSha256": survey_run._sha(scenario_path),
+                    "scenarioSha256": execution_files._sha(scenario_path),
                     "bounds": bounds,
                     "scoredColumns": 256,
                     "gridX": 0,
@@ -63,8 +64,8 @@ class MapSurveyTests(unittest.TestCase):
         self.calls, self.runs = [], []
         self.fail = False
         self.addCleanup(patch.stopall)
-        patch.object(survey_run, "PROJECT_ROOT", self.root).start()
-        patch.object(survey_run, "_command", side_effect=self.command).start()
+        patch.object(paths, "PROJECT_ROOT", self.root).start()
+        patch.object(execution_process, "_command", side_effect=self.command).start()
         output = contextlib.redirect_stdout(io.StringIO())
         output.__enter__()
         self.addCleanup(output.__exit__, None, None, None)
@@ -227,7 +228,7 @@ class MapSurveyTests(unittest.TestCase):
         self.assertEqual(reason, summary["tiles"][0]["explanation"])
         self.assertEqual("failed", summary["tiles"][0]["components"][0]["status"])
         self.assertEqual("logs/preflight.log", summary["tiles"][0]["attemptLog"])
-        from survey_png import _decode
+        from visualtest.maps.survey_png import _decode
 
         _, _, pixels = _decode((self.directory / "surface-overview.png").read_bytes())
         self.assertTrue(all(alpha == 0 for alpha in pixels[3::4]))

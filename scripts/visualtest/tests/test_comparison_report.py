@@ -1,18 +1,16 @@
 """Signed numeric storage, directional maps and bounded local comparison assets."""
 
-from array import array
 import gzip
 import json
-from pathlib import Path
 import struct
-import sys
 import tempfile
 import unittest
+from array import array
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-import comparison_report as report  # noqa: E402
-from preview_bundle import digest  # noqa: E402
-from survey_png import _decode  # noqa: E402
+import visualtest.maps.comparison_report as report
+from visualtest.maps.survey_png import _decode
+from visualtest.previews.bundle import digest
 
 
 class ComparisonProductsTests(unittest.TestCase):

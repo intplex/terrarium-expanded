@@ -1,17 +1,22 @@
 """Timed fluid dispatch and retained endpoint evidence without a game process."""
 
-from copy import deepcopy
 import gzip
 import json
+import shutil
 import unittest
+from copy import deepcopy
 
-import test_verification as lifecycle
+import visualtest.previews.bundle as bundle
+import visualtest.verification.runtime.policy as verification_runtime_policy
+from visualtest.analysis.results import load_result_source
+from visualtest.tests.support.verification import VerificationFixture
+from visualtest.tests.test_preview import write_json
+from visualtest.verification.runtime.paths import _reference as evidence_reference
 
-bundle = lifecycle.bundle
-verification = lifecycle.verification
 
-
-def install_fluid_evidence(run, request, settings, *, mutate_evidence=None, mutate_final=None):
+def install_fluid_evidence(
+    run, request, settings, *, mutate_evidence=None, mutate_final=None
+):
     """Install immutable two-endpoint observations in a closed producer fixture."""
     receipt_path = run / "verification-observations.json"
     receipt = bundle.read_json(receipt_path)
@@ -25,7 +30,7 @@ def install_fluid_evidence(run, request, settings, *, mutate_evidence=None, muta
     header = dict(
         schemaVersion=1,
         policyVersion="fluid-updates-v1",
-        phase=verification.PHASE,
+        phase=verification_runtime_policy.PHASE,
         tick=receipt["tick"],
         gameTime=receipt["gameTime"],
         blockBounds=deepcopy(bounds),
@@ -42,8 +47,11 @@ def install_fluid_evidence(run, request, settings, *, mutate_evidence=None, muta
             maxYExclusive=high,
             fluidId="minecraft:water" if wet else None,
             blockId=(
-                "minecraft:oak_slab" if waterlogged
-                else "minecraft:water" if wet else "minecraft:air"
+                "minecraft:oak_slab"
+                if waterlogged
+                else "minecraft:water"
+                if wet
+                else "minecraft:air"
             ),
             source=wet,
             amount=8 if wet else 0,
@@ -111,16 +119,11 @@ def install_fluid_evidence(run, request, settings, *, mutate_evidence=None, muta
     if mutate_evidence:
         mutate_evidence(evidence)
     receipt["probes"]["fluid-updates"]["evidence"] = evidence
-    lifecycle.write_json(receipt_path, receipt)
+    write_json(receipt_path, receipt)
     return evidence
 
 
-class FluidVerificationTests(unittest.TestCase):
-    setUp = lifecycle.VerificationLifecycleTests.setUp
-    write_run = lifecycle.VerificationLifecycleTests.write_run
-    execute = lifecycle.VerificationLifecycleTests.execute
-    index = lifecycle.VerificationLifecycleTests.index
-
+class FluidVerificationTests(VerificationFixture):
     def producer(
         self, *arguments, mutate_evidence=None, mutate_final=None, mutate_receipt=None
     ):
@@ -137,14 +140,14 @@ class FluidVerificationTests(unittest.TestCase):
             path = run / "verification-observations.json"
             receipt = bundle.read_json(path)
             mutate_receipt(receipt)
-            lifecycle.write_json(path, receipt)
+            write_json(path, receipt)
         return code, run
 
     def execute_fluids(self, ticks=1, **options):
         return self.execute(
             probes=("fluid-updates",),
             fluid_ticks=ticks,
-            registry=verification.PROBES,
+            registry=verification_runtime_policy.PROBES,
             launcher=options.pop("launcher", self.producer),
             **options,
         )
@@ -168,8 +171,14 @@ class FluidVerificationTests(unittest.TestCase):
         self.assertEqual(1, result["requestedTickDelta"])
         self.assertEqual(1, result["actualTickDelta"])
         for name in (
-            "initial.json.gz", "final.json.gz", "result.json", "changes.json.gz",
-            "changes.csv.gz", "wet-cell-change.png", "wet-cell-change.json", "report.html",
+            "initial.json.gz",
+            "final.json.gz",
+            "result.json",
+            "changes.json.gz",
+            "changes.csv.gz",
+            "wet-cell-change.png",
+            "wet-cell-change.json",
+            "report.html",
         ):
             self.assertTrue((self.output / "probes/fluid-updates" / name).is_file())
         self.assertEqual(1, result["transitions"]["newlyWet"])
@@ -177,15 +186,17 @@ class FluidVerificationTests(unittest.TestCase):
         self.assertEqual(1, result["transitions"]["waterlogged"])
         for endpoint in ("initial", "final"):
             original = (
-                self.launched[0] / "verification/fluid-updates" / (endpoint + ".json.gz")
+                self.launched[0]
+                / "verification/fluid-updates"
+                / (endpoint + ".json.gz")
             )
             retained = self.output / "probes/fluid-updates" / (endpoint + ".json.gz")
             self.assertEqual(original.read_bytes(), retained.read_bytes())
         for reference in result["evidence"]:
             bundle.verify_reference(self.output, reference)
         self.assertTrue(self.launched[0].is_relative_to(self.project))
-        lifecycle.shutil.rmtree(self.launched[0])
-        observed = lifecycle.load_result_source(self.output, probe="fluid-updates").cell(0, 0)
+        shutil.rmtree(self.launched[0])
+        observed = load_result_source(self.output, probe="fluid-updates").cell(0, 0)
         self.assertEqual("observed", observed["status"])
         self.assertEqual(-1, observed["fields"]["wetCellDelta"])
         self.assertEqual(
@@ -199,7 +210,9 @@ class FluidVerificationTests(unittest.TestCase):
         self.assertEqual(0, request["fluidTicks"])
         self.assertNotIn("fluidUpdates", request)
         self.assertEqual(0, self.index()["cost"]["tickBudget"])
-        self.assertEqual({"status": "not-requested"}, self.index()["probes"]["fluid-updates"])
+        self.assertEqual(
+            {"status": "not-requested"}, self.index()["probes"]["fluid-updates"]
+        )
         self.assertFalse((self.output / "probes/fluid-updates").exists())
         self.assertFalse((self.launched[0] / "verification/fluid-updates").exists())
 
@@ -212,7 +225,9 @@ class FluidVerificationTests(unittest.TestCase):
 
     def test_pair_memory_budget_rejects_before_output_or_world(self):
         prepared = deepcopy(self.prepared)
-        prepared["blockBounds"] = dict(minX=0, minZ=0, maxXExclusive=64, maxZExclusive=64)
+        prepared["blockBounds"] = dict(
+            minX=0, minZ=0, maxXExclusive=64, maxZExclusive=64
+        )
         prepared["cost"]["scoredColumns"] = 4096
         with self.assertRaisesRegex(ValueError, "budget|smaller"):
             self.execute_fluids(prepared=prepared)
@@ -240,7 +255,7 @@ class FluidVerificationTests(unittest.TestCase):
                     self.assertTrue(self.index()["failures"])
                 finally:
                     if self.output.exists():
-                        lifecycle.shutil.rmtree(self.output)
+                        shutil.rmtree(self.output)
 
     def test_missing_endpoint_file_retains_failed_measurement(self):
         def launcher(*arguments):
@@ -251,37 +266,45 @@ class FluidVerificationTests(unittest.TestCase):
         self.assertNotEqual(0, self.execute_fluids(launcher=launcher))
         self.assertEqual("failed", self.result()["status"])
         retained = self.output / "worlds" / self.index()["worlds"][0]["id"]
-        self.assertTrue((retained / "verification/fluid-updates/initial.json.gz").is_file())
+        self.assertTrue(
+            (retained / "verification/fluid-updates/initial.json.gz").is_file()
+        )
 
     def test_endpoint_clock_disagreement_and_missing_callbacks_fail(self):
         def missed_callback(evidence):
             evidence["coverage"]["chunks"][0]["observedTicks"] -= 1
 
         for options in (
-            dict(mutate_final=lambda endpoint: endpoint.update(
-                gameTime=endpoint["gameTime"] + 1
-            )),
+            dict(
+                mutate_final=lambda endpoint: endpoint.update(
+                    gameTime=endpoint["gameTime"] + 1
+                )
+            ),
             dict(mutate_evidence=missed_callback),
         ):
             with self.subTest(options=options):
                 try:
                     self.assertNotEqual(
-                        0, self.execute_fluids(
+                        0,
+                        self.execute_fluids(
                             launcher=lambda *args: self.producer(*args, **options)
-                        )
+                        ),
                     )
                     self.assertEqual("failed", self.result()["status"])
                 finally:
                     if self.output.exists():
-                        lifecycle.shutil.rmtree(self.output)
+                        shutil.rmtree(self.output)
 
     def test_lost_ticking_eligibility_keeps_affected_claims_partial(self):
         def lost_eligibility(evidence):
             chunk = next(
-                row for row in evidence["coverage"]["chunks"]
+                row
+                for row in evidence["coverage"]["chunks"]
                 if (row["x"], row["z"]) == (0, 0)
             )
-            chunk.update(complete=False, blockTickingThroughout=False, interruptedTicks=[144])
+            chunk.update(
+                complete=False, blockTickingThroughout=False, interruptedTicks=[144]
+            )
 
         self.assertNotEqual(
             0,
@@ -298,7 +321,9 @@ class FluidVerificationTests(unittest.TestCase):
         )
         self.assertEqual("partial", self.result()["status"])
         self.assertEqual("partial", self.index()["probes"]["fluid-updates"]["status"])
-        self.assertTrue((self.output / "probes/fluid-updates/initial.json.gz").is_file())
+        self.assertTrue(
+            (self.output / "probes/fluid-updates/initial.json.gz").is_file()
+        )
         self.assertTrue((self.output / "probes/fluid-updates/final.json.gz").is_file())
 
     def test_shutdown_mid_window_preserves_failed_probe_and_initial_snapshot(self):
@@ -310,7 +335,7 @@ class FluidVerificationTests(unittest.TestCase):
             receipt["probes"]["fluid-updates"].update(
                 status="failed", error="Server stopped during fluid window"
             )
-            lifecycle.write_json(path, receipt)
+            write_json(path, receipt)
             (run / "verification/fluid-updates/final.json.gz").unlink()
             return 23, run
 
@@ -319,20 +344,31 @@ class FluidVerificationTests(unittest.TestCase):
         self.assertEqual("failed", self.result()["status"])
         self.assertIn("stopped", self.result()["error"])
         retained = self.output / "worlds" / self.index()["worlds"][0]["id"]
-        self.assertTrue((retained / "verification/fluid-updates/initial.json.gz").is_file())
-        self.assertFalse((retained / "verification/fluid-updates/final.json.gz").exists())
+        self.assertTrue(
+            (retained / "verification/fluid-updates/initial.json.gz").is_file()
+        )
+        self.assertFalse(
+            (retained / "verification/fluid-updates/final.json.gz").exists()
+        )
 
     def test_paired_publication_rebases_snapshots_maps_changes_and_inspection(self):
-        from verification_aquifers import _publish_primary_probe
+        from visualtest.verification.runtime.pair_publication import (
+            _publish_primary_probe,
+        )
 
         attempt = self.output / "attempts/primary"
         directory = attempt / "probes/fluid-updates"
         directory.mkdir(parents=True)
         references = {}
-        for name in ("initial.json.gz", "final.json.gz", "changes.json.gz", "wet-cell-change.json"):
+        for name in (
+            "initial.json.gz",
+            "final.json.gz",
+            "changes.json.gz",
+            "wet-cell-change.json",
+        ):
             path = directory / name
             path.write_bytes((name + " retained test evidence").encode("utf-8"))
-            references[name] = verification._reference(attempt, path)
+            references[name] = evidence_reference(attempt, path)
         links = list(references.values())
         primary_result = dict(
             schemaVersion=1,
@@ -341,7 +377,7 @@ class FluidVerificationTests(unittest.TestCase):
             probe="fluid-updates",
             status="complete",
             worldId="fluid-primary",
-            phase=verification.PHASE,
+            phase=verification_runtime_policy.PHASE,
             blockBounds=self.bounds,
             fields=dict(wetCellDelta=dict(units="voxels")),
             snapshots={
@@ -351,40 +387,60 @@ class FluidVerificationTests(unittest.TestCase):
             changes=references["changes.json.gz"],
             map=references["wet-cell-change.json"],
             evidence=links,
-            observations=[dict(
-                x=self.bounds["minX"], z=self.bounds["minZ"],
-                worldId="fluid-primary", recordType="fluid-interval",
-                phase=verification.PHASE,
-                clock=dict(startTick=143, endTick=144, startGameTime=721, endGameTime=722),
-                values=dict(wetCellDelta=-1), evidence=links,
-            )],
+            observations=[
+                dict(
+                    x=self.bounds["minX"],
+                    z=self.bounds["minZ"],
+                    worldId="fluid-primary",
+                    recordType="fluid-interval",
+                    phase=verification_runtime_policy.PHASE,
+                    clock=dict(
+                        startTick=143, endTick=144, startGameTime=721, endGameTime=722
+                    ),
+                    values=dict(wetCellDelta=-1),
+                    evidence=links,
+                )
+            ],
         )
         result_path = directory / "result.json"
-        lifecycle.write_json(result_path, primary_result)
+        write_json(result_path, primary_result)
         original_bytes = result_path.read_bytes()
         record = dict(
-            status="complete", result=verification._reference(attempt, result_path),
+            status="complete",
+            result=evidence_reference(attempt, result_path),
             evidence=links,
         )
         published = _publish_primary_probe(
             self.output, attempt, "fluid-updates", record
         )
-        result = bundle.read_json(bundle.verify_reference(self.output, published["result"]))
+        result = bundle.read_json(
+            bundle.verify_reference(self.output, published["result"])
+        )
         for reference in [
-            *result["snapshots"].values(), result["changes"], result["map"],
-            *result["evidence"], *result["observations"][0]["evidence"],
+            *result["snapshots"].values(),
+            result["changes"],
+            result["map"],
+            *result["evidence"],
+            *result["observations"][0]["evidence"],
             *published["evidence"],
         ]:
             self.assertTrue(reference["path"].startswith("attempts/primary/"))
             bundle.verify_reference(self.output, reference)
         self.assertEqual(original_bytes, result_path.read_bytes())
-        lifecycle.write_json(self.output / "verification.json", dict(
-            schemaVersion=1, kind="terrain-verification", id="paired-fluid",
-            status="complete", parent=self.prepared["parent"],
-            blockBounds=self.bounds, worlds=[dict(id="fluid-primary")],
-            probes={"fluid-updates": published},
-        ))
-        observed = lifecycle.load_result_source(self.output, probe="fluid-updates").cell(0, 0)
+        write_json(
+            self.output / "verification.json",
+            dict(
+                schemaVersion=1,
+                kind="terrain-verification",
+                id="paired-fluid",
+                status="complete",
+                parent=self.prepared["parent"],
+                blockBounds=self.bounds,
+                worlds=[dict(id="fluid-primary")],
+                probes={"fluid-updates": published},
+            ),
+        )
+        observed = load_result_source(self.output, probe="fluid-updates").cell(0, 0)
         self.assertEqual("observed", observed["status"])
         self.assertEqual(-1, observed["fields"]["wetCellDelta"])
         self.assertEqual(143, observed["clock"]["startTick"])

@@ -1,30 +1,27 @@
 """Real receipt integrity and bounded diagnostic derivation without Minecraft."""
 
 import contextlib
-from copy import deepcopy
 import hashlib
 import io
-from pathlib import Path
-import sys
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
-SCRIPT_ROOT = Path(__file__).parents[1]
-PROJECT_ROOT = SCRIPT_ROOT.parents[1]
-sys.path.insert(0, str(SCRIPT_ROOT / "lib"))
-
-import preview  # noqa: E402
-import preview_bundle as bundle  # noqa: E402
-import regional_preview as regional  # noqa: E402
-from test_preview import make_fixture, reference, write_json  # noqa: E402
-from test_regional_preview import complete_task  # noqa: E402
-from verification_inputs import (  # noqa: E402
+import visualtest.previews.bundle as bundle
+import visualtest.previews.controller as preview
+import visualtest.previews.regional as regional
+from visualtest.previews.regional import identity as regional_identity
+from visualtest.runtime.paths import PROJECT_ROOT
+from visualtest.tests.support.regional import complete_task
+from visualtest.tests.test_preview import make_fixture, reference, write_json
+from visualtest.verification.inputs import prepare_verification_inputs
+from visualtest.verification.runtime.input_profiles import (
     DIMENSION_RESOURCE,
     NOISE_RESOURCE,
     PROFILE_FIELDS,
     pack_tree_digest,
-    prepare_verification_inputs,
 )
 
 BOUNDS = dict(minX=-5, minZ=-3, maxXExclusive=5, maxZExclusive=4)
@@ -332,7 +329,7 @@ class VerificationInputTests(unittest.TestCase):
         # Scenario references are pinned by the plan and request as well as the
         # worker. Instead of editing that tree, provide the changed profile at
         # the narrow derivation boundary after the normal reader verifies it.
-        from verification_inputs import _pack_order
+        from visualtest.verification.runtime.input_profiles import _pack_order
 
         scenario = bundle.read_json(self.parent / "inputs/scenario.json")
         scenario["datapackOrder"] = ["unexpected"]
@@ -360,7 +357,7 @@ class VerificationInputTests(unittest.TestCase):
     def test_partial_regional_footprint_derives_settings_without_inventing_samples(
         self,
     ):
-        from test_regional_preview import bounds
+        from visualtest.tests.support.regional import bounds
 
         scenario = self.root / "regional-scenario.json"
         document = bundle.read_json(
@@ -386,7 +383,7 @@ class VerificationInputTests(unittest.TestCase):
 
         selected = bounds(-5, -3, 27, 4)
         with (
-            patch.object(regional, "code_identity", return_value=identity),
+            patch.object(regional_identity, "code_identity", return_value=identity),
             contextlib.redirect_stdout(io.StringIO()),
         ):
             regional.plan_regional_preview(

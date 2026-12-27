@@ -1,20 +1,18 @@
 """Retained parity JSONL remains bounded, verifiable and queryable offline."""
 
-from copy import deepcopy
 import contextlib
 import gzip
 import io
 import json
-from pathlib import Path
 import shutil
-import sys
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "lib"))
-from inspect_results import load_result_source  # noqa: E402
-from preview_bundle import digest, read_json  # noqa: E402
-from test_preview import write_json  # noqa: E402
+from visualtest.analysis.results import load_result_source
+from visualtest.previews.bundle import digest, read_json
+from visualtest.tests.test_preview import write_json
 
 FIXTURE = Path(__file__).parent / "fixtures/inspection-results-v1/parity"
 
@@ -31,8 +29,7 @@ class InspectParityStreamTests(unittest.TestCase):
     def publish(self, rows=None, *, suffix=b"", decoded_bytes=None, count=None):
         rows = [self.row] if rows is None else rows
         payload = b"".join(
-            json.dumps(row, allow_nan=False).encode("utf-8") + b"\n"
-            for row in rows
+            json.dumps(row, allow_nan=False).encode("utf-8") + b"\n" for row in rows
         )
         path = self.root / "observations.jsonl.gz"
         path.write_bytes(gzip.compress(payload, mtime=0) + suffix)
@@ -58,8 +55,12 @@ class InspectParityStreamTests(unittest.TestCase):
         record = source.cell(1, 0)
         self.assertEqual("model-parity", record["recordType"])
         self.assertIsNone(record["clock"]["gameTime"])
-        self.assertEqual("inapplicable", record["validity"]["mappedWaterSurfaceY.reference"])
-        self.assertEqual("observed-dry", record["missingReasons"]["mappedWaterSurfaceY.reference"])
+        self.assertEqual(
+            "inapplicable", record["validity"]["mappedWaterSurfaceY.reference"]
+        )
+        self.assertEqual(
+            "observed-dry", record["missingReasons"]["mappedWaterSurfaceY.reference"]
+        )
         self.assertEqual(1, source.coverage["retainedSupport"]["matchedPoints"])
         self.assertEqual(8, source.coverage["previewSampling"]["blocksPerPixel"])
         self.assertIsNone(source.cell(0, 0)["sampled"])
@@ -67,7 +68,9 @@ class InspectParityStreamTests(unittest.TestCase):
 
     def test_stream_checks_exact_counts_and_decoded_lengths(self):
         for options in (
-            dict(count=0), dict(count=2), dict(decoded_bytes=1),
+            dict(count=0),
+            dict(count=2),
+            dict(decoded_bytes=1),
             dict(decoded_bytes=1024 * 1024),
         ):
             with self.subTest(options=options):
@@ -113,7 +116,9 @@ class InspectParityStreamTests(unittest.TestCase):
         self.index["fields"] = {
             name: dict(units="block-y")
             for name in (
-                "inlandWaterY.preview", "inlandWaterY.reference", "inlandWaterY.delta"
+                "inlandWaterY.preview",
+                "inlandWaterY.reference",
+                "inlandWaterY.delta",
             )
         }
         self.row["values"] = dict.fromkeys(self.index["fields"])
@@ -124,7 +129,9 @@ class InspectParityStreamTests(unittest.TestCase):
         self.publish()
         record = load_result_source(self.root).cell(1, 0)
         self.assertEqual("inapplicable", record["validity"]["inlandWaterY.delta"])
-        self.assertEqual("field-inapplicable", record["missingReasons"]["inlandWaterY.delta"])
+        self.assertEqual(
+            "field-inapplicable", record["missingReasons"]["inlandWaterY.delta"]
+        )
         self.row["validity"]["inlandWaterY.reference"] = "unobserved"
         self.publish()
         record = load_result_source(self.root).cell(1, 0)
@@ -136,8 +143,8 @@ class InspectParityStreamTests(unittest.TestCase):
             load_result_source(self.root)
 
     def test_actual_producer_preserves_dry_and_wet_deltas_and_retained_support(self):
-        from preview_parity import run_parity
-        from test_preview_parity import parity_fixture
+        from visualtest.analysis.parity import run_parity
+        from visualtest.tests.support.parity_fixture import parity_fixture
 
         pair = parity_fixture(self.root.parent / "real producer fixture")
         output = self.root.parent / "produced parity"

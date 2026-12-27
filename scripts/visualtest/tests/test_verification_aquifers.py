@@ -1,23 +1,27 @@
 """Paired lifecycle acceptance with retained synthetic worlds and real readers."""
 
-from copy import deepcopy
 import gzip
 import json
 import shutil
 import unittest
+from copy import deepcopy
 
-import test_verification as fixtures
-import test_cave_verification as cave_fixtures
-import test_vegetation as vegetation_fixtures
-from test_structures_verification import install_structure_evidence
-from test_preview import write_json
-
-import aquifer_behavior as aquifers
-from inspect_results import load_result_source
-import preview_bundle as bundle
-import verification
-from verification_aquifers import _canonical_pack_order
-from verification_inputs import pack_tree_digest
+import visualtest.previews.bundle as bundle
+import visualtest.tests.test_cave_verification as cave_fixtures
+import visualtest.tests.test_vegetation as vegetation_fixtures
+import visualtest.verification.aquifer.identity as aquifer_analysis_identity
+import visualtest.verification.aquifer.policy as aquifer_analysis_policy
+import visualtest.verification.runtime.policy as verification_runtime_policy
+from visualtest.analysis.results import load_result_source
+from visualtest.tests.support.verification import VerificationFixture
+from visualtest.tests.test_preview import write_json
+from visualtest.tests.test_structures_verification import install_structure_evidence
+from visualtest.verification.runtime.input_profiles import (
+    pack_tree_digest,
+)
+from visualtest.verification.runtime.pair_capture import (
+    _canonical_pack_order,
+)
 
 
 def inventory():
@@ -83,7 +87,7 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
             _canonical_pack_order(manifest, order)
 
     def setUp(self):
-        self.fixture = fixtures.VerificationLifecycleTests(methodName="runTest")
+        self.fixture = VerificationFixture(methodName="runTest")
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
         self.base_settings = deepcopy(self.fixture.settings)
@@ -91,7 +95,9 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
         self.requests = []
         self.registry = dict(
             self.fixture.registry,
-            aquifers=verification.ProbeSpec("aquifers", max_columns=16384, worlds=2),
+            aquifers=verification_runtime_policy.ProbeSpec(
+                "aquifers", max_columns=16384, worlds=2
+            ),
         )
 
     def launch(
@@ -120,7 +126,7 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
         }
         case.scenario = bundle.read_json(scenario_path)
         enabled = profile["generation"]["aquifers"]
-        mode = aquifers.effective_mode(case.preset)
+        mode = aquifer_analysis_identity.effective_mode(case.preset)
         run = case.project / "build/visual-tests" / run_id
 
         def enrich(documents):
@@ -128,8 +134,8 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
                 request["aquifers"],
                 schemaVersion=1,
                 kind="aquifer-fluid-evidence",
-                policyVersion=aquifers.POLICY_VERSION,
-                phase=verification.PHASE,
+                policyVersion=aquifer_analysis_policy.POLICY_VERSION,
+                phase=verification_runtime_policy.PHASE,
                 tick=143,
                 gameTime=721,
                 haloChunks=2,
@@ -141,10 +147,14 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
             for z in range(case.bounds["minZ"], case.bounds["maxZExclusive"]):
                 for x in range(case.bounds["minX"], case.bounds["maxXExclusive"]):
                     wet = (x, z) == (-5, -3) or enabled and (x, z) == (-4, -3)
-                    spans = [dict(aquifers.DRY, minY=lo, maxYExclusive=hi)]
+                    spans = [
+                        dict(aquifer_analysis_policy.DRY, minY=lo, maxYExclusive=hi)
+                    ]
                     if wet:
                         spans = [
-                            dict(aquifers.DRY, minY=lo, maxYExclusive=-2),
+                            dict(
+                                aquifer_analysis_policy.DRY, minY=lo, maxYExclusive=-2
+                            ),
                             dict(
                                 fluidId="minecraft:water",
                                 blockId="minecraft:water",
@@ -154,7 +164,9 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
                                 minY=-2,
                                 maxYExclusive=-1,
                             ),
-                            dict(aquifers.DRY, minY=-1, maxYExclusive=hi),
+                            dict(
+                                aquifer_analysis_policy.DRY, minY=-1, maxYExclusive=hi
+                            ),
                         ]
                     columns.append(
                         dict(
@@ -215,10 +227,10 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
                 evidence
             )
             pack = run / "configuration/datapack/server-earth"
-            (pack / aquifers.PRESET_PATH).parent.mkdir(parents=True)
+            (pack / aquifer_analysis_policy.PRESET_PATH).parent.mkdir(parents=True)
             shutil.copyfile(
                 run / "configuration/resolved-earth-preset.json",
-                pack / aquifers.PRESET_PATH,
+                pack / aquifer_analysis_policy.PRESET_PATH,
             )
             write_json(
                 pack / "pack.mcmeta",
@@ -289,7 +301,9 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
 
     def test_paired_caves_publish_root_links_and_preserve_original_attempt(self):
         case = self.fixture
-        registry = dict(self.registry, caves=verification.PROBES["caves"])
+        registry = dict(
+            self.registry, caves=verification_runtime_policy.PROBES["caves"]
+        )
         original_paths = {}
 
         def mapped_candidate(volume):
@@ -375,7 +389,7 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
         inspected = load_result_source(self.fixture.output, probe="aquifers")
         self.assertEqual(70, inspected.coverage["validSamples"])
         patch = bundle.read_json(self.fixture.output / "inputs/aquifer-patch.json")
-        self.assertEqual(aquifers.PATCH_PATH, patch["path"])
+        self.assertEqual(aquifer_analysis_policy.PATCH_PATH, patch["path"])
 
     def test_disabled_primary_keeps_enabled_minus_disabled_sign(self):
         case = self.fixture
@@ -393,7 +407,9 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
 
     def test_paired_vegetation_rebases_columns_maps_and_coordinate_evidence(self):
         case = self.fixture
-        registry = dict(self.registry, vegetation=verification.PROBES["vegetation"])
+        registry = dict(
+            self.registry, vegetation=verification_runtime_policy.PROBES["vegetation"]
+        )
         original = {}
 
         def launcher(*arguments):
@@ -472,7 +488,9 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
 
     def test_paired_structures_rebase_all_references_and_preserve_attempt(self):
         case = self.fixture
-        registry = dict(self.registry, structures=verification.PROBES["structures"])
+        registry = dict(
+            self.registry, structures=verification_runtime_policy.PROBES["structures"]
+        )
         original = {}
 
         def launcher(*arguments):
@@ -590,8 +608,8 @@ class PairedAquiferLifecycleTests(unittest.TestCase):
         def alter(role, documents, observation, generation, model):
             if role == "control":
                 observation["columns"][1]["intervals"] = [
-                    dict(aquifers.DRY, minY=-64, maxYExclusive=-2),
-                    dict(aquifers.DRY, minY=-1, maxYExclusive=320),
+                    dict(aquifer_analysis_policy.DRY, minY=-64, maxYExclusive=-2),
+                    dict(aquifer_analysis_policy.DRY, minY=-1, maxYExclusive=320),
                 ]
 
         self.assertNotEqual(0, self.execute(alter=alter))

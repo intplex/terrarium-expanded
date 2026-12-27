@@ -1,21 +1,28 @@
 """Cave verification wiring and durable evidence, without launching Minecraft."""
 
 import contextlib
-from copy import deepcopy
 import gzip
 import io
 import json
-from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from copy import deepcopy
+from pathlib import Path
 from unittest.mock import patch
 
-import test_verification as lifecycle
-
-bundle = lifecycle.bundle
-cli = lifecycle.cli
-verification = lifecycle.verification
+import visualtest.commands.entrypoint as cli
+import visualtest.previews.bundle as bundle
+import visualtest.verification.caves.paths as cave_analysis_paths
+import visualtest.verification.caves.policy as cave_analysis_policy
+import visualtest.verification.caves.search as cave_analysis_search
+import visualtest.verification.caves.volume as cave_analysis_volume
+import visualtest.verification.runner as verification
+import visualtest.verification.runtime.policy as verification_runtime_policy
+from visualtest.analysis.results import load_result_source
+from visualtest.runtime import process
+from visualtest.tests.support.verification import VerificationFixture
+from visualtest.tests.test_preview import write_json
 
 
 class CaveCliTests(unittest.TestCase):
@@ -40,7 +47,7 @@ class CaveCliTests(unittest.TestCase):
             patch.object(
                 verification, "execute_verification", return_value=0
             ) as execute,
-            patch.object(cli, "gradle", return_value=0) as gradle,
+            patch.object(process, "gradle", return_value=0) as gradle,
         ):
             self.assertEqual(0, cli.main([*self.arguments, "--caves"]))
             options = execute.call_args.kwargs
@@ -62,13 +69,11 @@ class CaveCliTests(unittest.TestCase):
         self.assertFalse(any("cave" in key.lower() for key in properties))
 
     def test_absent_flag_never_launches(self):
-        for options in (
-            [],
-        ):
+        for options in ([],):
             with (
                 self.subTest(options=options),
                 patch.object(verification, "execute_verification") as execute,
-                patch.object(cli, "gradle") as gradle,
+                patch.object(process, "gradle") as gradle,
                 contextlib.redirect_stdout(io.StringIO()),
                 contextlib.redirect_stderr(io.StringIO()),
             ):
@@ -81,12 +86,8 @@ class CaveCliTests(unittest.TestCase):
                 gradle.assert_not_called()
 
 
-class CaveVerificationTests(unittest.TestCase):
+class CaveVerificationTests(VerificationFixture):
     # Select helpers instead of inheriting unrelated lifecycle tests.
-    setUp = lifecycle.VerificationLifecycleTests.setUp
-    write_run = lifecycle.VerificationLifecycleTests.write_run
-    execute = lifecycle.VerificationLifecycleTests.execute
-    index = lifecycle.VerificationLifecycleTests.index
 
     def cave_producer(self, *arguments, mutate_volume=None, mutate_evidence=None):
         """Closed-server fixture with an actual compressed, fully observed volume."""
@@ -170,13 +171,13 @@ class CaveVerificationTests(unittest.TestCase):
         receipt_path = run / "verification-observations.json"
         receipt = bundle.read_json(receipt_path)
         receipt["probes"]["caves"]["evidence"] = evidence
-        lifecycle.write_json(receipt_path, receipt)
+        write_json(receipt_path, receipt)
         return code, run
 
     def execute_caves(self, **options):
         return self.execute(
             probes=("caves",),
-            registry=verification.PROBES,
+            registry=verification_runtime_policy.PROBES,
             launcher=options.pop("launcher", self.cave_producer),
             **options,
         )
@@ -194,7 +195,9 @@ class CaveVerificationTests(unittest.TestCase):
             ValueError, "(?i)cave|voxel|volume|budget"
         ) as error:
             self.execute(
-                probes=("caves",), registry=verification.PROBES, prepared=prepared
+                probes=("caves",),
+                registry=verification_runtime_policy.PROBES,
+                prepared=prepared,
             )
         self.assertIn("smaller", str(error.exception).lower())
         self.assertEqual([], self.launched)
@@ -321,7 +324,7 @@ class CaveVerificationTests(unittest.TestCase):
             "ambiguous-collision-or-mapped-policy",
             result["search"]["incompleteReasons"],
         )
-        observed = lifecycle.load_result_source(self.output, "caves").cell(2, 2)
+        observed = load_result_source(self.output, "caves").cell(2, 2)
         self.assertEqual("observed", observed["status"])
         self.assertEqual("uncertain", observed["fields"]["bedStatus"])
         self.assertFalse(observed["fields"]["routeObserved"])
@@ -354,10 +357,9 @@ class CaveVerificationTests(unittest.TestCase):
 class CaveIndependentGeometryTests(unittest.TestCase):
     def volume(self, *, disconnected=False):
         """One mapped shaft, with fully retained solid neighbors and a closed floor."""
-        import cave_drainage
 
         bounds = dict(minX=-2, minZ=-1, maxXExclusive=2, maxZExclusive=1)
-        observed = cave_drainage.preflight(bounds, 0, -1, 12)["observedBounds"]
+        observed = cave_analysis_policy.preflight(bounds, 0, -1, 12)["observedBounds"]
         cells = {y: 2 for y in range(0, 6)}
         cells[6] = 1
         cells[7] = 2
@@ -392,7 +394,7 @@ class CaveIndependentGeometryTests(unittest.TestCase):
                         runs=runs,
                     )
                 )
-        return cave_drainage.decode_volume(
+        return cave_analysis_volume.decode_volume(
             dict(
                 schemaVersion=1,
                 kind="cave-volume-v1",
@@ -438,28 +440,25 @@ class CaveIndependentGeometryTests(unittest.TestCase):
         )
 
     def test_capped_surface_head_cannot_seed_a_disconnected_lower_water_pocket(self):
-        import cave_drainage
-
-        result, paths = cave_drainage.analyze_volume(self.volume(disconnected=True))
+        result, paths = cave_analysis_search.analyze_volume(
+            self.volume(disconnected=True)
+        )
         self.assertEqual([], paths)
         self.assertEqual(0, result["counts"]["surfaceSources"])
         self.assertEqual("no-route-observed-within-bounds", result["outcome"])
 
     def test_path_replay_checks_bed_against_retained_mapped_elevation(self):
-        import cave_drainage
-
         volume = self.volume()
-        _, paths = cave_drainage.analyze_volume(volume)
+        _, paths = cave_analysis_search.analyze_volume(volume)
         self.assertEqual(1, len(paths))
-        self.assertTrue(cave_drainage.replay_path(volume, paths[0]))
+        self.assertTrue(cave_analysis_paths.replay_path(volume, paths[0]))
         changed = deepcopy(paths[0])
         changed["bed"]["y"] = 2
         with self.assertRaisesRegex(ValueError, "(?i)bed"):
-            cave_drainage.replay_path(volume, changed)
+            cave_analysis_paths.replay_path(volume, changed)
 
     def test_alternative_upper_prefix_can_reach_bed_before_lower_cavity(self):
         from array import array
-        import cave_drainage
 
         volume = self.volume()
         volume.cells = array("H", [0]) * len(volume.cells)
@@ -516,14 +515,13 @@ class CaveIndependentGeometryTests(unittest.TestCase):
             inlandWaterInterior=True,
             waterBodyKind="LAKE",
         )
-        result, paths = cave_drainage.analyze_volume(volume)
+        result, paths = cave_analysis_search.analyze_volume(volume)
         self.assertEqual("routes-observed", result["outcome"])
         self.assertEqual(1, len(paths))
-        self.assertTrue(cave_drainage.replay_path(volume, paths[0]))
+        self.assertTrue(cave_analysis_paths.replay_path(volume, paths[0]))
 
     def test_source_head_equal_to_neighbor_bed_allows_lateral_entry(self):
         from array import array
-        import cave_drainage
 
         volume = self.volume()
         volume.cells = array("H", [0]) * len(volume.cells)
@@ -558,12 +556,12 @@ class CaveIndependentGeometryTests(unittest.TestCase):
             inlandWaterY=6,
             waterBodyKind="LAKE",
         )
-        result, paths = cave_drainage.analyze_volume(volume)
+        result, paths = cave_analysis_search.analyze_volume(volume)
         self.assertEqual("routes-observed", result["outcome"])
         self.assertEqual(1, len(paths))
         self.assertEqual(4, paths[0]["source"]["initialHeadY"])
         self.assertEqual(4, paths[0]["bed"]["y"])
-        self.assertTrue(cave_drainage.replay_path(volume, paths[0]))
+        self.assertTrue(cave_analysis_paths.replay_path(volume, paths[0]))
 
 
 if __name__ == "__main__":

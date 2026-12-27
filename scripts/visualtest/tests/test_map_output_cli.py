@@ -2,12 +2,13 @@
 
 import contextlib
 import io
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-import test_preview as preview_fixtures
-import test_regional_preview as regional_fixtures
+import visualtest.tests.support.regional as regional_fixtures
+import visualtest.tests.test_preview as preview_fixtures
+from visualtest.runtime import process
 
 cli = preview_fixtures.cli
 bundle = preview_fixtures.bundle
@@ -21,7 +22,9 @@ class MapOutputCliTests(unittest.TestCase):
 
     def command(self, arguments):
         with (
-            patch.object(cli, "gradle", side_effect=self.complete_worker) as producer,
+            patch.object(
+                process, "gradle", side_effect=self.complete_worker
+            ) as producer,
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()),
         ):
@@ -117,10 +120,10 @@ class MapOutputCliTests(unittest.TestCase):
 
 
 class RegionalMapOutputCliTests(unittest.TestCase):
-    runner = regional_fixtures.RegionalExecutionTests.runner
+    runner = regional_fixtures.RegionalCase.runner
 
     def setUp(self):
-        regional_fixtures.RegionalExecutionTests.setUp(self)
+        regional_fixtures.RegionalCase.setUp(self)
 
     def gradle(self, args, tasks, properties):
         self.assertEqual([":common:javaPreview"], tasks)
@@ -128,7 +131,7 @@ class RegionalMapOutputCliTests(unittest.TestCase):
 
     def command(self, *arguments):
         with (
-            patch.object(cli, "gradle", side_effect=self.gradle) as producer,
+            patch.object(process, "gradle", side_effect=self.gradle) as producer,
             contextlib.redirect_stdout(io.StringIO()),
             contextlib.redirect_stderr(io.StringIO()),
         ):
@@ -218,7 +221,7 @@ class RegionalMapOutputCliTests(unittest.TestCase):
         page = (self.output / "report.html").read_text()
         observed = " ".join(map(str, expected))
         grid = plan["globalGrid"]
-        full = f'0 0 {grid["width"]} {grid["height"]}'
+        full = f"0 0 {grid['width']} {grid['height']}"
         self.assertIn(f'viewBox="{observed}"', page)
         self.assertIn(f'data-observed="{observed}"', page)
         self.assertIn(f'data-planned="{full}"', page)
