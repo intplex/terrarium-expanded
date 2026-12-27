@@ -312,6 +312,7 @@ public final class PreviewWorker {
         inventory.addProperty("awtHeadless", System.getProperty("java.awt.headless"));
         inventory.addProperty("requestedIntegration", scenario.requestedIntegration());
         inventory.addProperty("effectiveIntegration", scenario.effectiveIntegration());
+        inventory.add("productionIdentity", SharedProductionIdentity.capture());
         if (request.has("codeIdentity")) inventory.add("codeIdentity", request.get("codeIdentity").deepCopy());
         else inventory.addProperty("codeIdentity", "unavailable: caller did not provide checkout identity");
         JsonArray packs = new JsonArray();

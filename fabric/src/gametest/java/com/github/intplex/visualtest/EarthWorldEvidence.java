@@ -80,6 +80,7 @@ public final class EarthWorldEvidence {
         JsonObject evidence = new JsonObject();
         evidence.addProperty("requested_preset", "terrarium_expanded:earth");
         evidence.addProperty("actual_seed", Long.toString(level.getSeed()));
+        evidence.addProperty("dimension", level.dimension().identifier().toString());
         evidence.addProperty("dedicated_server", server.isDedicatedServer());
         evidence.addProperty("generator_class", generator.getClass().getName());
         evidence.addProperty("biome_source_class", source.getClass().getName());

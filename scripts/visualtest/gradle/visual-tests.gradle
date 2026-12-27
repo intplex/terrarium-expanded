@@ -143,6 +143,8 @@ fabricApi.configureTests {
 }
 
 sourceSets.gametest.java.srcDir rootProject.file('scripts/visualtest/java')
+sourceSets.gametest.java.srcDir rootProject.file('common/src/preview/java/com/github/intplex/earth/terrain')
+dependencies { gametestImplementation 'org.ow2.asm:asm:9.9' }
 
 sourceSets.test {
     compileClasspath += sourceSets.gametest.output
@@ -216,7 +218,7 @@ if (verificationProperty.isPresent() && (resolvedBackend != 'server' || screensh
 def selectedTaskName = resolvedBackend == 'server' ? 'runVisualTestServer' : 'runClientGameTest'
 
 // Shared helpers compile in a separate server test mod, outside production JARs.
-def sharedServerClasses = ['AtomicFiles', 'BiomePalette', 'EarthWorldEvidence', 'FoundationFiles', 'OperationDeadline', 'ReliefMath', 'RegionArtifacts',
+def sharedServerClasses = ['AtomicFiles', 'BiomePalette', 'DiagnosticSourceInventory', 'SharedProductionIdentity', 'EarthWorldEvidence', 'FoundationFiles', 'OperationDeadline', 'ReliefMath', 'RegionArtifacts',
     'RegionBounds', 'RegionBundle', 'RegionCacheFiles', 'RegionGeneration', 'RegionMeasurements', 'RegionReport',
     'RendererCalibration', 'ScenarioDefinition', 'SourceArchive', 'SquaremapCollector',
     'ServerExecution', 'RuntimeInventory', 'TerrainInvestigationEvidence', 'WorldDiagnostics', 'WaterPlacementDiagnostics', 'VegetationDiagnostics', 'StructuresDiagnostics', 'WorldgenLogEvidence']

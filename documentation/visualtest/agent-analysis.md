@@ -24,10 +24,12 @@ schema versions, frozen plan, receipt references, hashes, numeric shapes and
 validity policies are checked before values are exposed. The result readers
 for `verification.json` include installed [cave geometry](cave-drainage.md)
 and [paired aquifer](aquifer-behavior.md) observations, plus
-[vegetation](vegetation.md). Other scientific records and `parity.json` currently target
-explicit fixtures. The [verification runner](minecraft-verification.md) is
-installed; the other measurement producers await plans 16–18, and parity
-production remains pending plan 19.
+[vegetation](vegetation.md), [structures](structures.md),
+[timed fluids](fluid-updates.md) and [water placement](water-placement.md).
+`parity.json` reads the installed [preview parity](preview-parity.md) producer
+and preserves historical embedded fixture records. The
+[verification runner](minecraft-verification.md) dispatches only explicitly
+selected installed measurements.
 
 With no selection, `inspect` returns a summary, available fields and ranks,
 coverage and parent outcomes. It returns no sample records. `--at`,
@@ -252,10 +254,13 @@ work. Fixture readers preserve world IDs, producer outcomes, evidence paths,
 record type and evidence phase. A `cave-path`, `structure-start`,
 `water-placement`, `aquifer-observation` or `vegetation-observation` carries its
 tick and game time. A `fluid-interval` requires increasing start/end ticks and
-both game times. Parity fixtures retain `model-parity` or
-`placement-difference` observations. These distinct records do not substitute
+both game times. Parity retains `model-parity` observations with separate
+placement details; historical `placement-difference` records remain readable.
+Its explicitly unknown diagnostic clocks remain null. These records do not substitute
 for one another. The verification runner's synthetic lifecycle evidence does
 not establish those scientific records. Plans 13–18 provide the installed
 measurement producers; read each plan's verification status for measured
-generated-world cases and environment limits. Plan 19's parity producer remains
-pending. Fixture coverage is separate from scientific runtime acceptance.
+generated-world cases and environment limits. The
+[parity producer](preview-parity.md) compares existing closed diagnostics and
+never dispatches a verification run. Fixture coverage is separate from scientific
+runtime acceptance.

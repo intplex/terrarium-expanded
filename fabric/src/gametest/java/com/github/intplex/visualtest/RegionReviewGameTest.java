@@ -393,6 +393,7 @@ final class RegionReviewGameTest {
             finishStage(failure instanceof TerrainAssertionFailure ? "passed" : "failed", failure instanceof TerrainAssertionFailure
                 ? "Safe save and persisted settings verified; terrain assertions failed separately" : failure.toString());
         } finally {
+            DiagnosticSourceInventory.closeGeneration();
             try {
                 if (cache != null) {
                     JsonObject retainedCache = publishIo(cache::finish);

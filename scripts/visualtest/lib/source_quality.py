@@ -127,6 +127,12 @@ def _inventory(root: Path, reference: dict, phase: str, identifier: str) -> dict
         raise ValueError("Source inventory belongs to another phase or preview")
     _clock(wrapper.get("wallTimeSeconds"), phase)
     inventory = wrapper.get("inventory")
+    verify_consumed_inventory(inventory, phase)
+    return wrapper
+
+
+def verify_consumed_inventory(inventory: dict, phase: str) -> dict:
+    """Validate the shared raw decoder inventory used by preview and Minecraft tools."""
     if not isinstance(inventory, dict):
         raise ValueError("Missing consumed source inventory")
     entry(inventory, "source-input-inventory")
@@ -214,6 +220,7 @@ def _inventory(root: Path, reference: dict, phase: str, identifier: str) -> dict
                     "resource-memory",
                     "request",
                     "unknown",
+                    "known-missing-memory",
                 }
                 for value in origins
             )
@@ -239,7 +246,7 @@ def _inventory(root: Path, reference: dict, phase: str, identifier: str) -> dict
             raise ValueError(f"Incorrect consumed-input count: {key}")
     if inventory.get("stableBatchIdentity") is not stable:
         raise ValueError("Unsupported claim of stable source identity")
-    return wrapper
+    return inventory
 
 
 def verify_quality(root: Path, tile, request: dict) -> dict | None:

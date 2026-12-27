@@ -64,6 +64,12 @@ sourceSets.test {
     runtimeClasspath += sourceSets.preview.output
 }
 
+dependencies {
+    // Tool-only class identity normalization; Fabric's validated runtime uses this ASM version.
+    previewImplementation 'org.ow2.asm:asm:9.9'
+    testImplementation 'org.ow2.asm:asm:9.9'
+}
+
 tasks.register('javaPreview', JavaExec) {
     group = 'verification'
     description = 'Samples a bounded Earth scene or regional batch in one JVM without creating a world.'

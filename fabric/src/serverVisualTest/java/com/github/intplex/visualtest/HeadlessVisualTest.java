@@ -333,6 +333,7 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
     }
 
     private void stopped(MinecraftServer server) {
+        DiagnosticSourceInventory.closeGeneration();
         // The lifecycle event confirms world closure. Evidence encoding is bounded by the launcher,
         // rather than the shorter watchdog that guards an unresponsive shutdown itself.
         stopped = true;
@@ -409,6 +410,7 @@ public final class HeadlessVisualTest implements DedicatedServerModInitializer {
     }
 
     private void finishEvidence() throws Exception {
+        DiagnosticSourceInventory.closeGeneration();
         if (verificationSources != null) verificationSources.close();
         if (cache != null) {
             manifest.add("data", cache.finish());

@@ -23,6 +23,7 @@ The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibi
 | Inspect source coverage, consumed inputs and bounded recovery replay | [Source quality](source-quality.md) |
 | Switch offline layers, navigate coordinates and inspect retained samples | [Local map viewer](map-viewer.md) |
 | Compare retained previews, input attribution and connected terrain changes | [Before-and-after comparisons](comparisons.md) |
+| Check exact preview model values against retained Minecraft diagnostics | [Preview parity](preview-parity.md) |
 | Query retained samples, rank investigation leads or evaluate explicit checks | [Offline agent analysis](agent-analysis.md) |
 | Develop opt-in Minecraft measurements with retained preview inputs | [Minecraft verification runner](minecraft-verification.md) |
 | Observe mapped bed openings and bounded paths through actual blocks | [Cave drainage geometry](cave-drainage.md) |

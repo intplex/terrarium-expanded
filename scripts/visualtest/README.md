@@ -46,6 +46,7 @@ The [usage guide](../../documentation/visualtest/README.md) explains world gener
 | `lib/source_quality.py`, `lib/quality.py` | Frozen bounded replay planning, consumed-input receipt validation, coverage/recovery maps and exact observation links |
 | `lib/map_viewer.py`, `assets/map-viewer.js`, `assets/map-viewer.css` | Verified sample chunks, raster pyramids and the local layer viewer with bounded browser caches |
 | `lib/preview_compare.py`, `lib/preview_identity.py`, `lib/comparison_report.py` | Offline aligned deltas, strict preview input identity, transitions, seam-spanning regions and lossless comparison maps/reports |
+| `lib/preview_parity.py`, `lib/parity_identity.py` | Offline exact-coordinate model parity, streamed diagnostic arrays, bounded disk-backed joins, production-code/source attribution and independent placement observations |
 | `lib/inspect_data.py`, `lib/inspect_query.py`, `lib/inspect_ranks.py`, `lib/inspect_results.py` | Verified bounded offline readers, query/paging protocol, ranked leads and retained verification/parity adapters |
 | `lib/verification.py`, `lib/verification_inputs.py` | Explicit probe registration, strict retained-input derivation, bounded fresh-server execution and durable lifecycle publication |
 | `lib/aquifer_behavior.py` | Controlled paired fluid-interval comparison, exact transitions and signed per-column maps |
@@ -71,10 +72,9 @@ actual sampled coordinates, parent hashes and supported checks. Stdout remains
 one JSON object at normal and debug logging levels. Its ranked selections cap
 work at 262,144 retained cells and returned pages at 1,000 records. Local report
 viewers can copy PowerShell or POSIX sh point-query commands; those commands
-remain suggestions until explicitly run. Verification/parity fixture readers
-do not install scientific measurements. The verification runner, cave
+remain suggestions until explicitly run. Historical fixture records remain readable. The verification runner, cave
 geometry, paired aquifer observations, vegetation, structures, timed fluids and water placement are installed; parity
-production remains pending plan 19.
+production is installed with explicit controlled/incomplete outcomes and independent placement observations.
 
 The [Minecraft verification guide](../../documentation/visualtest/minecraft-verification.md)
 describes `verify`, its strict parent/input hash checks, bounds and halo budgets,

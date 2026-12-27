@@ -51,7 +51,7 @@
         "evidence": { "type": "array", "items": { "$ref": "#/$defs/reference" } },
         "worldId": { "type": ["string", "null"] }, "phase": { "type": "string" },
         "recordType": { "enum": ["cave-path", "structure-start", "fluid-interval", "water-placement", "aquifer-observation", "vegetation-observation", "model-parity", "placement-difference"] },
-        "clock": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } }, "details": { "type": "object" }
+        "clock": { "type": "object", "description": "An explicitly unknown parity clock is null; verification observations require measured integer clocks.", "additionalProperties": { "type": ["integer", "null"], "minimum": 0 } }, "details": { "type": "object" }
       }
     },
     "followup": {

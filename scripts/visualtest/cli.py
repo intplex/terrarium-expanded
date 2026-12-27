@@ -477,6 +477,19 @@ def compare(args: argparse.Namespace) -> int:
     )
 
 
+def parity(args: argparse.Namespace) -> int:
+    from preview_parity import run_parity
+
+    code = run_parity(args.preview, args.run, args.output)
+    if code == 1:
+        from preview_bundle import read_json
+
+        report = read_json(args.output / "parity.json")
+        print("visualtest: " + report.get("error", "Parity execution failed"), file=sys.stderr)
+    print(f"Parity evidence: {args.output} (exit {code})")
+    return code
+
+
 def inspect(args: argparse.Namespace) -> int:
     from inspect_query import execute_inspect
 
@@ -909,6 +922,18 @@ def parser() -> argparse.ArgumentParser:
         help="Exit 0 passed, 2 unresolved/no checks, 3 failed; invalid input exits 1",
     )
     command.set_defaults(handler=inspect)
+
+    command = commands.add_parser(
+        "parity",
+        help="Check exact preview model parity against a closed diagnostic run offline",
+        description="Compare retained numeric samples by exact X/Z with production reference samples. "
+        "Requires successful closed diagnostics with source-samples and columns; compact maps omit these inputs. "
+        "Never launches Java or Minecraft. Exit 0: controlled exact parity, 1: invalid, 2: incomplete/uncontrolled, 3: verified mismatch.",
+    )
+    command.add_argument("preview", type=input_path, help="Retained numeric preview directory")
+    command.add_argument("--run", type=input_path, required=True, help="Closed diagnostic run directory")
+    command.add_argument("--output", type=input_path, required=True, help="New independent parity evidence directory")
+    command.set_defaults(handler=parity)
 
     command = commands.add_parser(
         "verify",

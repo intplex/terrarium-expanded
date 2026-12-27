@@ -19,6 +19,7 @@ public final class AquiferSourceBootstrap implements PreLaunchEntrypoint {
 
     static SourceInputInventory sources() throws IOException {
         String input = System.getProperty("terrarium.visualTest.verificationRequest");
+        if (input == null) DiagnosticSourceInventory.startGeneration();
         return SHARED.start(input == null ? null : Path.of(input));
     }
 

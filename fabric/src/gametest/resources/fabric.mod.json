@@ -6,6 +6,7 @@
   "environment": "client",
   "mixins": ["terrarium_visual_test.mixins.json"],
   "entrypoints": {
+    "preLaunch": ["com.github.intplex.visualtest.DiagnosticSourceBootstrap"],
     "fabric-client-gametest": [
       "com.github.intplex.visualtest.EarthVisualGameTest"
     ]

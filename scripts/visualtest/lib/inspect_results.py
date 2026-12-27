@@ -1,19 +1,24 @@
 """Read-only verification/parity records, including installed cave observations.
 
-These v1 records are deliberately explicit about observation type, world and
-clock. Other producer integrations remain pending; readers never generate missing data.
+These v1 records are explicit about observation type, world and clock. Readers
+never generate missing data or start a producer.
 """
 
 from __future__ import annotations
 
 from copy import deepcopy
+import json
 from pathlib import Path
 import re
+import zlib
 
 from inspect_data import InspectionSource, _grid
 from preview_bundle import (
     SHA256,
+    _finite_tree,
     _logical_path,
+    _reject_constant,
+    _unique_object,
     digest,
     entry,
     filesystem_path,
@@ -24,6 +29,8 @@ from preview_bundle import (
 )
 
 MAX_OBSERVATIONS = 262144
+MAX_OBSERVATION_BYTES = 512 * 1024 * 1024
+MAX_OBSERVATION_ROW_BYTES = 1024 * 1024
 IDENTIFIER = re.compile(r"[a-zA-Z0-9_.:-]{1,128}\Z")
 FIELD = re.compile(r"[a-zA-Z][a-zA-Z0-9_.-]{0,79}\Z")
 STATUSES = {"not-requested", "complete", "partial", "failed", "missing"}
@@ -66,6 +73,11 @@ def _clock(value, record_type):
     if set(value) != set(required):
         raise ValueError("Observation clock does not match its record type")
     for name in required:
+        if (
+            record_type in ("model-parity", "placement-difference")
+            and value[name] is None
+        ):
+            continue
         integer(value[name], "observation " + name, 0, (1 << 63) - 1)
     if record_type == "fluid-interval" and (
         value["endTick"] <= value["startTick"]
@@ -75,14 +87,79 @@ def _clock(value, record_type):
     return deepcopy(value)
 
 
-def _records(root, document, grid, fields, *, probe=None, worlds=None):
+def _observation_rows(root, document):
+    """Read immutable parity JSONL without expanding a whole gzip in memory."""
     rows = document.get("observations")
-    if not isinstance(rows, list) or len(rows) > MAX_OBSERVATIONS:
+    if isinstance(rows, list):
+        if len(rows) > MAX_OBSERVATIONS:
+            raise ValueError("Result observations exceed the bounded fixture contract")
+        yield from rows
+        return
+    if (
+        document.get("kind") != "preview-parity"
+        or not isinstance(rows, dict)
+        or rows.get("format") != "jsonl-gzip-v1"
+    ):
         raise ValueError("Result observations exceed the bounded fixture contract")
+    count = integer(rows.get("recordCount"), "parity record count", 0, MAX_OBSERVATIONS)
+    limit = integer(
+        rows.get("decodedBytes"), "parity decoded bytes", 0, MAX_OBSERVATION_BYTES
+    )
+    path = verify_reference(root, rows)
+    decoder = zlib.decompressobj(wbits=31)
+    pending, total, observed = b"", 0, 0
+
+    def decode_row(line):
+        if not line or len(line) > MAX_OBSERVATION_ROW_BYTES:
+            raise ValueError("Parity observation row is empty or exceeds its byte budget")
+        row = json.loads(
+            line.decode("utf-8"),
+            parse_constant=_reject_constant,
+            object_pairs_hook=_unique_object,
+        )
+        _finite_tree(row)
+        return row
+
+    try:
+        with filesystem_path(path).open("rb") as stream:
+            for compressed in iter(lambda: stream.read(65536), b""):
+                while compressed:
+                    decoded = decoder.decompress(
+                        compressed, min(65536, limit - total + 1)
+                    )
+                    compressed = decoder.unconsumed_tail
+                    total += len(decoded)
+                    if total > limit:
+                        raise ValueError("Parity observations exceed their decoded byte budget")
+                    if decoder.unused_data:
+                        raise ValueError("Parity observations contain trailing or multiple gzip streams")
+                    pending += decoded
+                    while b"\n" in pending:
+                        line, pending = pending.split(b"\n", 1)
+                        observed += 1
+                        if observed > count:
+                            raise ValueError(
+                                "Parity observation count exceeds its receipt"
+                            )
+                        yield decode_row(line)
+                    if len(pending) > MAX_OBSERVATION_ROW_BYTES:
+                        raise ValueError("Parity observation row exceeds its byte budget")
+        if pending:
+            observed += 1
+            yield decode_row(pending)
+        if not decoder.eof or total != limit or observed != count:
+            raise ValueError("Parity observation stream is truncated or differs from its receipt")
+        if digest(path) != rows["sha256"]:
+            raise ValueError("Parity observation SHA-256 changed while reading")
+    except zlib.error as error:
+        raise ValueError("Invalid parity observation gzip stream") from error
+
+
+def _records(root, document, grid, fields, *, probe=None, worlds=None):
     records = {}
     verified_evidence = set()
     bounds = grid["blockBounds"]
-    for row in rows:
+    for row in _observation_rows(root, document):
         if not isinstance(row, dict):
             raise ValueError("Observation records must be objects")
         x = integer(row.get("x"), "observation X", -(1 << 63), (1 << 63) - 1)
@@ -123,6 +200,52 @@ def _records(root, document, grid, fields, *, probe=None, worlds=None):
             raise ValueError(
                 "Observation string values exceed their bounded field size"
             )
+        validity = row.get("validity", {})
+        if (
+            not isinstance(validity, dict)
+            or set(validity) - set(fields)
+            or any(
+                not isinstance(state, str)
+                or state not in {"valid", "unobserved", "inapplicable", "unavailable"}
+                for state in validity.values()
+            )
+            or any(
+                (values.get(name) is None) == (state == "valid")
+                for name, state in validity.items()
+            )
+        ):
+            raise ValueError("Observation validity differs from its declared values")
+        validity = dict(validity)
+        if record_type == "model-parity":
+            for name, value in values.items():
+                if value is not None or not name.endswith(".delta") or name in validity:
+                    continue
+                base = name.removesuffix(".delta")
+                operands = (base + ".preview", base + ".reference")
+                if any(operand not in values for operand in operands):
+                    continue
+                states = [
+                    validity.get(
+                        operand,
+                        "valid" if values[operand] is not None else "unobserved",
+                    )
+                    for operand in operands
+                ]
+                if (
+                    "inapplicable" in states
+                    and not {"unobserved", "unavailable"}.intersection(states)
+                ):
+                    validity[name] = "inapplicable"
+        reasons = row.get("missingReasons", {})
+        if (
+            not isinstance(reasons, dict)
+            or set(reasons) - set(fields) - {"observation"}
+            or any(
+                not isinstance(reason, str) or not 1 <= len(reason) <= 2048
+                for reason in reasons.values()
+            )
+        ):
+            raise ValueError("Observation missing reasons require bounded field explanations")
         evidence = row.get("evidence")
         if not isinstance(evidence, list) or not 1 <= len(evidence) <= 16:
             raise ValueError("Observation requires 1..16 supporting record references")
@@ -147,6 +270,7 @@ def _records(root, document, grid, fields, *, probe=None, worlds=None):
             "worldId": world,
             "phase": phase,
             "clock": clock,
+            "validity": validity,
         }
     return records
 
@@ -164,7 +288,7 @@ class ResultSource(InspectionSource):
         self.outcomes.update(
             {
                 key: deepcopy(index[key])
-                for key in ("worlds", "probes", "producerOutcomes")
+                for key in ("worlds", "probes", "producerOutcomes", "model", "placement", "support")
                 if key in index
             }
         )
@@ -182,6 +306,12 @@ class ResultSource(InspectionSource):
             "missingSamples": grid["width"] * grid["height"] - valid,
             "denominator": "block positions in the declared result footprint",
         }
+        if index["kind"] == "preview-parity":
+            support = index.get("coverage", index.get("support"))
+            if support is not None:
+                self.coverage["retainedSupport"] = deepcopy(support)
+            if "previewSampling" in index:
+                self.coverage["previewSampling"] = deepcopy(index["previewSampling"])
 
     def cell(self, column, row, fields=None):
         result = super().cell(column, row, fields)
@@ -207,9 +337,17 @@ class ResultSource(InspectionSource):
         for name in result["fields"]:
             value = observation["values"].get(name)
             result["fields"][name] = value
-            result["validity"][name] = "valid" if value is not None else "unobserved"
+            state = observation.get("validity", {}).get(
+                name, "valid" if value is not None else "unobserved"
+            )
+            result["validity"][name] = state
             if value is None:
-                result["missingReasons"][name] = "field-not-observed"
+                result["missingReasons"][name] = observation.get(
+                    "missingReasons", {}
+                ).get(
+                    name,
+                    "field-inapplicable" if state == "inapplicable" else "field-not-observed",
+                )
             else:
                 result["missingReasons"].pop(name, None)
         return result
