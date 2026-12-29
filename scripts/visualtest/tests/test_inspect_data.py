@@ -62,13 +62,77 @@ class InspectionDataTests(unittest.TestCase):
         record = source.cell(0, 0)
         self.assertEqual(dict(x=-3, z=-1), record["sampled"])
         self.assertEqual(-3, record["fields"]["terrainY"])
+        self.assertIs(type(record["fields"]["terrainY"]), int)
         self.assertEqual("NONE", record["fields"]["waterBodyKind"])
         self.assertEqual("9007199254740993", source.input_hashes["seed"])
-        dry = source.cell(1, 0, ["mappedWaterSurfaceY", "absent"])
+        dry = source.cell(
+            1, 0, ["terrainY", "oceanMask", "mappedWaterSurfaceY", "absent"]
+        )
+        for name in ("terrainY", "oceanMask"):
+            self.assertIs(type(dry["fields"][name]), int)
+            self.assertEqual(0, dry["fields"][name])
+            self.assertEqual("valid", dry["validity"][name])
         self.assertEqual("inapplicable", dry["validity"]["mappedWaterSurfaceY"])
         self.assertIsNone(dry["fields"]["mappedWaterSurfaceY"])
         self.assertEqual("unavailable", dry["validity"]["absent"])
         self.assertEqual(6, len(list(source.iter_cells())))
+
+    def test_staggered_owners_share_row_bands_and_preserve_missing_reasons(self):
+        grid = dict(
+            width=8,
+            height=512,
+            blocksPerPixel=1,
+            blockBounds=dict(minX=-5, minZ=-400, maxXExclusive=3, maxZExclusive=112),
+        )
+        owners = {}
+        for key, left, top, right, bottom in (
+            ("east", 5, 400, 8, 512),
+            ("west", 0, 0, 2, 512),
+            ("middle", 2, 400, 5, 512),
+            ("north", 2, 0, 8, 400),
+        ):
+            owners[key] = dict(
+                id=key,
+                sampleWindow=dict(
+                    minColumn=left,
+                    minRow=top,
+                    maxColumnExclusive=right,
+                    maxRowExclusive=bottom,
+                ),
+            )
+        outcomes = dict(
+            east="interrupted", west="pending", north="failed", middle="pending"
+        )
+        index = dict(kind="preview-regional", id="bands", tileOutcomes=outcomes)
+        path = self.root / "preview.json"
+        write_json(path, index)
+        source = inspect_data.InspectionSource(
+            self.root,
+            path,
+            index,
+            grid,
+            {"terrainY": {}},
+            owners=owners,
+        )
+        self.assertEqual((0, 400, 512), source._row_starts)
+        self.assertEqual([], list(source.verified_owners()))
+        for x, z, expected in (
+            (0, 0, "west"),
+            (1, 511, "west"),
+            (2, 399, "north"),
+            (2, 400, "middle"),
+            (4, 511, "middle"),
+            (5, 400, "east"),
+            (7, 511, "east"),
+        ):
+            with self.subTest(x=x, z=z):
+                self.assertEqual(expected, source.owner_id_at(x, z))
+                self.assertEqual(
+                    "tile-" + outcomes[expected],
+                    source.cell(x, z)["missingReasons"]["terrainY"],
+                )
+        for x, z in ((-1, 0), (8, 0), (0, -1), (0, 512)):
+            self.assertIsNone(source.owner_id_at(x, z))
 
     def test_mutated_index_and_unsupported_version_are_rejected(self):
         root = self.single()

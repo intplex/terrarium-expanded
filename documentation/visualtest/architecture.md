@@ -47,7 +47,13 @@ fallback. Check validity rather than interpreting sentinels as observations.
 `rawTerrainY`; it is not decoded source elevation.
 
 `MappedWaterPolicy` shares surface arithmetic and placement eligibility with
-Minecraft adapters. Terrain fixes belong upstream in production sampling,
+Minecraft adapters. `TerrainChunkView.mappedInlandWaterY` applies coverage,
+feature state and water kind once for the shared candidate decision. Minecraft's
+inland-water passes bind one view per chunk per pass. Preview and diagnostic
+readers use the same method. The biome encoder resolves the first selected
+column in each horizontal 4×4 quart and reuses that registry ID within the
+quart. It preserves unselected columns and sorted dictionary order.
+Terrain fixes belong upstream in production sampling,
 refinement or water analysis, with fixtures. Consumers should not reconstruct
 those algorithms or substitute the pre-refinement `EarthSamplingFacade` result.
 Minecraft adapters retain block writes, carving, collision checks, biome holders
@@ -123,6 +129,15 @@ checks bounded decompression, length, CRC and digest. Offline renderers verify
 effective settings before choosing scales; generation uses the Java producer's
 retained settings directly.
 
+`VerifiedPlane.read_array()` returns a read-only NumPy view after checking
+the entire gzip member. Verification reuses up to 16 decoded planes within
+one tile and releases them before the next. Coordinate lookup shares sorted
+column intervals between rows with identical ownership. The `image` command
+uses this index for relief neighbors. It processes one verified tile slice at a
+time, with the same native colors and reduction rules as regional publication.
+Only the output grid is allocated per layer. This keeps a regional crop independent
+of the original overview resolution and the viewer cache.
+
 | Field | Encoding/meaning |
 | --- | --- |
 | `terrainY`, `effectiveSolidTopY` | Little-endian signed int32, block Y |
@@ -162,6 +177,10 @@ the original uncompressed callback remains readable. Spatial buckets locate
 chunks, and owner IDs select the exact retained evidence for a block. Sparse PNG
 inventories preserve missing coverage. A 64-image cache and bounded viewport
 surfaces permit deterministic zoom levels without cache-driven coarsening.
+While a chunk is incomplete, the disposable SQLite cache stores compressed
+integer arrays and metadata. This avoids parsing and regenerating viewer JSON
+for every contributing tile. Completed chunks and published callbacks retain
+the existing format. Earlier gzip JSON cache entries remain readable.
 
 New producers retain `sourceQuality` references to generation and optional replay
 inventories. Scope is `conservative-batch`; `perTileEqualitySupported` and

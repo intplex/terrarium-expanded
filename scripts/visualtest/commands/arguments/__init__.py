@@ -5,7 +5,7 @@ import argparse
 from .analysis import register_compare, register_inspect, register_parity
 from .common import output_options
 from .maintenance import register_check, register_probe
-from .previews import register_preview, register_render
+from .previews import register_image, register_preview, register_render
 from .surveys import register_survey
 from .verification import register_verify
 from .worlds import (
@@ -26,6 +26,7 @@ def parser() -> argparse.ArgumentParser:
     commands = root.add_subparsers(dest="command", required=True)
     register_status(commands)
     register_preview(commands)
+    register_image(commands)
     register_render(commands)
     register_compare(commands)
     register_inspect(commands)

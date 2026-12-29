@@ -69,6 +69,19 @@ class TerrainComponentRefinementTest {
     }
 
     @Test
+    void aPeakNeedsThirteenLowerObservationsInTheFiveByFiveMedianWindow() {
+        Grid grid = new Grid(9, 95);
+        grid.rectangle(3, 3, 5, 5, 84);
+        grid.height(4, 4, 95);
+        grid.rectangle(2, 2, 2, 5, 84);
+        assertEquals(95, grid.cap(4, 4), "Twelve low observations leave the median at the peak");
+        grid.height(2, 6, 84);
+        assertEquals(84, grid.cap(4, 4), "Thirteen low observations put the median at the stable perimeter");
+        grid.inBounds[grid.index(6, 6)] = false;
+        assertEquals(95, grid.cap(4, 4), "A majority cannot substitute for complete observations");
+    }
+
+    @Test
     void eightCellIslandsFitTheLimitAndNineCellIslandsRemainWhole() {
         Grid eight = new Grid(21, 84);
         eight.rectangle(8, 8, 9, 11, 95);

@@ -9,6 +9,7 @@ import numpy as np
 from visualtest.maps.tiled.pyramid import (
     class_counts,
     maximum_level,
+    reduce_delta,
     tile_rgba,
     update_owner,
 )
@@ -17,6 +18,32 @@ from visualtest.maps.water_policy import TYPE_COLORS
 
 
 class TiledPyramidTests(unittest.TestCase):
+    def test_signed_children_sum_at_global_parent_positions(self):
+        for x, y, width, height in (
+            (0, 0, 6, 4),
+            (1, 0, 7, 3),
+            (0, 3, 2, 4),
+            (5, 7, 1, 1),
+        ):
+            with self.subTest(window=(x, y, width, height)):
+                values = np.arange(width * height, dtype=np.int64).reshape(
+                    height, width, 1
+                )
+                values = (values - 7) * (1 << 32)
+                expected = np.zeros(
+                    ((y % 2 + height + 1) // 2, (x % 2 + width + 1) // 2, 1),
+                    dtype=np.int64,
+                )
+                for row in range(height):
+                    for column in range(width):
+                        expected[
+                            (y + row) // 2 - y // 2, (x + column) // 2 - x // 2
+                        ] += values[row, column]
+                values.flags.writeable = False
+                left, top, sums = reduce_delta(x, y, values)
+                self.assertEqual((x // 2, y // 2), (left, top))
+                np.testing.assert_array_equal(expected, sums)
+
     def store(self, name):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)

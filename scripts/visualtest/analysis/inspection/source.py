@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from array import array
 from bisect import bisect_right
 from collections import OrderedDict
 from typing import Any
@@ -19,6 +18,26 @@ MAX_COMPARISON_CACHE_BYTES = 128 * 1024 * 1024
 
 
 MAX_SELECTED_CELLS = 1001
+
+
+def _owner_bands(owners):
+    """Share one column lookup across rows with the same set of owners."""
+    events = {}
+    for key, owner in owners.items():
+        window = owner["sampleWindow"]
+        interval = window["minColumn"], window["maxColumnExclusive"], key
+        events.setdefault(window["minRow"], []).append((key, interval))
+        events.setdefault(window["maxRowExclusive"], []).append((key, None))
+    active, bands = {}, {}
+    for row, changes in sorted(events.items()):
+        for key, interval in changes:
+            if interval is None:
+                del active[key]
+            else:
+                active[key] = interval
+        # The final empty band also handles out-of-bounds neighbour lookups.
+        bands[row] = sorted(active.values())
+    return bands
 
 
 class InspectionSource:
@@ -86,21 +105,25 @@ class InspectionSource:
             ),
             grid["width"],
         )
-        self._rows, self._cache = {}, OrderedDict()
+        self._rows = _owner_bands(self._owners)
+        self._row_starts = tuple(self._rows)
+        self._cache = OrderedDict()
         self._selected_indexes = self._selected_offsets = None
         self._comparison_cache_bytes = 0
-        for key, owner in self._owners.items():
-            window = owner["sampleWindow"]
-            for row in range(window["minRow"], window["maxRowExclusive"]):
-                self._rows.setdefault(row, []).append(
-                    (window["minColumn"], window["maxColumnExclusive"], key)
-                )
-        for row in self._rows:
-            self._rows[row].sort()
 
     def assert_unchanged(self):
         if digest(self.index_path) != self.index_sha256:
             raise ValueError("Parent index changed during inspection")
+
+    def verified_owners(self):
+        """Yield only owners whose numeric payloads were verified for this query."""
+        return (
+            owner for owner in self._owners.values() if owner.get("tile") is not None
+        )
+
+    def owner_id_at(self, column, row):
+        owner = self._owner(column, row)
+        return owner["id"] if owner else None
 
     def select_cells(self, coordinates):
         """Retain only one comparison page while verifying full gzip streams.
@@ -141,10 +164,11 @@ class InspectionSource:
         self._comparison_cache_bytes = 0
 
     def _owner(self, column, row):
-        intervals = self._rows.get(row, [])
-        position = (
-            bisect_right(intervals, (column, self.grid["width"] + 1, chr(0x10FFFF))) - 1
-        )
+        band = bisect_right(self._row_starts, row) - 1
+        if band < 0:
+            return None
+        intervals = self._rows[self._row_starts[band]]
+        position = bisect_right(intervals, (column, self.grid["width"] + 1)) - 1
         return (
             self._owners[intervals[position][2]]
             if position >= 0 and column < intervals[position][1]
@@ -161,13 +185,8 @@ class InspectionSource:
             plane = tile.planes[name]
             validity_name = plane.metadata["validity"]
             if validity_name not in cached:
-                cached[validity_name] = array(
-                    "B", tile.planes[validity_name].iter_values()
-                )
-            cached[name] = array(
-                {"int32": "i", "uint32": "I", "uint8": "B"}[plane.metadata["type"]],
-                plane.iter_values(),
-            )
+                cached[validity_name] = tile.planes[validity_name].read_array()
+            cached[name] = plane.read_array()
         self._cache[key] = cached
         while len(self._cache) > MAX_CACHED_TILES:
             self._cache.popitem(last=False)
@@ -304,9 +323,9 @@ class InspectionSource:
                     + column
                     - window["minColumn"]
                 )
-                code = VALIDITY[arrays[metadata["validity"]][offset]]
+                code = VALIDITY[int(arrays[metadata["validity"]][offset])]
                 if code == "valid":
-                    value = arrays[name][offset]
+                    value = int(arrays[name][offset])
                     if "dictionary" in metadata:
                         value = metadata["dictionary"][value]
                     elif "codes" in metadata:

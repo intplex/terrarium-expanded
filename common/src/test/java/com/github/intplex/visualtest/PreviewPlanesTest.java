@@ -188,6 +188,50 @@ class PreviewPlanesTest {
     }
 
     @Test
+    void sparseAndClippedBiomeGridsReadOnlyTheFirstValidBlockPerQuart() {
+        for (int spacing : new int[] {1, 2, 4, 8}) {
+            PreviewPlanes planes = new PreviewPlanes(new PreviewPlanes.Bounds(-11, -6, 12, 9), spacing);
+            byte[] valid = planes.bytes.get("columnValid");
+            var firstBlocks = new java.util.LinkedHashMap<String, String>();
+            for (int i = 0; i < valid.length; i++) {
+                int x = planes.sampleX(i % planes.width), z = planes.sampleZ(i / planes.width);
+                int qx = Math.floorDiv(x, 4), qz = Math.floorDiv(z, 4);
+                if (qx == 0 && qz == 0 || i % 5 == 0) continue;
+                valid[i] = (byte) (i % 7 == 0 ? 2 : 1);
+                if (valid[i] == 1) firstBlocks.putIfAbsent(qx + "," + qz, x + "," + z);
+            }
+            var visits = new java.util.ArrayList<String>();
+            planes.sampleBiomes((x, z) -> {
+                visits.add(x + "," + z);
+                return Math.floorDiv(x, 4) < Math.floorDiv(z, 4) ? "minecraft:river" : "minecraft:forest";
+            });
+            assertEquals(java.util.List.copyOf(firstBlocks.values()), visits);
+            int[] ids = planes.integers.get("biomeId");
+            for (int i = 0; i < valid.length; i++) {
+                assertEquals(valid[i] == 1 ? 1 : 0, planes.bytes.get("biomeIdValid")[i]);
+                if (valid[i] != 1) {
+                    assertEquals(0, ids[i]);
+                    continue;
+                }
+                int qx = Math.floorDiv(planes.sampleX(i % planes.width), 4);
+                int qz = Math.floorDiv(planes.sampleZ(i / planes.width), 4);
+                assertEquals(qx < qz ? "minecraft:river" : "minecraft:forest", planes.biomeDictionary.get(ids[i]));
+            }
+        }
+    }
+
+    @Test
+    void emptyAndInvalidBiomeSourcesCannotFabricateAnId() {
+        PreviewPlanes planes = new PreviewPlanes(new PreviewPlanes.Bounds(-2, -1, 2, 3), 1);
+        planes.sampleBiomes((x, z) -> fail("Missing columns must not be sampled"));
+        assertTrue(planes.biomeDictionary.isEmpty());
+        assertEquals(0, planes.statistics().get("biomeValidSamples").getAsInt());
+        planes.bytes.get("columnValid")[1] = 1;
+        assertThrows(IllegalArgumentException.class, () -> planes.sampleBiomes((x, z) -> "bad id"));
+        assertThrows(IllegalArgumentException.class, () -> planes.sampleBiomes((x, z) -> null));
+    }
+
+    @Test
     void samplingExceptionsNeverProduceATileReceipt() {
         PreviewPlanes planes = new PreviewPlanes(new PreviewPlanes.Bounds(0, 0, 1, 1), 1);
         assertThrows(IllegalStateException.class, () -> planes.sample((x, z) -> {

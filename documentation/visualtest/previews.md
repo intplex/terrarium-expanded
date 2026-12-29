@@ -1,9 +1,9 @@
 # Previews and maps
 
-`preview` samples the production Earth profile in a standalone JVM. `render`
-verifies stored numeric planes and redraws maps with Python alone. Neither
-creates a Minecraft world. Start with the [setup guide](README.md), then run
-`preview --help` or `render --help` for the full argument list.
+`preview` samples the production Earth profile in a standalone JVM. Use `image`
+to inspect a rectangle or `render` to rebuild a full report. Both read verified
+planes offline. All three commands work without a Minecraft world. Start with
+the [setup guide](README.md).
 
 ## One bounded scene
 
@@ -68,6 +68,50 @@ or a missing legacy lease file defers cleanup. Shared caches and unrecognized
 files are preserved. The cleanup receipt is recorded with the command/batch
 outcome;
 hashes cannot reconstruct removed bytes.
+
+## Region images
+
+For quick visual inspection by an agent or a person, select any rectangle in a
+saved single-scene or regional preview. These examples use the Gibraltar scene
+above. Each export writes one aligned PNG per layer plus `image.json`.
+
+```console
+python scripts/visualtest/cli.py image documentation/visualtest/evidence/preview-a --block-bounds -4000 -28224 -3904 -28128 --scale 6 --layers topography,water,quality --output documentation/visualtest/evidence/coast-a
+python scripts/visualtest/cli.py image documentation/visualtest/evidence/preview-a --bounds -5.50 35.92 -5.30 36.08 --layers topography,biomes --output documentation/visualtest/evidence/strait-a
+python scripts/visualtest/cli.py inspect documentation/visualtest/evidence/preview-a --at -3968 -28192
+```
+
+Read the JSON printed to stdout and open the absolute paths under `images`.
+No Java, web browser, downloads, existing PNGs or viewer assets are required.
+For new areas, run `preview` first. Use `--layers none` there to skip report
+building when you only need these images. Request `biomes` during sampling if
+you will need biome IDs. All other [layers](#map-layers) can be drawn later.
+
+- Omit bounds for the full footprint. Block bounds are half-open. Geographic
+  bounds use west, south, east, north at the parent's zoom. The image covers
+  their intersection with the preview. Disjoint rectangles and selections
+  with no completed tile fail explicitly.
+- The default is one pixel per block. `--scale N` repeats each native block
+  into an N×N square (1–16). Alternatively, `--blocks-per-pixel N` sets minimum
+  overview spacing. Overview spacing increases as needed to fit 1,048,576
+  pixels. Oversized magnifications fail. Historical coarse grids need `render`.
+- Images start at the clipped northwest corner. Pixel `(u,v)` in the first
+  example maps to `X = -4000 + u // 6`, `Z = -28224 + v // 6`. For any export,
+  use `minX + (u // pixelScale) * cellBlocks` and the same rule for Z. Coarse
+  pixels represent whole footprints, clipped at the east and south edges.
+  Confirm a suspected feature with `inspect --at X Z` on the original preview.
+- Read `coverage` and the parent's status. Unfinished tiles, unobserved samples
+  and outside-Earth columns have separate counts. `degradedColumns` is a subset
+  of valid columns. Request `quality` to locate support gaps. At partial sampling,
+  native holes remain transparent and coarse colors are estimates. The PNGs
+  show the surface model, with no decoration, block updates or camera capture.
+
+The manifest records the parent index digest, selected tile receipt hashes,
+seed, zoom, requested and clipped bounds, scale, legends and PNG hashes.
+The exporter verifies all regional owner metadata and reads numeric payloads
+only for tiles intersecting the rectangle and a one-block margin for relief.
+It anchors aggregate pixels to the crop and uses the viewer's original block
+colors and water votes. Relief derivatives retain neighbors beyond the crop.
 
 ## Regional previews
 

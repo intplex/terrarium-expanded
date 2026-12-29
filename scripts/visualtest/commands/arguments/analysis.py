@@ -44,6 +44,7 @@ def register_inspect(commands):
     command = commands.add_parser(
         "inspect",
         help="Query retained previews, changes and probe records offline as JSON",
+        epilog="For terrain PNGs of a block rectangle, use image PREVIEW --block-bounds X0 Z0 X1 Z1 --output DIRECTORY.",
     )
     command.add_argument(
         "bundle",

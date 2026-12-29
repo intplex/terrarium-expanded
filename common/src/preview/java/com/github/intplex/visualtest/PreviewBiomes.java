@@ -121,8 +121,8 @@ public final class PreviewBiomes {
     }
 
     public String idAt(int blockX, int blockZ) {
-        int quartX = Math.floorDiv(blockX, 4);
-        int quartZ = Math.floorDiv(blockZ, 4);
+        int quartX = QuartPos.fromBlock(blockX);
+        int quartZ = QuartPos.fromBlock(blockZ);
         long key = ((long) quartX << 32) ^ (quartZ & 0xffffffffL);
         String cached = cells.get(key);
         if (cached != null) return cached;

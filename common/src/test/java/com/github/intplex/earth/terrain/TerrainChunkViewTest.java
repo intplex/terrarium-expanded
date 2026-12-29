@@ -223,6 +223,8 @@ class TerrainChunkViewTest {
         assertEquals(EarthGenConfig.MIN_TERRAIN_Y, TerrainService.terrainYAtXZ(x, 0));
         assertEquals(EarthGenConfig.MIN_TERRAIN_Y, TerrainService.effectiveSolidTopYAtXZ(x, 0));
         assertEquals(WaterBodyKind.NONE, view.waterBodyKind(x, 0));
+        assertEquals(MappedWaterPolicy.NO_SURFACE_WATER, view.mappedInlandWaterY(x, 0));
+        assertEquals(MappedWaterPolicy.NO_SURFACE_WATER, view.mappedInlandWaterY(x - 1, 0));
         assertFalse(view.oceanAt(x, 0));
         assertFalse(view.sourceWaterDataAvailableAt(x, 0));
         assertFalse(view.sourceWaterPixelKnownAt(x, 0));
@@ -390,7 +392,9 @@ class TerrainChunkViewTest {
                     assertEquals(source.surfaceWaterDataAvailable(), view.sourceWaterDataAvailableAt(x, z));
                     assertEquals(source.surfaceWaterPixelKnown(), view.sourceWaterPixelKnownAt(x, z));
                 }
-                boolean hasInlandWater = view.waterBodyKind(x, z) != WaterBodyKind.NONE;
+                boolean hasInlandWater = TerrainService.inlandWaterKindAtXZ(x, z) != WaterBodyKind.NONE;
+                int expectedHead = hasInlandWater ? TerrainService.inlandWaterSurfaceYAtXZ(x, z) : MappedWaterPolicy.NO_SURFACE_WATER;
+                assertEquals(expectedHead, view.mappedInlandWaterY(x, z), "Original generation lookup must agree with the view");
                 // Original TerrainInvestigationEvidence arithmetic, independently retained as the reference.
                 Integer expectedSurface = view.oceanAt(x, z) && solid < EarthGenConfig.activeSeaLevel() - 1
                     ? EarthGenConfig.activeSeaLevel() - 1 : null;
@@ -405,8 +409,9 @@ class TerrainChunkViewTest {
     }
 
     private static int mappedSurface(TerrainChunkView view, int x, int z) {
+        int inland = view.mappedInlandWaterY(x, z);
         return MappedWaterPolicy.mappedWaterSurfaceY(view.effectiveSolidTopY(x, z), EarthGenConfig.activeSeaLevel(),
-            view.oceanAt(x, z), view.waterBodyKind(x, z) != WaterBodyKind.NONE, view.inlandWaterSurfaceY(x, z));
+            view.oceanAt(x, z), inland != MappedWaterPolicy.NO_SURFACE_WATER, inland);
     }
 
     private static int[] terrainRows(TerrainChunkView view, int minX, int minZ, int maxX, int maxZ) {

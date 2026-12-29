@@ -5,9 +5,13 @@ from __future__ import annotations
 import hashlib
 import struct
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterator
+
+import numpy as np
 
 from visualtest.runtime.files import (
     entry,
@@ -27,39 +31,38 @@ class VerifiedPlane:
     metadata: dict[str, Any]
     samples: int
 
-    def iter_values(self) -> Iterator[int]:
-        """Read one gzip stream with bounded output, exact length and CRC checks."""
-        size, format_string = TYPES[self.metadata["type"]]
-        limit = self.samples * size
-        total = 0
-        checksum = hashlib.sha256()
+    def read_bytes(self) -> bytes:
+        """Verify exactly one gzip member before exposing any decoded data."""
+        limit = self.samples * TYPES[self.metadata["type"]][0]
+        with filesystem_path(self.path).open("rb") as stream:
+            compressed = stream.read(limit + 65536 + 1)
+        if len(compressed) > limit + 65536:
+            raise ValueError("Compressed plane exceeds the bounded payload budget")
         decoder = zlib.decompressobj(wbits=31)
-        pending = b""
         try:
-            with filesystem_path(self.path).open("rb") as stream:
-                for chunk in iter(lambda: stream.read(65536), b""):
-                    checksum.update(chunk)
-                    decoded = decoder.decompress(chunk, limit - total + 1)
-                    total += len(decoded)
-                    if total > limit or decoder.unconsumed_tail:
-                        raise ValueError("Decoded plane exceeds its declared grid")
-                    pending += decoded
-                    complete = len(pending) // size * size
-                    for (value,) in struct.iter_unpack(
-                        format_string, pending[:complete]
-                    ):
-                        yield value
-                    pending = pending[complete:]
-                    if decoder.unused_data:
-                        raise ValueError(
-                            "Plane contains trailing or multiple gzip streams"
-                        )
-            if not decoder.eof or pending or total != limit:
-                raise ValueError("Truncated preview plane or wrong decoded length")
-            if checksum.hexdigest() != self.metadata["sha256"]:
-                raise ValueError("Compressed plane SHA-256 mismatch")
+            decoded = decoder.decompress(compressed, limit + 1)
         except zlib.error as error:
             raise ValueError(f"Invalid gzip preview plane: {self.path.name}") from error
+        if len(decoded) > limit or decoder.unconsumed_tail:
+            raise ValueError("Decoded plane exceeds its declared grid")
+        if decoder.unused_data:
+            raise ValueError("Plane contains trailing or multiple gzip streams")
+        if not decoder.eof or len(decoded) != limit:
+            raise ValueError("Truncated preview plane or wrong decoded length")
+        if hashlib.sha256(compressed).hexdigest() != self.metadata["sha256"]:
+            raise ValueError("Compressed plane SHA-256 mismatch")
+        return decoded
+
+    def read_array(self) -> np.ndarray:
+        """Return a fresh, read-only flat view in the recorded little-endian type."""
+        return np.frombuffer(self.read_bytes(), dtype=TYPES[self.metadata["type"]][1])
+
+    def iter_values(self) -> Iterator[int]:
+        """Yield Python integers for scalar consumers."""
+        for (value,) in struct.iter_unpack(
+            TYPES[self.metadata["type"]][1], self.read_bytes()
+        ):
+            yield value
 
 
 @dataclass(frozen=True)
@@ -81,6 +84,16 @@ class VerifiedTile:
         for z in zs:
             for x in xs:
                 yield x, z
+
+
+def _tile_reader(tile: VerifiedTile) -> Callable[[str], np.ndarray]:
+    # A current tile has 14 base planes and at most two biome planes. Bound
+    # additional historical fields too. No arrays survive verification.
+    @lru_cache(maxsize=16)
+    def read(name: str) -> np.ndarray:
+        return tile.planes[name].read_array()
+
+    return read
 
 
 def verify_tile(root: Path, reference: object) -> VerifiedTile:
@@ -143,16 +156,19 @@ def verify_tile(root: Path, reference: object) -> VerifiedTile:
         if filesystem_path(path).stat().st_size > expected_bytes + 65536:
             raise ValueError("Compressed plane exceeds the bounded payload budget")
         planes[name] = VerifiedPlane(path, metadata, samples)
+    tile = VerifiedTile(receipt, planes)
+    read = _tile_reader(tile)
     for name, plane in planes.items():
         metadata = plane.metadata
-        if metadata.get("role") == "validity":
+        is_mask = metadata.get("role") == "validity"
+        if is_mask:
             if metadata["type"] != "uint8" or metadata.get("codes") != {
                 "0": "unobserved",
                 "1": "valid",
                 "2": "inapplicable",
             }:
                 raise ValueError(f"Unsupported validity codes: {name}")
-            allowed = {0, 1, 2}
+            maximum = 2
             expected_units = "validity-code"
         else:
             validity = metadata.get("validity")
@@ -161,10 +177,10 @@ def verify_tile(root: Path, reference: object) -> VerifiedTile:
                 or planes[validity].metadata.get("role") != "validity"
             ):
                 raise ValueError(f"Missing field validity mask: {name}")
-            allowed = (
-                {0, 1, 2}
+            maximum = (
+                2
                 if name == "waterBodyKind"
-                else {0, 1}
+                else 1
                 if metadata["type"] == "uint8"
                 else None
             )
@@ -187,19 +203,22 @@ def verify_tile(root: Path, reference: object) -> VerifiedTile:
             "2": "RIVER",
         }:
             raise ValueError("Unsupported waterBodyKind code table")
-        values = plane.iter_values()
-        codes = (
-            planes[metadata["validity"]].iter_values()
-            if metadata.get("role") != "validity"
-            else (1 for _ in range(samples))
-        )
-        for value, code in zip(values, codes, strict=True):
-            if code == 1 and allowed is not None and value not in allowed:
+        values = read(name)
+        if maximum is not None:
+            # Only unsigned codes have a maximum. Ignore payloads under
+            # unobserved/inapplicable masks but always validate the masks.
+            invalid = values > maximum
+            if not is_mask:
+                invalid &= read(metadata["validity"]) == 1
+            if np.any(invalid):
                 raise ValueError(f"Invalid enum or mask value in {name}")
-            if name == "biomeId" and code == 1 and value >= len(metadata["dictionary"]):
+        if name == "biomeId":
+            if np.any(
+                (read(metadata["validity"]) == 1)
+                & (values >= len(metadata["dictionary"]))
+            ):
                 raise ValueError("Surface biome dictionary index is out of range")
-    tile = VerifiedTile(receipt, planes)
-    _verify_statistics(tile)
+    _verify_statistics(tile, read)
     return tile
 
 
@@ -231,13 +250,29 @@ def _verify_biome_metadata(fields: dict[str, Any]) -> None:
         )
 
 
-def _verify_statistics(tile: VerifiedTile) -> None:
+def _observed_quarts(tile: VerifiedTile, observed: np.ndarray) -> int:
+    """Count one biome lookup per occupied quart, including clipped edge cells."""
+    xs, zs = tile_axes(tile.receipt)
+    # Sample coordinates increase along each axis, so each quart occupies one
+    # contiguous run. Collapse the mask over each run, even on coarse grids.
+    columns = np.unique(np.asarray(xs) // 4, return_index=True)[1]
+    rows = np.unique(np.asarray(zs) // 4, return_index=True)[1]
+    mask = observed.reshape(len(zs), len(xs))
+    by_column = np.logical_or.reduceat(mask, columns, axis=1)
+    return int(np.count_nonzero(np.logical_or.reduceat(by_column, rows, axis=0)))
+
+
+def _verify_statistics(
+    tile: VerifiedTile, read: Callable[[str], np.ndarray] | None = None
+) -> None:
     statistics = tile.receipt.get("statistics")
     if not isinstance(statistics, dict):
         raise ValueError("Missing preview statistics")
+    if read is None:
+        read = _tile_reader(tile)
     terrain = tile.planes["terrainY"]
-    mask = tile.planes[terrain.metadata["validity"]]
-    valid = sum(value == 1 for value in mask.iter_values())
+    mask = read(terrain.metadata["validity"]) == 1
+    valid = int(np.count_nonzero(mask))
     for key, expected in (
         ("plannedSamples", terrain.samples),
         ("validSamples", valid),
@@ -247,23 +282,12 @@ def _verify_statistics(tile: VerifiedTile) -> None:
             raise ValueError(f"Incorrect preview sample count: {key}")
     if "biomeId" in tile.planes:
         plane = tile.planes["biomeId"]
-        counts = {}
-        quart_cells = set()
-        for value, code, (x, z) in zip(
-            plane.iter_values(),
-            tile.planes[plane.metadata["validity"]].iter_values(),
-            tile.sample_coordinates(),
-            strict=True,
-        ):
-            if code == 1:
-                identifier = plane.metadata["dictionary"][value]
-                counts[identifier] = counts.get(identifier, 0) + 1
-                quart_cells.add((x // 4, z // 4))
-        biome_valid = sum(counts.values())
+        observed = read(plane.metadata["validity"]) == 1
+        biome_valid = int(np.count_nonzero(observed))
         for key, expected in (
             ("biomeValidSamples", biome_valid),
             ("biomeMissingSamples", plane.samples - biome_valid),
-            ("biomeQuartCellsSampled", len(quart_cells)),
+            ("biomeQuartCellsSampled", _observed_quarts(tile, observed)),
         ):
             if key in statistics and (
                 type(statistics[key]) is not int or statistics[key] != expected
@@ -271,6 +295,13 @@ def _verify_statistics(tile: VerifiedTile) -> None:
                 raise ValueError(f"Incorrect surface biome sample count: {key}")
         if "biomeSampleCounts" in statistics:
             recorded = statistics["biomeSampleCounts"]
+            indexes, frequencies = np.unique(
+                read("biomeId")[observed], return_counts=True
+            )
+            counts = {
+                plane.metadata["dictionary"][index]: int(count)
+                for index, count in zip(indexes, frequencies, strict=True)
+            }
             if (
                 not isinstance(recorded, dict)
                 or any(type(value) is not int for value in recorded.values())
@@ -279,23 +310,12 @@ def _verify_statistics(tile: VerifiedTile) -> None:
                 raise ValueError("Incorrect surface biome ID sample counts")
     for name in ("terrainY", "effectiveSolidTopY"):
         plane = tile.planes[name]
-        observed = (
-            value
-            for value, code in zip(
-                plane.iter_values(),
-                tile.planes[plane.metadata["validity"]].iter_values(),
-                strict=True,
-            )
-            if code == 1
-        )
-        low = high = None
-        for value in observed:
-            low = value if low is None else min(low, value)
-            high = value if high is None else max(high, value)
+        heights = read(name)[read(plane.metadata["validity"]) == 1]
+        low = int(heights.min()) if heights.size else None
+        high = int(heights.max()) if heights.size else None
         if statistics.get(name) != {"min": low, "max": high}:
             raise ValueError(f"Incorrect preview height range: {name}")
     integer(statistics.get("degradedSamples"), "degradedSamples", 0, valid)
-    complete = enabled = degraded = 0
     required_support = (
         "waterDataComplete",
         "inlandWaterEnabled",
@@ -303,19 +323,15 @@ def _verify_statistics(tile: VerifiedTile) -> None:
         "sourceWaterPixelKnown",
     )
     if set(required_support) <= tile.planes.keys():
-        rows = zip(
-            mask.iter_values(),
-            *(tile.planes[name].iter_values() for name in required_support),
-            strict=True,
+        water_complete, water_enabled, available, known = (
+            read(name) for name in required_support
         )
-        for code, water_complete, water_enabled, available, known in rows:
-            if code != 1:
-                continue
-            complete += water_complete == 1
-            enabled += water_enabled == 1
-            degraded += water_enabled == 1 and (
-                water_complete == 0 or available == 0 or known == 0
-            )
+        complete = np.count_nonzero(mask & (water_complete == 1))
+        enabled_mask = mask & (water_enabled == 1)
+        enabled = np.count_nonzero(enabled_mask)
+        degraded = np.count_nonzero(
+            enabled_mask & ((water_complete == 0) | (available == 0) | (known == 0))
+        )
         for key, expected in (
             ("degradedSamples", degraded),
             ("waterDataCompleteSamples", complete),

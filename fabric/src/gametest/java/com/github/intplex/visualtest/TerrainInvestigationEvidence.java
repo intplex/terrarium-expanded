@@ -63,7 +63,8 @@ final class TerrainInvestigationEvidence {
         int solid = view.effectiveSolidTopY(x, z);
         boolean ocean = view.oceanAt(x, z);
         WaterBodyKind kind = view.waterBodyKind(x, z);
-        Integer inland = inlandPlacement && kind != WaterBodyKind.NONE ? view.inlandWaterSurfaceY(x, z) : null;
+        int candidate = inlandPlacement ? view.mappedInlandWaterY(x, z) : MappedWaterPolicy.NO_SURFACE_WATER;
+        Integer inland = candidate == MappedWaterPolicy.NO_SURFACE_WATER ? null : candidate;
         Integer surface = mappedWaterSurface(solid, seaLevel, ocean, inland);
         return new MappedColumn(view.terrainY(x, z), solid, ocean, view.inlandWaterInteriorAt(x, z),
             kind.toString(), inland, surface, permittedWaterCeiling(solid, surface, minY, maxY), view.waterDataComplete());

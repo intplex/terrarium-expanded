@@ -28,15 +28,15 @@ def dimensions(width, height, level):
 
 def reduce_delta(x, y, values):
     height, width = values.shape[:2]
-    padded = np.pad(
-        values, ((y % 2, (y + height) % 2), (x % 2, (x + width) % 2), (0, 0))
-    )
-    ph, pw = padded.shape[:2]
-    return (
-        x // 2,
-        y // 2,
-        padded.reshape(ph // 2, 2, pw // 2, 2, values.shape[-1]).sum(axis=(1, 3)),
-    )
+    if (x | y | width | height) & 1:
+        values = np.pad(
+            values, ((y % 2, (y + height) % 2), (x % 2, (x + width) % 2), (0, 0))
+        )
+    # Sum the four child positions directly into one signed parent array.
+    reduced = np.add(values[::2, ::2], values[::2, 1::2], dtype=np.int64)
+    reduced += values[1::2, ::2]
+    reduced += values[1::2, 1::2]
+    return x // 2, y // 2, reduced
 
 
 def _add(store, kind, level, x, y, delta, width, height):
@@ -59,12 +59,11 @@ def _add(store, kind, level, x, y, delta, width, height):
 
 def update_owner(store, kind, window, values, width, height):
     """Replace a native owner's slice; propagate exact signed sums to ancestors."""
+    # Reuse the signed copy as the owner delta. Each intersection is disjoint.
+    delta = values.astype(np.int64)
     if kind not in ("water", "coastline"):
-        values = values.astype(np.int64)
-        values[..., :3] *= values[..., 3:4]
-    x, y, ow, oh = window
-    # Keep one bounded owner delta so shared ancestors are updated only once.
-    delta = np.empty((oh, ow, values.shape[-1]), dtype=np.int64)
+        delta[..., :3] *= delta[..., 3:4]
+    x, y, _, _ = window
     for column, row, (left, top, tw, th) in intersections(window, IMAGE_EDGE):
         shape = (
             min(IMAGE_EDGE, height - row * IMAGE_EDGE),
@@ -76,11 +75,9 @@ def update_owner(store, kind, window, values, width, height):
             top - row * IMAGE_EDGE : top - row * IMAGE_EDGE + th,
             left - column * IMAGE_EDGE : left - column * IMAGE_EDGE + tw,
         ]
-        replacement = values[top - y : top - y + th, left - x : left - x + tw].astype(
-            np.int64
-        )
-        delta[top - y : top - y + th, left - x : left - x + tw] = replacement - target
-        target[:] = replacement
+        change = delta[top - y : top - y + th, left - x : left - x + tw]
+        change -= target
+        target += change
         store.put_array(kind, 0, column, row, current)
     px, py, level = x, y, 0
     while dimensions(width, height, level) != (1, 1):

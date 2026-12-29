@@ -126,12 +126,69 @@ def register_preview(commands):
     command.set_defaults(handler=preview)
 
 
+def register_image(commands):
+    from ..previews import image
+
+    command = commands.add_parser(
+        "image",
+        help="Export a region of a saved block preview as PNGs and JSON offline",
+        description="Inspect any rectangle of a native preview without Java or a browser. "
+        "Omit bounds for the whole preview. Images are north up, with X east and Z south.",
+    )
+    command.add_argument(
+        "preview", type=paths.input_path, help="Saved preview directory"
+    )
+    region = command.add_mutually_exclusive_group()
+    region.add_argument(
+        "--block-bounds",
+        type=int,
+        nargs=4,
+        metavar=("X0", "Z0", "X1", "Z1"),
+        help="Half-open block rectangle clipped to the preview",
+    )
+    region.add_argument(
+        "--bounds",
+        type=float,
+        nargs=4,
+        metavar=("WEST", "SOUTH", "EAST", "NORTH"),
+        help="Geographic rectangle in degrees, projected at the saved Earth zoom",
+    )
+    command.add_argument(
+        "--layers",
+        help="Comma-separated topography (default),height,hillshade,slope,water,water-height,"
+        "coastline,bathymetry,biomes,quality or all. Biomes require retained IDs.",
+    )
+    size = command.add_mutually_exclusive_group()
+    size.add_argument(
+        "--blocks-per-pixel",
+        type=int,
+        choices=(1, 2, 4, 8, 16, 32, 64),
+        default=1,
+        help="Minimum spacing. Increases to fit 1,048,576 image pixels.",
+    )
+    size.add_argument(
+        "--scale",
+        type=int,
+        default=1,
+        metavar="N",
+        help="Magnify each native block to N by N pixels, 1..16 within the pixel budget",
+    )
+    command.add_argument(
+        "--output",
+        type=paths.input_path,
+        required=True,
+        help="New separate directory for aligned PNGs and image.json",
+    )
+    command.set_defaults(handler=image)
+
+
 def register_render(commands):
     from ..previews import render
 
     command = commands.add_parser(
         "render",
         help="Redraw retained maps and an offline layer/coordinate viewer without Java, downloads or Minecraft",
+        epilog="For a region or standalone PNGs without the full viewer, use image --help.",
     )
     command.add_argument(
         "preview", type=paths.input_path, help="Verified preview bundle directory"

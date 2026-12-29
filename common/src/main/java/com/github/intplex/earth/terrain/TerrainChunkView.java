@@ -43,6 +43,16 @@ public interface TerrainChunkView {
     boolean inlandWaterEnabled();
 
     /**
+     * Inland head used by the generation passes and surface previews, or
+     * {@link MappedWaterPolicy#NO_SURFACE_WATER} when no candidate applies.
+     * A candidate still needs a buildable band and physical support for placement.
+     */
+    default int mappedInlandWaterY(int blockX, int blockZ) {
+        return inlandWaterEnabled() && inBounds(blockX, blockZ) && waterBodyKind(blockX, blockZ) != WaterBodyKind.NONE
+            ? inlandWaterSurfaceY(blockX, blockZ) : MappedWaterPolicy.NO_SURFACE_WATER;
+    }
+
+    /**
      * All required water tiles in the builder's observation halo were available.
      * True when analysis is disabled (no required inputs); inspect enabled too.
      * This does not certify that every source pixel is known.

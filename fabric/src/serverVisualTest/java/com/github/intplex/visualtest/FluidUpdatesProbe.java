@@ -3,7 +3,6 @@ package com.github.intplex.visualtest;
 import com.github.intplex.earth.terrain.IncompleteEarthChunk;
 import com.github.intplex.earth.terrain.MappedWaterPolicy;
 import com.github.intplex.earth.terrain.TerrainService;
-import com.github.intplex.earth.terrain.WaterBodyKind;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonNull;
@@ -77,9 +76,9 @@ final class FluidUpdatesProbe implements VerificationSession.Probe {
                 if (!mapped.inBounds(x, z)) model.put(ChunkPos.asLong(x, z), new WorldDiagnostics.FluidModel(null, null, false));
                 else {
                     int bed = mapped.effectiveSolidTopY(x, z);
-                    boolean inland = mapped.inlandWaterEnabled() && mapped.waterBodyKind(x, z) != WaterBodyKind.NONE;
-                    int head = MappedWaterPolicy.mappedWaterSurfaceY(bed, level.getSeaLevel(), mapped.oceanAt(x, z), inland,
-                        inland ? mapped.inlandWaterSurfaceY(x, z) : 0);
+                    int inland = mapped.mappedInlandWaterY(x, z);
+                    int head = MappedWaterPolicy.mappedWaterSurfaceY(bed, level.getSeaLevel(), mapped.oceanAt(x, z),
+                        inland != MappedWaterPolicy.NO_SURFACE_WATER, inland);
                     model.put(ChunkPos.asLong(x, z), new WorldDiagnostics.FluidModel(bed,
                         head == MappedWaterPolicy.NO_SURFACE_WATER ? null : head, mapped.waterDataComplete()));
                 }

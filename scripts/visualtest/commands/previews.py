@@ -194,6 +194,24 @@ def preview(args: argparse.Namespace) -> int:
     )
 
 
+def image(args: argparse.Namespace) -> int:
+    import json
+
+    from visualtest.maps.region_image import export_images
+
+    result = export_images(
+        args.preview,
+        args.output,
+        args.layers,
+        block_bounds=args.block_bounds,
+        geographic_bounds=args.bounds,
+        minimum_spacing=args.blocks_per_pixel,
+        scale=args.scale,
+    )
+    print(json.dumps(result, allow_nan=False))
+    return 0
+
+
 def render(args: argparse.Namespace) -> int:
     """Render retained verified planes without invoking a terrain producer."""
     from visualtest.previews.controller import execute_render

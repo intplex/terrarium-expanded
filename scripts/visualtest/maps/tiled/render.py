@@ -69,10 +69,12 @@ def render_native(source, owner, arrays, data, names):
     shades = slopes = np.full(data.ground.shape, np.nan)
     if any(name in ("topography", "hillshade", "slope") for name in names):
         dx, dz = _gradients(source, owner, data.ground)
-        shades = np.maximum(
-            0, (0.5 * dx + np.sqrt(0.5) + 0.5 * dz) / np.sqrt(dx * dx + 1 + dz * dz)
-        )
-        slopes = np.degrees(np.arctan(np.hypot(dx, dz)))
+        if "topography" in names or "hillshade" in names:
+            shades = np.maximum(
+                0, (0.5 * dx + np.sqrt(0.5) + 0.5 * dz) / np.sqrt(dx * dx + 1 + dz * dz)
+            )
+        if "slope" in names:
+            slopes = np.degrees(np.arctan(np.hypot(dx, dz)))
     results, legends, classes, coverages = {}, {}, {}, {}
     overlays = source.plan.get("renderOptions", {}).get("uncertaintyOverlay", True)
     flags = (
@@ -177,6 +179,13 @@ def render_native(source, owner, arrays, data, names):
                 str(bit): int(np.count_nonzero((flags & bit != 0) & observed))
                 for bit in UNCERTAINTY_FLAGS
             }
+    if source.plan.get("samplePercent", 100) < 100:
+        unselected = arrays["columnValid"] == 0
+        count = int(np.count_nonzero(unselected))
+        for image in results.values():
+            image[unselected] = 0
+        for values in coverages.values():
+            values["unselectedSamples"] = count
     for name, legend in legends.items():
         legend.pop("data", None)
         legend.pop("report", None)

@@ -43,12 +43,13 @@ public final class InlandWaterChunkPostProcessor {
 
     /** Keep complete-lake cave openings dry through both NOISE and CARVERS. */
     public static void fillChunkBeforeFeatures(ChunkAccess chunkAccess) {
+        TerrainChunkView view = terrainView(chunkAccess);
         fillChunkBeforeFeatures(
             chunkAccess,
-            InlandWaterChunkPostProcessor::mappedWaterSurfaceAt,
-            TerrainService::effectiveSolidTopYAtXZ,
-            TerrainService::isInlandWaterInteriorAtXZ,
-            TerrainService::inlandWaterKindAtXZ
+            view::mappedInlandWaterY,
+            view::effectiveSolidTopY,
+            view::inlandWaterInteriorAt,
+            view::waterBodyKind
         );
     }
 
@@ -75,15 +76,16 @@ public final class InlandWaterChunkPostProcessor {
 
     /** Infill certified lake caves after nearby decoration, before light calculation. */
     public static void infillCompleteLakeCavesBeforeLighting(ChunkAccess chunkAccess) {
-        if (!isFreshChunkBeforeLighting(chunkAccess)) {
+        if (!isFreshChunkBeforeLighting(chunkAccess) || !TerrainService.waterInfillEnabled()) {
             return;
         }
+        TerrainChunkView view = terrainView(chunkAccess);
         infillCompleteLakeCavesBeforeLighting(
-            chunkAccess, TerrainService.waterInfillEnabled(),
-            InlandWaterChunkPostProcessor::mappedWaterSurfaceAt,
-            TerrainService::effectiveSolidTopYAtXZ,
-            TerrainService::isInlandWaterInteriorAtXZ,
-            TerrainService::inlandWaterKindAtXZ
+            chunkAccess, true,
+            view::mappedInlandWaterY,
+            view::effectiveSolidTopY,
+            view::inlandWaterInteriorAt,
+            view::waterBodyKind
         );
     }
 
@@ -231,10 +233,11 @@ public final class InlandWaterChunkPostProcessor {
         if (!TerrainService.waterInfillEnabled()) {
             return;
         }
+        TerrainChunkView view = terrainView(chunkAccess);
         infillShallowBedsAfterCarvers(
             chunkAccess, true,
-            InlandWaterChunkPostProcessor::mappedWaterSurfaceAt,
-            TerrainService::effectiveSolidTopYAtXZ,
+            view::mappedInlandWaterY,
+            view::effectiveSolidTopY,
             TerrainService::hasRawShallowWaterSupportAtXZ
         );
     }
@@ -312,11 +315,12 @@ public final class InlandWaterChunkPostProcessor {
     }
 
     public static void scheduleFluidUpdates(ChunkAccess chunkAccess) {
+        TerrainChunkView view = terrainView(chunkAccess);
         scheduleFluidUpdates(
             chunkAccess,
-            InlandWaterChunkPostProcessor::mappedWaterSurfaceAt,
-            TerrainService::effectiveSolidTopYAtXZ,
-            TerrainService::isInlandWaterInteriorAtXZ
+            view::mappedInlandWaterY,
+            view::effectiveSolidTopY,
+            view::inlandWaterInteriorAt
         );
     }
 
@@ -418,8 +422,7 @@ public final class InlandWaterChunkPostProcessor {
             && state.getCollisionShape(chunkAccess, pos).isEmpty());
     }
 
-    private static int mappedWaterSurfaceAt(int blockX, int blockZ) {
-        return TerrainService.inlandWaterKindAtXZ(blockX, blockZ) == WaterBodyKind.NONE
-            ? NO_SURFACE_WATER : TerrainService.inlandWaterSurfaceYAtXZ(blockX, blockZ);
+    private static TerrainChunkView terrainView(ChunkAccess chunk) {
+        return TerrainService.chunkViewAt(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ());
     }
 }

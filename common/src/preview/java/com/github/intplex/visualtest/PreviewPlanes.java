@@ -4,20 +4,29 @@ import com.github.intplex.earth.terrain.MappedWaterPolicy;
 import com.github.intplex.earth.terrain.TerrainChunkView;
 import com.github.intplex.earth.terrain.WaterBodyKind;
 import com.google.gson.JsonObject;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 import java.util.TreeMap;
-import java.util.function.BiFunction;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.regex.Pattern;
+import net.minecraft.core.QuartPos;
 
 /** Bounded retained grid. Snapshot layout never escapes into the image row layout. */
 final class PreviewPlanes {
+    private static final Pattern BIOME_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
+
     @FunctionalInterface
     interface ChunkSource {
         TerrainChunkView acquire(int x, int z);
+    }
+
+    @FunctionalInterface
+    interface SurfaceBiomeSource {
+        String idAt(int x, int z);
     }
 
     record Bounds(int minX, int minZ, int maxXExclusive, int maxZExclusive) {
@@ -65,28 +74,51 @@ final class PreviewPlanes {
     List<String> biomeDictionary;
     int biomeQuartCellsSampled;
 
-    void sampleBiomes(BiFunction<Integer, Integer, String> source) {
-        String[] ids = new String[width * height];
+    void sampleBiomes(SurfaceBiomeSource source) {
+        byte[] columns = bytes.get("columnValid");
+        int[] indexes = new int[columns.length];
+        byte[] validity = new byte[columns.length];
         TreeMap<String, Integer> dictionary = new TreeMap<>();
-        byte[] validity = new byte[ids.length];
+        // Resolve only the first observed column in each Minecraft quart. Keep one
+        // quart row so clipped and sparse grids preserve row-major source order.
+        int firstQuartX = QuartPos.fromBlock(sampleX(0));
+        int[] quartRow = new int[QuartPos.fromBlock(sampleX(width - 1)) - firstQuartX + 1];
+        int previousQuartZ = Integer.MIN_VALUE;
         for (int v = 0; v < height; v++) {
             if (Thread.currentThread().isInterrupted()) throw new CancellationException("Preview biome sampling cancelled");
+            int z = sampleZ(v);
+            int quartZ = QuartPos.fromBlock(z);
+            if (quartZ != previousQuartZ) {
+                Arrays.fill(quartRow, 0);
+                previousQuartZ = quartZ;
+            }
             for (int u = 0; u < width; u++) {
                 int index = v * width + u;
-                if (bytes.get("columnValid")[index] != 1) continue;
-                String id = source.apply(sampleX(u), sampleZ(v));
-                if (id == null || !id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+")) {
-                    throw new IllegalArgumentException("Invalid surface biome registry ID at x=" + sampleX(u) + " z=" + sampleZ(v) + ": " + id);
+                if (columns[index] != 1) continue;
+                int x = sampleX(u);
+                int slot = QuartPos.fromBlock(x) - firstQuartX;
+                if (quartRow[slot] == 0) {
+                    String id = source.idAt(x, z);
+                    Integer code = id == null ? null : dictionary.get(id);
+                    if (code == null) {
+                        if (id == null || !BIOME_ID.matcher(id).matches()) {
+                            throw new IllegalArgumentException("Invalid surface biome registry ID at x=" + x + " z=" + z + ": " + id);
+                        }
+                        code = dictionary.size() + 1;
+                        dictionary.put(id, code);
+                    }
+                    quartRow[slot] = code;
                 }
-                ids[index] = id;
-                dictionary.put(id, 0);
+                indexes[index] = quartRow[slot];
                 validity[index] = 1;
             }
         }
+        // Remap first-seen codes to the stable sorted dictionary. Zero remains
+        // the ignored payload for missing columns, even with an empty dictionary.
         biomeDictionary = List.copyOf(dictionary.keySet());
-        for (int i = 0; i < biomeDictionary.size(); i++) dictionary.put(biomeDictionary.get(i), i);
-        int[] indexes = new int[ids.length];
-        for (int i = 0; i < ids.length; i++) if (validity[i] == 1) indexes[i] = dictionary.get(ids[i]);
+        int[] sorted = new int[biomeDictionary.size() + 1];
+        for (int i = 0; i < biomeDictionary.size(); i++) sorted[dictionary.get(biomeDictionary.get(i))] = i;
+        for (int i = 0; i < indexes.length; i++) indexes[i] = sorted[indexes[i]];
         integers.put("biomeId", indexes);
         bytes.put("biomeIdValid", validity);
     }
@@ -305,12 +337,12 @@ final class PreviewPlanes {
         int bed = snapshot.effectiveSolidTopY(x, z);
         boolean ocean = snapshot.oceanAt(x, z);
         WaterBodyKind kind = snapshot.waterBodyKind(x, z);
-        boolean inland = snapshot.inlandWaterEnabled() && kind != WaterBodyKind.NONE;
-        int head = inland ? snapshot.inlandWaterSurfaceY(x, z) : 0;
+        int head = snapshot.mappedInlandWaterY(x, z);
+        boolean inland = head != MappedWaterPolicy.NO_SURFACE_WATER;
         int surface = MappedWaterPolicy.mappedWaterSurfaceY(bed, seaLevel, ocean, inland, head);
         integers.get("terrainY")[index] = terrain;
         integers.get("effectiveSolidTopY")[index] = bed;
-        integers.get("inlandWaterY")[index] = head;
+        integers.get("inlandWaterY")[index] = inland ? head : 0;
         integers.get("mappedWaterSurfaceY")[index] = surface == MappedWaterPolicy.NO_SURFACE_WATER ? 0 : surface;
         bytes.get("inlandWaterYValid")[index] = (byte) (inland ? 1 : 2);
         bytes.get("mappedWaterSurfaceYValid")[index] = (byte) (surface == MappedWaterPolicy.NO_SURFACE_WATER ? 2 : 1);
@@ -362,17 +394,19 @@ final class PreviewPlanes {
         result.add("effectiveSolidTopY", range("effectiveSolidTopY"));
         if (biomeDictionary != null) {
             int biomeValid = 0;
-            TreeMap<String, Integer> counts = new TreeMap<>();
-            for (int i = 0; i < width * height; i++) {
-                if (bytes.get("biomeIdValid")[i] != 1) continue;
+            int[] counts = new int[biomeDictionary.size()];
+            int[] indexes = integers.get("biomeId");
+            byte[] validity = bytes.get("biomeIdValid");
+            for (int i = 0; i < indexes.length; i++) {
+                if (validity[i] != 1) continue;
                 biomeValid++;
-                counts.merge(biomeDictionary.get(integers.get("biomeId")[i]), 1, Integer::sum);
+                counts[indexes[i]]++;
             }
             result.addProperty("biomeValidSamples", biomeValid);
             result.addProperty("biomeMissingSamples", width * height - biomeValid);
             result.addProperty("biomeQuartCellsSampled", biomeQuartCellsSampled);
             JsonObject countJson = new JsonObject();
-            counts.forEach(countJson::addProperty);
+            for (int i = 0; i < counts.length; i++) countJson.addProperty(biomeDictionary.get(i), counts[i]);
             result.add("biomeSampleCounts", countJson);
         }
         return result;

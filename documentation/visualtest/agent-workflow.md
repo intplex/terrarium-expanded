@@ -17,8 +17,12 @@ according to the evidence needed. The public entry point is
    samples and pending holes remain gaps. Use actual Squaremap surveys when the
    question needs generated surface appearance. Inspect existing overview/native
    layer PNGs or bounded retained-data figures directly, recording bounds and
-   scale. Reserve browser automation for viewer loading, navigation or zoom
-   issues. Initial in-game screenshots are opt-in.
+   scale. For an arbitrary rectangle, use [`image`](previews.md#region-images)
+   with `--block-bounds` or `--bounds`, then open the paths in the JSON
+   `images` object directly. Check `coverage`, `samplePercent` and the clipped
+   `blockBounds` before interpreting colors. A numeric-only preview works too.
+   Reserve browser automation for viewer loading, navigation or zoom issues.
+   Initial in-game screenshots are opt-in.
 3. **Measure before interpreting.** Query exact retained coordinates with `inspect`;
    rank leads with their eligible sample/pair denominators. Refine coarse locations
    before selecting probes. Separate source metres, refined terrain, mapped water,

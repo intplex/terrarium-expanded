@@ -10,6 +10,7 @@ or fluid simulation. Reserve the graphical client for requested camera views.
 | --- | --- | --- |
 | Sample terrain and make maps without a world | `preview` | [Previews and maps](previews.md) |
 | Plan a large area and resume bounded sampling | `preview --plan-only`, `preview --resume` | [Regional previews](previews.md#regional-previews) |
+| Inspect a rectangle as aligned PNGs, no browser required | `image` | [Region images](previews.md#region-images) |
 | Redraw stored numbers offline | `render` | [Map layers and viewer](previews.md#map-layers) |
 | Query samples, find changes or check model parity | `inspect`, `compare`, `parity` | [Offline analysis](analysis.md) |
 | Measure selected generated blocks | `verify` | [Minecraft verification](verification.md) |
@@ -68,6 +69,7 @@ environment.
 ```console
 visualtest status
 visualtest preview --scenario gibraltar-z10-vanilla --blocks-per-pixel 4 --layers topography,water,biomes,quality --output documentation/visualtest/evidence/preview-a
+visualtest image documentation/visualtest/evidence/preview-a --block-bounds -4000 -28224 -3904 -28128 --scale 6 --layers topography,water,quality --output documentation/visualtest/evidence/coast-a
 visualtest inspect documentation/visualtest/evidence/preview-a
 visualtest inspect documentation/visualtest/evidence/preview-a --rank height-step --limit 3
 ```

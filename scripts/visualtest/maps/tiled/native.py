@@ -21,60 +21,27 @@ class Owner:
     tile: Any
 
 
-class NativeSource:
-    def __init__(self, output, plan, records, tiles=None):
-        self.output, self.plan = output, plan
-        self.width, self.height = plan["grid"]["width"], plan["grid"]["height"]
-        self.owners, self.by_grid = {}, {}
-        planned = {value["id"]: value for value in plan["tiles"]}
-        for record in records:
-            identifier = record["id"]
-            if tiles is not None:
-                tile = tiles[identifier]
-            else:
-                root = local_path(output, record["request"]["path"]).parent
-                _, tile = load_produced_tile(root)
-            window = tile.receipt["sampleWindow"]
-            rectangle = (
-                window["minColumn"],
-                window["minRow"],
-                window["maxColumnExclusive"] - window["minColumn"],
-                window["maxRowExclusive"] - window["minRow"],
-            )
-            owner = Owner(identifier, rectangle, record, tile)
-            self.owners[identifier] = owner
-            self.by_grid[
-                (planned[identifier]["gridX"], planned[identifier]["gridZ"])
-            ] = owner
+def rectangle_for(window):
+    return (
+        window["minColumn"],
+        window["minRow"],
+        window["maxColumnExclusive"] - window["minColumn"],
+        window["maxRowExclusive"] - window["minRow"],
+    )
+
+
+class HeightSource:
+    """Compute derivatives against the parent grid, even for clipped windows."""
+
+    def __init__(self, grid):
+        self.width, self.height = grid["width"], grid["height"]
         self.heights = OrderedDict()
-        self.peak_native_bytes = 0
 
-    def plane(self, owner, name):
-        plane = owner.tile.planes[name]
-        dtype = np.dtype(DTYPES[plane.metadata["type"]])
-        width, height = owner.window[2:]
-        length = width * height * dtype.itemsize
-        with gzip.open(filesystem_path(plane.path), "rb") as stream:
-            data = stream.read(length + 1)
-        if len(data) != length:
-            raise ValueError(f"Native plane does not match its owner: {name}")
-        return np.frombuffer(data, dtype=dtype).reshape(height, width)
+    def at(self, column, row) -> Owner | None:
+        raise NotImplementedError
 
-    def arrays(self, owner):
-        result = {name: self.plane(owner, name) for name in owner.tile.planes}
-        self.peak_native_bytes = max(
-            self.peak_native_bytes, sum(value.nbytes for value in result.values())
-        )
-        return result
-
-    def at(self, column, row):
-        if not 0 <= column < self.width or not 0 <= row < self.height:
-            return None
-        bounds, aligned = self.plan["blockBounds"], self.plan["alignedBlockBounds"]
-        edge = self.plan["tileBlocks"]
-        grid_x = (bounds["minX"] + column - aligned["minX"]) // edge
-        grid_z = (bounds["minZ"] + row - aligned["minZ"]) // edge
-        return self.by_grid.get((grid_x, grid_z))
+    def plane(self, owner, name) -> np.ndarray:
+        raise NotImplementedError
 
     def height_values(self, owner):
         if owner.id in self.heights:
@@ -117,6 +84,55 @@ class NativeSource:
                 else ground[row, -1]
             )
         return result
+
+
+class NativeSource(HeightSource):
+    def __init__(self, output, plan, records, tiles=None):
+        self.output, self.plan = output, plan
+        super().__init__(plan["grid"])
+        self.owners, self.by_grid = {}, {}
+        planned = {value["id"]: value for value in plan["tiles"]}
+        for record in records:
+            identifier = record["id"]
+            if tiles is not None:
+                tile = tiles[identifier]
+            else:
+                root = local_path(output, record["request"]["path"]).parent
+                _, tile = load_produced_tile(root)
+            rectangle = rectangle_for(tile.receipt["sampleWindow"])
+            owner = Owner(identifier, rectangle, record, tile)
+            self.owners[identifier] = owner
+            self.by_grid[
+                (planned[identifier]["gridX"], planned[identifier]["gridZ"])
+            ] = owner
+        self.peak_native_bytes = 0
+
+    def plane(self, owner, name):
+        plane = owner.tile.planes[name]
+        dtype = np.dtype(DTYPES[plane.metadata["type"]])
+        width, height = owner.window[2:]
+        length = width * height * dtype.itemsize
+        with gzip.open(filesystem_path(plane.path), "rb") as stream:
+            data = stream.read(length + 1)
+        if len(data) != length:
+            raise ValueError(f"Native plane does not match its owner: {name}")
+        return np.frombuffer(data, dtype=dtype).reshape(height, width)
+
+    def arrays(self, owner):
+        result = {name: self.plane(owner, name) for name in owner.tile.planes}
+        self.peak_native_bytes = max(
+            self.peak_native_bytes, sum(value.nbytes for value in result.values())
+        )
+        return result
+
+    def at(self, column, row):
+        if not 0 <= column < self.width or not 0 <= row < self.height:
+            return None
+        bounds, aligned = self.plan["blockBounds"], self.plan["alignedBlockBounds"]
+        edge = self.plan["tileBlocks"]
+        grid_x = (bounds["minX"] + column - aligned["minX"]) // edge
+        grid_z = (bounds["minZ"] + row - aligned["minZ"]) // edge
+        return self.by_grid.get((grid_x, grid_z))
 
     def signature(self, owner):
         x, z, width, height = owner.window

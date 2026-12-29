@@ -55,13 +55,6 @@ def publish_tiled_region(
                     rgba, legends, classes, coverage = render_native(
                         source, owner, arrays, fields, plan["layers"]
                     )
-                if sampled:
-                    for image in rgba.values():
-                        image[arrays["columnValid"] == 0] = 0
-                    for values in coverage.values():
-                        values["unselectedSamples"] = int(
-                            np.count_nonzero(arrays["columnValid"] == 0)
-                        )
                 if "biomes" in legends:
                     coverage["biomeSwatches"] = legends["biomes"].get("swatches", [])
                 with store.db:
