@@ -189,7 +189,7 @@ public final class OceanBathymetryRecovery {
         InterpolationClamp clamp,
         RecoverySampleCache cache
     ) {
-        if (sourceZoom > worldZoom) {
+        if (sourceZoom > worldZoom && clamp == InterpolationClamp.OCEAN_ONLY) {
             return OptionalDouble.empty();
         }
         Optional<BilinearGeometry> geometry = bilinearGeometry(blockX, blockZ, worldZoom, sourceZoom);
@@ -198,6 +198,11 @@ public final class OceanBathymetryRecovery {
         }
 
         BilinearGeometry sampleGeometry = geometry.get();
+        if (sourceZoom > worldZoom) {
+            // Index-aligned finer grids land exactly on one source sample;
+            // the other bilinear corners have zero interpolation weight.
+            return sampleSourceGlobalPixelMeters(sampleGeometry.key().x0(), sampleGeometry.key().y0(), sampler);
+        }
         NeighborhoodSamples samples = sampleNeighborhoodMeters(sampleGeometry.key(), sampler, cache);
         if (samples == null) {
             return OptionalDouble.empty();
@@ -255,6 +260,10 @@ public final class OceanBathymetryRecovery {
         RecoverySampleCache cache
     ) {
         for (int sourceZoom : SOURCE_ZOOM_CHAIN) {
+            if (sourceZoom > worldZoom) {
+                recordRecoverySourceUnavailable(sourceZoom);
+                continue;
+            }
             Optional<BilinearGeometry> geometry = bilinearGeometry(blockX, blockZ, worldZoom, sourceZoom);
             if (geometry.isEmpty()) {
                 recordRecoverySourceUnavailable(sourceZoom);
@@ -288,9 +297,6 @@ public final class OceanBathymetryRecovery {
     }
 
     private static Optional<BilinearGeometry> bilinearGeometry(int blockX, int blockZ, int worldZoom, int sourceZoom) {
-        if (sourceZoom > worldZoom) {
-            return Optional.empty();
-        }
         int validatedSourceZoom = TerrainSourceZoom.validate(sourceZoom);
 
         Optional<EarthGenConfig.TileSamplePoint> highZoomSample = EarthGenConfig.projectBlockToTerrainTile(blockX, blockZ, worldZoom);

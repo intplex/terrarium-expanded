@@ -219,6 +219,44 @@ class BadTerrainTileRegistryTest {
     }
 
     @Test
+    void arcticOffshoreCoverageIncludesPlateausAndBothSidesOfFormerClipEdges(@TempDir Path tempDir) throws IOException {
+        BadTerrainTileRegistry.initialize(prepareGameDir(tempDir));
+        int[][] centers = {{-13308, -29503}, {-11787, -26759}, {-12459, -25504}};
+        for (int zoom = 8; zoom <= 12; zoom++) {
+            int scale = 1 << (zoom - 8);
+            for (int[] center : centers) for (int dz = -256; dz <= 256; dz += 64) {
+                for (int dx = -256; dx <= 256; dx += 64) {
+                    int x = (center[0] + dx) * scale, z = (center[1] + dz) * scale;
+                    assertEquals(6, BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, x, z).orElseThrow(),
+                        "Offshore coverage must not stop at a former hand-traced edge: zoom=" + zoom + " x=" + x + " z=" + z);
+                }
+            }
+        }
+    }
+
+    @Test
+    void arcticEnvelopeKeepsExplicitOuterLimitsAndOtherBathymetryRules(@TempDir Path tempDir) throws IOException {
+        BadTerrainTileRegistry.initialize(prepareGameDir(tempDir));
+        double[][] inside = {{75, -144.9}, {75, -45.1}, {65.1, -90}, {85, -90}, {73, -98},
+            {83.10, -74.23}, {80.638, -66.823}}; // Ward Hunt and Franklin islands remain mask-controlled.
+        double[][] outside = {{75, -145.1}, {75, -44.9}, {64.9, -90}, {85.051, -90}, {45, -62}};
+        for (int zoom = 8; zoom <= 12; zoom++) {
+            for (double[] coordinates : inside) {
+                var point = EarthGenConfig.geoToBlock(coordinates[0], coordinates[1], zoom).orElseThrow();
+                assertEquals(6, BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, point.x(), point.z()).orElseThrow());
+            }
+            for (double[] coordinates : outside) {
+                var point = EarthGenConfig.geoToBlock(coordinates[0], coordinates[1], zoom).orElseThrow();
+                assertTrue(BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, point.x(), point.z()).isEmpty());
+            }
+        }
+        assertEquals(8, BadTerrainTileRegistry.sourceZoomFor(9, new TileKey(306, 200)).orElseThrow());
+        var eastCoast = EarthGenConfig.geoToBlock(45.5, -62.0, 8).orElseThrow();
+        TileKey tile = EarthGenConfig.projectBlockToTerrainTile(eastCoast.x(), eastCoast.z(), 8).orElseThrow().tileKey();
+        assertEquals(7, BadTerrainTileRegistry.sourceZoomFor(8, tile).orElseThrow());
+    }
+
+    @Test
     void externalZoomSevenRuleOverridesBundledZoomEightInRuntimeIndex(@TempDir Path tempDir) throws IOException {
         Path gameDir = prepareGameDir(tempDir);
         Files.writeString(

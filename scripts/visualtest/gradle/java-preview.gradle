@@ -123,4 +123,8 @@ def previewConfigurationTest = tasks.register('javaPreviewConfigurationTest') {
         logger.lifecycle('Java preview configuration: standalone Java, headless AWT, isolated task graph and non-shipping sources verified')
     }
 }
-tasks.named('test') { dependsOn previewConfigurationTest }
+tasks.named('test') {
+    dependsOn previewConfigurationTest
+    // Rebuild the isolated-process test classpath from the current Gradle model on every run.
+    doFirst { systemProperty 'terrarium.previewTestClasspath', sourceSets.test.runtimeClasspath.asPath }
+}

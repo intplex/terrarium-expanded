@@ -108,6 +108,26 @@ class TerrainServicesRuntimeContextTest {
     }
 
     @Test
+    void coastlineLandRecoverySourcesShareTheBudgetAndPerformNoStartupDownloads() throws IOException {
+        TerrainServices.bootstrap(tempDir);
+        EarthRuntimeServices services = TerrainServices.requireContext().services();
+        long recoveryBytes = TerrainServices.runtimeConfig().tileBudgetBytes() / 9L * 2L;
+        long allocated = services.coastline().maxWeightBytes();
+        for (int zoom = 6; zoom <= EarthGenConfig.MAX_ZOOM; zoom++) {
+            if (zoom == 8) continue;
+            TerrariumTileService source = services.terrainSourceTileService(zoom);
+            assertNotNull(source);
+            allocated += source.configuredMemoryCacheMaxWeightBytes();
+            assertEquals(0, source.currentMemoryCacheWeightBytes());
+        }
+        assertEquals(recoveryBytes, allocated);
+        assertNull(services.recoveryTileService(), "Provisioning finer land data must not enable automatic ocean recovery");
+        try (var files = Files.walk(tempDir)) {
+            assertTrue(files.noneMatch(path -> path.getFileName().toString().endsWith(".png")));
+        }
+    }
+
+    @Test
     void zoomSwitchRebuildsRuntimeServices() {
         TerrainServices.bootstrap(tempDir);
         EarthRuntimeContext initial = TerrainServices.requireContext();
@@ -337,6 +357,7 @@ class TerrainServicesRuntimeContextTest {
             recoveryBudget,
             sourceZoomTen.configuredMemoryCacheMaxWeightBytes() + sourceZoomEight.configuredMemoryCacheMaxWeightBytes()
                 + sourceZoomSeven.configuredMemoryCacheMaxWeightBytes() + sourceZoomSix.configuredMemoryCacheMaxWeightBytes()
+                + context.services().terrainSourceTileService(12).configuredMemoryCacheMaxWeightBytes()
                 + context.services().coastline().maxWeightBytes()
         );
         assertEquals(31, sourceZoomTen.configuredMemoryCacheTtlSeconds());

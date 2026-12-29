@@ -3,6 +3,7 @@
 import contextlib
 import gzip
 import io
+import json
 import struct
 import tempfile
 import unittest
@@ -423,7 +424,17 @@ class RegionalRenderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incompatible runtime or resource"):
             bundle.read_regional_preview(self.root)
 
-    def set_source_version(self, index, tile_number, source_hash):
+    def set_source_version(
+        self,
+        index,
+        tile_number,
+        source_hash,
+        *,
+        dataset="terrain",
+        provider="https://example.test",
+        zoom=8,
+        resource="same-tile",
+    ):
         attempt = self.root / "split" / str(tile_number)
         result_path = attempt / "worker-result.json"
         result = bundle.read_json(result_path)
@@ -439,10 +450,10 @@ class RegionalRenderTests(unittest.TestCase):
             records=[
                 dict(
                     id="source",
-                    dataset="terrain",
-                    provider="https://example.test",
-                    zoom=8,
-                    resource="same-tile",
+                    dataset=dataset,
+                    provider=provider,
+                    zoom=zoom,
+                    resource=resource,
                     observations=1,
                     versions=[dict(sha256=source_hash, bytes=100)],
                     changedBytes=False,
@@ -474,6 +485,59 @@ class RegionalRenderTests(unittest.TestCase):
         self.set_source_version(index, 1, "b" * 64)
         with self.assertRaisesRegex(ValueError, "mixed consumed source"):
             bundle.read_regional_preview(self.root)
+
+    def test_derived_rule_cache_versions_do_not_block_region_reader_or_public_query(
+        self,
+    ):
+        from visualtest.commands.entrypoint import main
+
+        index, _ = self.published_region()
+        descriptor = dict(
+            dataset="recovery-registry-cache",
+            provider="local-file:",
+            zoom=-1,
+            resource="registry-resolved-cache",
+        )
+        self.set_source_version(index, 0, "a" * 64, **descriptor)
+        self.set_source_version(index, 1, "b" * 64, **descriptor)
+        self.assertEqual(4, len(bundle.read_regional_preview(self.root)[1]))
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            code = main(
+                [
+                    "inspect",
+                    str(self.root),
+                    "--at",
+                    "-19",
+                    "-17",
+                    "--fields",
+                    "terrainY,oceanMask",
+                ]
+            )
+        self.assertEqual(0, code, stdout.getvalue())
+        self.assertEqual("observed", json.loads(stdout.getvalue())["status"])
+
+    def test_real_terrain_coast_water_and_rules_versions_still_block_queries(self):
+        from visualtest.commands.entrypoint import main
+
+        index, _ = self.published_region()
+        for dataset in (
+            "terrarium",
+            "osm-coastline-mask",
+            "surface-water",
+            "recovery-rules",
+        ):
+            with self.subTest(dataset=dataset):
+                self.set_source_version(index, 0, "a" * 64, dataset=dataset)
+                self.set_source_version(index, 1, "b" * 64, dataset=dataset)
+                with self.assertRaisesRegex(ValueError, "mixed consumed source"):
+                    bundle.read_regional_preview(self.root)
+                with (
+                    contextlib.redirect_stdout(io.StringIO()),
+                    contextlib.redirect_stderr(io.StringIO()),
+                ):
+                    self.assertEqual(
+                        1, main(["inspect", str(self.root), "--at", "-19", "-17"])
+                    )
 
     def test_regional_reader_rejects_duplicate_owners_and_changed_effective_profile(
         self,

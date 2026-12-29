@@ -56,24 +56,18 @@ def _render(
             root / "owner.json",
             {"schemaVersion": 1, "kind": "preview-derived-owner", "id": plan["id"]},
         )
-        rendered = {}
         with timing.phase("mapRendering"):
-            for name in plan["layers"]:
-                with timing.phase("map." + name):
-                    rendered.update(
-                        render_regional_layers(
-                            list(verified.values()),
-                            root / "images",
-                            (name,),
-                            plan["blockBounds"],
-                            map_details=plan.get("renderOptions", {}).get(
-                                "mapDetails", "all"
-                            ),
-                            uncertainty_overlay=plan.get("renderOptions", {}).get(
-                                "uncertaintyOverlay", True
-                            ),
-                        )
-                    )
+            rendered = render_regional_layers(
+                list(verified.values()),
+                root / "images",
+                tuple(plan["layers"]),
+                plan["blockBounds"],
+                map_details=plan.get("renderOptions", {}).get("mapDetails", "all"),
+                uncertainty_overlay=plan.get("renderOptions", {}).get(
+                    "uncertaintyOverlay", True
+                ),
+                timing=timing,
+            )
         layers = _layer_records(rendered, output)
         with timing.phase("viewer"):
             viewer = write_viewer(

@@ -254,7 +254,11 @@ def read_regional_preview(root: Path) -> tuple[dict[str, Any], list[VerifiedTile
             )
         resource_identity = identity
         if tile.quality:
+            from visualtest.previews.source_quality import is_derived_registry_cache
+
             for record in tile.quality["generationInventory"]["inventory"]["records"]:
+                if is_derived_registry_cache(record):
+                    continue
                 key = tuple(
                     record.get(name)
                     for name in ("dataset", "provider", "zoom", "resource")

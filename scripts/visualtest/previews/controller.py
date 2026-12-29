@@ -429,19 +429,15 @@ def execute_preview(
                     raise ValueError(
                         "Source checkout changed during preview execution; retain this attempt and run with a new output"
                     )
-            rendered = {}
             with timing.phase("mapRendering"):
-                for name in names:
-                    with timing.phase("map." + name):
-                        rendered.update(
-                            render_layers(
-                                tile,
-                                output / "images",
-                                (name,),
-                                map_details=map_details,
-                                uncertainty_overlay=uncertainty_overlay,
-                            )
-                        )
+                rendered = render_layers(
+                    tile,
+                    output / "images",
+                    names,
+                    map_details=map_details,
+                    uncertainty_overlay=uncertainty_overlay,
+                    timing=timing,
+                )
             layer_records = _layer_records(rendered, output)
             viewer = None
             if rendered:

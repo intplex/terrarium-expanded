@@ -13,12 +13,10 @@ import re
 import struct
 import zlib
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 from urllib.parse import quote
 
 from visualtest.maps.continuous_raster import continuous_levels
-from visualtest.maps.quality_policy import _coverage_category
 from visualtest.maps.raster_png import rgba_png
 from visualtest.maps.raster_pyramid import (
     OVERVIEW_NOTE,
@@ -27,11 +25,9 @@ from visualtest.maps.raster_pyramid import (
     raster_levels,
 )
 from visualtest.maps.relief import (
-    FIELD_ATTRIBUTES,
-    _plane,
-    mapped_water_decision,
     tile_placement,
 )
+from visualtest.maps.viewer_fields import fields_for_viewer as _fields
 from visualtest.maps.water_policy import TYPE_COLORS
 from visualtest.previews.bundle import (
     MAX_REGIONAL_SAMPLES,
@@ -267,104 +263,6 @@ def _record_semantics(mask, fields, column, row, width, height, raster_width):
             if field["validity"][source] == 1:
                 label = field["dictionary"][field["values"][source]]
                 mask[(row + y) * raster_width + column + x] = codes.get(label, UNKNOWN)
-
-
-def _fields(tile):
-    count = tile.receipt["grid"]["width"] * tile.receipt["grid"]["height"]
-    fields, observed = {}, {}
-    for name, plane in tile.planes.items():
-        if (
-            plane.metadata.get("role") == "validity"
-            or name == "columnValid"
-            or name.endswith("Valid")
-        ):
-            continue
-        values, codes = _plane(tile, name, count)
-        observed[name] = values
-        fields[name] = {
-            "values": [value if value is not None else 0 for value in values],
-            "validity": codes,
-        }
-        for key in ("dictionary", "codes", "units"):
-            if key in plane.metadata:
-                fields[name][key] = plane.metadata[key]
-    # Historical optional fields stay explicitly unobserved.
-    for name in FIELD_ATTRIBUTES:
-        observed.setdefault(name, [None] * count)
-    raster = SimpleNamespace(
-        **{attribute: observed[name] for name, attribute in FIELD_ATTRIBUTES.items()}
-    )
-    columns = list(tile.planes["columnValid"].iter_values())
-    quality_dictionary = ["valid", "degraded", "unavailable", "outside-coverage"]
-    support = [_coverage_category(raster, i, columns[i])[0] for i in range(count)]
-    fields["sourceSupport"] = dict(
-        values=[quality_dictionary.index(value) for value in support],
-        validity=[1] * count,
-        dictionary=quality_dictionary,
-    )
-    if tile.settings is None:
-        return fields
-    settings = tile.settings
-    heads, depths, kinds, head_codes, kind_codes, statuses = [], [], [], [], [], []
-    status_dictionary = [
-        "unobserved",
-        "dry",
-        "missing-candidate",
-        "inconsistent-candidate",
-        "out-of-build-range",
-        "ineligible-band",
-        "eligible",
-    ]
-    kind_dictionary = ["dry", "ocean", "lake", "river", "ocean+inland"]
-    for i in range(count):
-        bed, ocean = raster.heights[i], raster.ocean_mask[i]
-        decision = mapped_water_decision(
-            bed,
-            ocean,
-            raster.inland_water_interior[i],
-            raster.water_body_kind[i],
-            raster.inland_water_heights[i],
-            raster.mapped_water_heights[i],
-            settings["sea_level"],
-            settings["min_y"],
-            settings["min_y"] + settings["height"],
-            inland_enabled=raster.inland_water_enabled[i],
-        )
-        head = decision.eligible_surface
-        statuses.append(status_dictionary.index(decision.status))
-        heads.append(head if head is not None else 0)
-        depths.append(head - bed if head is not None else 0)
-        observed_water = bed is not None and ocean is not None
-        unresolved = decision.status in (
-            "unobserved",
-            "missing-candidate",
-            "inconsistent-candidate",
-        )
-        head_codes.append(1 if head is not None else 0 if unresolved else 2)
-        kind = "dry"
-        if head is not None:
-            has_ocean = decision.eligible_ocean_surface == head
-            has_inland = decision.eligible_inland_surface == head
-            kind = (
-                "ocean"
-                if has_ocean
-                else "lake"
-                if has_inland and raster.water_body_kind[i] == 1
-                else "river"
-            )
-        kinds.append(kind_dictionary.index(kind))
-        kind_codes.append(1 if observed_water and not unresolved else 0)
-    fields["displayedWaterSurfaceY"] = dict(
-        values=heads, validity=head_codes, units="block-y"
-    )
-    fields["mappedDepth"] = dict(values=depths, validity=head_codes, units="blocks")
-    fields["mappedWaterType"] = dict(
-        values=kinds, validity=kind_codes, dictionary=kind_dictionary
-    )
-    fields["mappedWaterStatus"] = dict(
-        values=statuses, validity=[1] * count, dictionary=status_dictionary
-    )
-    return fields
 
 
 def _evidence(tile, output, evidence_root):

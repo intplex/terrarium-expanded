@@ -11,6 +11,7 @@ import numpy as np
 from visualtest.maps.map_viewer import MAX_SCRIPT_BYTES, script_json
 
 from .files import write_bytes
+from .numeric_json import encode_numeric
 from .policy import DATA_EDGE
 from .pyramid import intersections
 
@@ -51,10 +52,9 @@ def update_numeric(store, owner, fields, width, height):
                     for key, value in field.items()
                     if key not in ("values", "validity")
                 }
-                target.update(values=[0] * (cw * ch), validity=[0] * (cw * ch))
+                target.update(values=None, validity=None)
                 payload["fields"][name] = target
             for key in ("values", "validity"):
-                values = np.asarray(target[key], dtype=np.int64).reshape(ch, cw)
                 incoming = field[key][top - y : top - y + th, left - x : left - x + tw]
                 if key == "values" and "dictionary" in field:
                     dictionary = list(target["dictionary"])
@@ -76,15 +76,23 @@ def update_numeric(store, owner, fields, width, height):
                         else np.zeros(incoming.shape, dtype=np.int64)
                     )
                     target["dictionary"] = dictionary
-                values[
-                    top - chunk_y : top - chunk_y + th,
-                    left - chunk_x : left - chunk_x + tw,
-                ] = incoming
-                target[key] = values.ravel().tolist()
+                if tw == cw and th == ch:
+                    values = np.asarray(incoming, dtype=np.int64)
+                else:
+                    values = (
+                        np.asarray(target[key], dtype=np.int64).reshape(ch, cw)
+                        if target[key] is not None
+                        else np.zeros((ch, cw), dtype=np.int64)
+                    )
+                    values[
+                        top - chunk_y : top - chunk_y + th,
+                        left - chunk_x : left - chunk_x + tw,
+                    ] = incoming
+                target[key] = values
         filled[
             top - chunk_y : top - chunk_y + th, left - chunk_x : left - chunk_x + tw
         ] = 1
-        raw = script_json(payload).encode("utf-8")
+        raw = encode_numeric(payload)
         if len(raw) > MAX_SCRIPT_BYTES:
             raise ValueError("Native inspector chunk exceeds its decoded byte budget")
         store.db.execute(

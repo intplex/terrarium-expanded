@@ -5,6 +5,7 @@ inputs or launches a Minecraft producer. Relief uses ground and mapped-water
 planes; biomes use stored surface-source IDs.
 """
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -13,8 +14,10 @@ from visualtest.maps.biome_renderer import SurfaceBiomeRenderer
 from visualtest.maps.map_presentation import render_options
 from visualtest.maps.quality import QualityRenderer
 from visualtest.maps.relief_renderer import ReliefRenderer
+from visualtest.maps.render_cache import shared_inputs
 from visualtest.maps.water_renderer import WaterRenderer
 from visualtest.previews.bundle import VerifiedTile
+from visualtest.runtime.timing import Timings
 
 LAYER_NAMES = (
     "topography",
@@ -113,17 +116,20 @@ def render_layers(
     *,
     map_details="all",
     uncertainty_overlay=True,
+    timing: Timings | None = None,
 ) -> dict[str, LayerResult]:
     render_options(map_details, uncertainty_overlay)
-    return {
-        name: _RENDERERS[name].render(
-            tile,
-            output,
-            map_details=map_details,
-            uncertainty_overlay=uncertainty_overlay,
-        )
-        for name in names
-    }
+    results = {}
+    with shared_inputs():
+        for name in names:
+            with timing.phase("map." + name) if timing else nullcontext():
+                results[name] = _RENDERERS[name].render(
+                    tile,
+                    output,
+                    map_details=map_details,
+                    uncertainty_overlay=uncertainty_overlay,
+                )
+    return results
 
 
 def render_regional_layers(
@@ -134,6 +140,7 @@ def render_regional_layers(
     *,
     map_details="all",
     uncertainty_overlay=True,
+    timing: Timings | None = None,
 ) -> dict[str, LayerResult]:
     """Rebuild regional maps from verified samples, including seam neighbours.
 
@@ -144,13 +151,15 @@ def render_regional_layers(
     render_options(map_details, uncertainty_overlay)
     if not tiles:
         return {}
-    return {
-        name: _RENDERERS[name].render_tiles(
-            tiles,
-            output,
-            block_bounds,
-            map_details=map_details,
-            uncertainty_overlay=uncertainty_overlay,
-        )
-        for name in names
-    }
+    results = {}
+    with shared_inputs():
+        for name in names:
+            with timing.phase("map." + name) if timing else nullcontext():
+                results[name] = _RENDERERS[name].render_tiles(
+                    tiles,
+                    output,
+                    block_bounds,
+                    map_details=map_details,
+                    uncertainty_overlay=uncertainty_overlay,
+                )
+    return results

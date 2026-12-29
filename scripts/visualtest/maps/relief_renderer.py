@@ -3,6 +3,10 @@
 import json
 from pathlib import Path
 
+import numpy as np
+
+from visualtest.maps import render_cache
+from visualtest.maps.raster_colors import color_ramp, grayscale, numbers, rgba_bytes
 from visualtest.maps.raster_png import rgba_png, write_new
 from visualtest.maps.relief import (
     ELEVATION_VERSION,
@@ -11,14 +15,10 @@ from visualtest.maps.relief import (
     WATER_STOPS,
     WATER_VERSION,
     ReliefRaster,
-    elevation_color,
     elevation_stops,
-    height_color,
     hillshade,
     mapped_water_surface,
-    shade_color,
     slope_degrees,
-    water_color,
 )
 from visualtest.maps.relief_report import relief_html
 from visualtest.previews.bundle import VerifiedTile
@@ -42,6 +42,36 @@ CONVENTIONS = {
     "topographyShading": "RGB multiplied by 0.55 + 0.45*intensity; nearest integer, halves up; only known ground with available relief",
     "unknown": "transparent; checkerboard only decorates the report",
 }
+
+
+def _shared(key, compute):
+    value = render_cache.lookup(key)
+    return value if value is not None else render_cache.retain(key, compute())
+
+
+def _mapped_columns(raster, sea, minimum, maximum):
+    heads = []
+    mapped_water = suppressed = out_of_range = 0
+    for index, bed in enumerate(raster.heights):
+        stored = raster.mapped_water_heights[index]
+        head = mapped_water_surface(
+            bed,
+            raster.ocean_mask[index],
+            raster.inland_water_interior[index],
+            raster.water_body_kind[index],
+            raster.inland_water_heights[index],
+            stored,
+            sea,
+            minimum,
+            maximum,
+            inland_enabled=raster.inland_water_enabled[index],
+        )
+        heads.append(head)
+        mapped_water += head is not None
+        if stored is not None and head is None:
+            suppressed += 1
+            out_of_range += not minimum <= stored < maximum
+    return heads, mapped_water, suppressed, out_of_range
 
 
 class ReliefRenderer:
@@ -98,40 +128,32 @@ class ReliefRenderer:
         stops = elevation_stops(minimum, palette_max, sea)
         dx, dz = raster.gradients()
         slopes = (
-            [slope_degrees(x, z) for x, z in zip(dx, dz, strict=True)]
+            _shared(
+                ("relief-slopes", id(raster)),
+                lambda: [slope_degrees(x, z) for x, z in zip(dx, dz, strict=True)],
+            )
             if retain_values or self.name == "slope"
             else None
         )
-        shades = [hillshade(x, z) for x, z in zip(dx, dz, strict=True)]
-        heads = [] if retain_values else None
-        depths = [] if retain_values or self.name == "topography" else None
-        mapped_water = 0
-        suppressed = out_of_range = 0
-        for i, bed in enumerate(raster.heights):
-            stored = raster.mapped_water_heights[i]
-            head = mapped_water_surface(
-                bed,
-                raster.ocean_mask[i],
-                raster.inland_water_interior[i],
-                raster.water_body_kind[i],
-                raster.inland_water_heights[i],
-                stored,
-                sea,
-                minimum,
-                build_max,
-                inland_enabled=raster.inland_water_enabled[i],
-            )
-            mapped_water += head is not None
-            if heads is not None:
-                heads.append(head)
-            if depths is not None:
-                depths.append(
+        shades = _shared(
+            ("relief-shades", id(raster)),
+            lambda: [hillshade(x, z) for x, z in zip(dx, dz, strict=True)],
+        )
+        heads, mapped_water, suppressed, out_of_range = _shared(
+            ("relief-heads", id(raster), sea, minimum, build_max),
+            lambda: _mapped_columns(raster, sea, minimum, build_max),
+        )
+        depths = (
+            _shared(
+                ("relief-depths", id(raster), sea, minimum, build_max),
+                lambda: [
                     head - bed if head is not None and bed is not None else None
-                )
-            if stored is not None and head is None:
-                suppressed += 1
-                if not minimum <= stored < build_max:
-                    out_of_range += 1
+                    for head, bed in zip(heads, raster.heights, strict=True)
+                ],
+            )
+            if retain_values or self.name == "topography"
+            else None
+        )
         pixels, valid, shaded_ground = self._pixels(
             raster, slopes, shades, depths, minimum, palette_max, stops
         )
@@ -213,29 +235,34 @@ class ReliefRenderer:
         return LayerResult(image, legend, coverage)
 
     def _pixels(self, raster, slopes, shades, depths, minimum, maximum, stops):
-        pixels = bytearray()
-        valid = shaded_ground = 0
-        for i, ground in enumerate(raster.heights):
-            color = None
-            if self.name == "height" and ground is not None:
-                color = height_color(ground, minimum, maximum)
-            elif self.name == "slope" and slopes[i] is not None:
-                gray = int(255 * slopes[i] / 90 + 0.5)
-                color = (gray, gray, gray)
-            elif self.name == "hillshade" and shades[i] is not None:
-                gray = 32 + int(223 * shades[i] + 0.5)
-                color = (gray, gray, gray)
-            elif self.name == "topography" and ground is not None:
-                if depths[i] is not None:
-                    color = water_color(depths[i])
-                else:
-                    color = elevation_color(ground, stops)
-                    if shades[i] is not None:
-                        color = shade_color(color, shades[i])
-                        shaded_ground += 1
-            pixels.extend(bytes(color) + b"\xff" if color is not None else b"\0\0\0\0")
-            valid += color is not None
-        return pixels, valid, shaded_ground
+        ground, shade = numbers(raster.heights), numbers(shades)
+        shaded_ground = 0
+        if self.name == "height":
+            valid = np.isfinite(ground)
+            rgb = grayscale(ground, minimum, maximum)
+        elif self.name in ("slope", "hillshade"):
+            values = numbers(slopes) if self.name == "slope" else shade
+            valid = np.isfinite(values)
+            safe = np.nan_to_num(values)
+            gray = (
+                np.floor(255 * safe / 90 + 0.5)
+                if self.name == "slope"
+                else 32 + np.floor(223 * safe + 0.5)
+            )
+            rgb = np.repeat(gray[..., None], 3, axis=-1).astype(np.uint8)
+        else:
+            depth = numbers(depths)
+            valid = np.isfinite(ground)
+            wet = np.isfinite(depth)
+            shaded = valid & ~wet & np.isfinite(shade)
+            rgb = color_ramp(ground, stops, "y")
+            illumination = 0.55 + 0.45 * np.clip(shade[shaded], 0, 1)
+            rgb[shaded] = np.floor(rgb[shaded] * illumination[..., None] + 0.5).astype(
+                np.uint8
+            )
+            rgb[wet] = color_ramp(depth[wet], WATER_STOPS, "depth")
+            shaded_ground = int(np.count_nonzero(shaded))
+        return rgba_bytes(rgb, valid), int(np.count_nonzero(valid)), shaded_ground
 
     def _legend(self, minimum, maximum, stops):
         height_stops = [{"y": minimum, "color": "#000000"}]

@@ -244,6 +244,41 @@ class QualityTests(unittest.TestCase):
         self.assertEqual(["valid"], document["values"]["coverageCategory"])
         self.assertFalse((result.image.parent / "quality-recovery.png").exists())
 
+    def test_land_elevation_recovery_overlay_does_not_change_source_coverage(self):
+        tile = self.water_tile([{}, {}])
+        observations = [
+            self.observation(
+                tile,
+                0,
+                configured="osm-land-elevation",
+                automatic="osm-coastline-resolved",
+                raw=0,
+                effective=896,
+            ),
+            self.observation(
+                tile,
+                1,
+                configured="osm-land",
+                automatic="osm-coastline-resolved",
+                raw=125,
+                effective=125,
+            ),
+        ]
+        observations[0]["provenance"]["configuredOverride"]["sourceZoom"] = 10
+        observations[1]["provenance"]["configuredOverride"]["sourceZoom"] = None
+        result, document, _ = self.render(self.quality_tile(tile, observations))
+
+        self.assertEqual(
+            ["actual-replacement", "osm-decision"],
+            document["values"]["recoveryCategory"],
+        )
+        self.assertEqual(["valid", "valid"], document["values"]["coverageCategory"])
+        self.assertEqual(2, result.coverage["recoveryClassifiedSamples"])
+        overlay = result.image.parent / result.legend["recoveryOverlay"]["image"]
+        self.assertEqual(
+            bytes.fromhex("ec694bd2a17bdfd2"), _decode(overlay.read_bytes())[2]
+        )
+
     def test_records_and_coordinate_inspector_link_exact_observation_and_dataset(self):
         tile = self.water_tile([{}, {}], spacing=4)
         observation = self.observation(

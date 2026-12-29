@@ -145,13 +145,18 @@ def verify_profile(
 
 def verify_source_evidence(attempt_root, receipt, request, inventory, source_versions):
     """Retain uncertainty and reject mixed observed versions of one source key."""
-    from visualtest.previews.source_quality import verify_quality
+    from visualtest.previews.source_quality import (
+        is_derived_registry_cache,
+        verify_quality,
+    )
 
     quality = verify_quality(attempt_root, VerifiedTile(receipt, {}), request)
     if quality is not None:
         if inventory.get("sourceQuality") != receipt["sourceQuality"]:
             raise ValueError("Regional inventory and receipt source evidence disagree")
         for record in quality["generationInventory"]["inventory"]["records"]:
+            if is_derived_registry_cache(record):
+                continue
             key = tuple(
                 record.get(name) for name in ("dataset", "provider", "zoom", "resource")
             )

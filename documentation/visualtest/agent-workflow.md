@@ -15,7 +15,10 @@ according to the evidence needed. The public entry point is
    without running Minecraft. For a large area, freeze a regional grid, inspect
    its cost, measure one tile and resume only an explicit tile budget. Coarse
    samples and pending holes remain gaps. Use actual Squaremap surveys when the
-   question needs generated surface appearance. Initial screenshots are opt-in.
+   question needs generated surface appearance. Inspect existing overview/native
+   layer PNGs or bounded retained-data figures directly, recording bounds and
+   scale. Reserve browser automation for viewer loading, navigation or zoom
+   issues. Initial in-game screenshots are opt-in.
 3. **Measure before interpreting.** Query exact retained coordinates with `inspect`;
    rank leads with their eligible sample/pair denominators. Refine coarse locations
    before selecting probes. Separate source metres, refined terrain, mapped water,

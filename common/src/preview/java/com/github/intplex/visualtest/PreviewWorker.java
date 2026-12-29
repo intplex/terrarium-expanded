@@ -19,7 +19,6 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.SharedConstants;
-import net.minecraft.server.Bootstrap;
 
 /** One Earth profile per JVM, using Minecraft libraries without starting a game loop. */
 public final class PreviewWorker {
@@ -98,8 +97,7 @@ public final class PreviewWorker {
             generationSources = SourceInputInventory.start("preview-generation");
             generationStarted = System.nanoTime();
             components.addProperty("sourceQuality", "failed");
-            SharedConstants.tryDetectVersion();
-            Bootstrap.bootStrap();
+            PreviewBootstrap.initialize(sampleBiomes);
             timings.next("scenarioResolution");
             PreviewScenario scenario = PreviewScenario.load(source, project);
             require(scenarioHash.equals(PreviewBundleWriter.sha256(source)), "Scenario bytes changed during resolution");

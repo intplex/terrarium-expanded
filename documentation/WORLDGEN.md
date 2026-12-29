@@ -14,7 +14,7 @@ Terrarium Expanded uses five data layers to generate Earth terrain and biomes.
 2. Reduced WWF ecoregion PNG tiles (color -> biome lookup)
 3. Global surface-water seasonality PNG tiles (inland-water and bathymetry gating)
 4. WOA23 mean annual SST grid (ocean biome temperature tiering)
-5. Regional OpenStreetMap coastline masks (Canadian Arctic land and ocean classification)
+5. Regional OpenStreetMap coastline masks (Canadian Arctic and adjacent Greenland land and ocean classification)
 
 The Earth preset (`data/terrarium_expanded/worldgen/world_preset/earth.json`) uses:
 
@@ -114,7 +114,16 @@ external file is logged and ignored as a unit.
   matching `source_zoom` wins. The Canadian Arctic uses zoom 6 for depth at world zooms 8–12.
 
 Within the Canadian Arctic rule, OSM determines the ocean boundary even when the primary
-elevation is positive offshore. Land retains positive terrain, with a lower bound of 0 m.
+elevation is positive offshore. Positive land elevations stay unchanged. On confirmed
+land with a nonpositive primary elevation, the sampler tries progressively finer
+Terrarium grids through zoom 12 and starts from the first positive result. Near
+the recovered area's edge, a bounded transition matches neighboring positive
+primary land elevations without changing those primary samples or ocean columns.
+If every finer sample is nonpositive, the land stays dry at 0 m. These requests use the shared
+source cache and recovery budget; unavailable required elevation fails sampling.
+The rule covers a continuous envelope from 145°W to 45°W and 65°N to 85.05°N,
+including Nares Strait and the adjacent Greenland shelf. Its boundary stays clear of
+the affected channels; the OSM mask determines coastlines and preserves islands inside it.
 Inland-water processing still runs. An ocean floor that already leaves two or more blocks of
 water retains its primary depth. For other ocean columns the resolver samples the configured
 source, limiting each of the four bilinear inputs to at most 0 m. If the result is zero, it keeps
@@ -141,7 +150,7 @@ compressed bytes on disk by endpoint, and keep decoded regions in one third of t
 budget, capped at 8 MiB, with the tile idle TTL. Missing or invalid required masks and
 unavailable depth tiles fail sampling. Later requests can retry.
 The default dataset covers the entire Web Mercator grid. The bundled rules enable OSM recovery
-only in the Canadian Arctic. Changes affect newly generated chunks.
+only in the Canadian Arctic and adjacent Greenland envelope. Changes affect newly generated chunks.
 
 ### Cache lifecycle
 

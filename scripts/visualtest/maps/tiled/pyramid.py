@@ -63,6 +63,8 @@ def update_owner(store, kind, window, values, width, height):
         values = values.astype(np.int64)
         values[..., :3] *= values[..., 3:4]
     x, y, ow, oh = window
+    # Keep one bounded owner delta so shared ancestors are updated only once.
+    delta = np.empty((oh, ow, values.shape[-1]), dtype=np.int64)
     for column, row, (left, top, tw, th) in intersections(window, IMAGE_EDGE):
         shape = (
             min(IMAGE_EDGE, height - row * IMAGE_EDGE),
@@ -77,14 +79,14 @@ def update_owner(store, kind, window, values, width, height):
         replacement = values[top - y : top - y + th, left - x : left - x + tw].astype(
             np.int64
         )
-        delta = replacement - target
+        delta[top - y : top - y + th, left - x : left - x + tw] = replacement - target
         target[:] = replacement
         store.put_array(kind, 0, column, row, current)
-        px, py, level = left, top, 0
-        while dimensions(width, height, level) != (1, 1):
-            px, py, delta = reduce_delta(px, py, delta)
-            level += 1
-            _add(store, kind, level, px, py, delta, width, height)
+    px, py, level = x, y, 0
+    while dimensions(width, height, level) != (1, 1):
+        px, py, delta = reduce_delta(px, py, delta)
+        level += 1
+        _add(store, kind, level, px, py, delta, width, height)
 
 
 def class_counts(classes):

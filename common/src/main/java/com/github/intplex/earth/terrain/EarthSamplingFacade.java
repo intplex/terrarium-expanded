@@ -245,19 +245,21 @@ public final class EarthSamplingFacade {
             int sourceZoom = coastZoom.getAsInt();
             coastline = resolver.resolve(
                 blockX, blockZ, zoom, sourceZoom, meters,
-                configuredSourceSampler(context, localCaches, blockX, blockZ, sourceZoom, trace), trace
+                configuredSourceSampler(context, localCaches, blockX, blockZ, trace),
+                meters > 0.0 ? null : primaryLandBoundarySampler(context, localCaches, trace), trace
             );
             meters = coastline.meters();
         } else if (trace != null && sourceZoomOverride.isPresent() && meters > 0.0) {
             trace.configured = new TerrainSampleProvenance.RecoveryDecision("positive-input-preserved", sourceZoomOverride.getAsInt(), meters);
         } else if (sourceZoomOverride.isPresent() && meters <= 0.0) {
             int sourceZoom = sourceZoomOverride.getAsInt();
+            var sourceSampler = configuredSourceSampler(context, localCaches, blockX, blockZ, trace);
             OptionalDouble replacementMeters = OceanBathymetryRecovery.sampleBilinearMeters(
                 blockX,
                 blockZ,
                 zoom,
                 sourceZoom,
-                configuredSourceSampler(context, localCaches, blockX, blockZ, sourceZoom, trace),
+                (key, x, y) -> sourceSampler.sampleMeters(sourceZoom, key, x, y),
                 OceanBathymetryRecovery.InterpolationClamp.OCEAN_ONLY
             );
             if (replacementMeters.isPresent()) {
@@ -358,17 +360,36 @@ public final class EarthSamplingFacade {
         out.set(true, terrainY, ocean, false, true);
     }
 
-    private static OceanBathymetryRecovery.ZoomMetersSampler configuredSourceSampler(
-        EarthRuntimeContext context, LocalTileCaches caches, int blockX, int blockZ, int sourceZoom,
+    private static OceanBathymetryRecovery.SourceZoomMetersSampler configuredSourceSampler(
+        EarthRuntimeContext context, LocalTileCaches caches, int blockX, int blockZ,
         TerrainSampleProvenance.Builder trace
     ) {
-        return (key, x, y) -> {
+        return (sourceZoom, key, x, y) -> {
             TerrariumTile tile = sourceTerrainTileFromCacheOrLoad(
                 caches, context, context.terrainRuntimeState(), sourceZoom, key, blockX, blockZ
             );
             double sampled = tile.sampleMeters(x, y);
-            if (trace != null) trace.fallback("configured-override", sourceZoom, tile, x, y, sampled);
+            if (trace != null) trace.fallback(sourceZoom > context.profile().zoom()
+                ? "land-elevation-recovery" : "configured-override", sourceZoom, tile, x, y, sampled);
             return sampled;
+        };
+    }
+
+    private static LandElevationBoundary.PrimarySampler primaryLandBoundarySampler(
+        EarthRuntimeContext context, LocalTileCaches caches, TerrainSampleProvenance.Builder trace
+    ) {
+        return (x, z) -> {
+            int zoom = context.profile().zoom();
+            TileProjection.MutablePoint point = caches.landBoundaryPoint;
+            if (!TileProjection.projectTerrain(x, z, zoom, point)) return null;
+            TileKey key = point.tileKey();
+            TerrariumTile tile = terrainTileFromCacheOrLoad(caches, context, context.terrainRuntimeState(), key, x, z);
+            int pixelX = TerrariumSeamPatch.patchedPixelX(zoom, key, point.pixelX());
+            double meters = tile.sampleMeters(pixelX, point.pixelY());
+            if (trace != null && meters > 0.0) {
+                trace.fallback("land-boundary-primary", zoom, tile, pixelX, point.pixelY(), meters);
+            }
+            return meters;
         };
     }
 
@@ -718,6 +739,7 @@ public final class EarthSamplingFacade {
         private final OceanBathymetryRecovery.RecoverySampleCache recoverySampleCache;
 
         private final TileProjection.MutablePoint terrainPoint = new TileProjection.MutablePoint();
+        private final TileProjection.MutablePoint landBoundaryPoint = new TileProjection.MutablePoint();
         private final TileProjection.MutablePoint ecoregionPoint = new TileProjection.MutablePoint();
         private final TileProjection.MutablePoint surfaceWaterPoint = new TileProjection.MutablePoint();
 

@@ -88,6 +88,55 @@ class SourceQualityProtocolTests(unittest.TestCase):
             4096, len({point["sampleIndex"] for batch in batches for point in batch})
         )
 
+    def test_land_recovery_retains_finer_source_and_ordinary_land_has_no_source_zoom(
+        self,
+    ):
+        path = self.output / self.quality["provenance"]["path"]
+        document = bundle.read_json(path)
+        recovered, ordinary = [
+            observation["provenance"] for observation in document["observations"][:2]
+        ]
+        recovered.update(
+            targetZoom=8,
+            rawMeters=0,
+            effectiveMeters=896,
+            configuredOverride={
+                "reason": "osm-land-elevation",
+                "sourceZoom": 10,
+                "resultMeters": 896,
+            },
+            fallbackPixels=[
+                {
+                    "stage": "land-elevation-recovery",
+                    "zoom": zoom,
+                    "tileX": 328,
+                    "tileZ": 97,
+                    "pixelX": 60,
+                    "pixelY": 130,
+                    "meters": meters,
+                    "pngSha256": "d" * 64,
+                }
+                for zoom, meters in ((9, 0), (10, 896))
+            ],
+        )
+        ordinary.update(
+            rawMeters=125,
+            effectiveMeters=125,
+            configuredOverride={
+                "reason": "osm-land",
+                "sourceZoom": None,
+                "resultMeters": 125,
+            },
+        )
+        write_json(path, document)
+        self.quality["provenance"] = reference(self.output, path)
+        self.publish_mutation()
+
+        _, tile = bundle.verify_worker_result(self.output, self.request)
+        observations = tile.quality["provenance"]["observations"]
+        self.assertEqual(recovered, observations[0]["provenance"])
+        self.assertEqual(ordinary, observations[1]["provenance"])
+
     def test_unrequested_replay_has_no_grid_or_replay_artifacts(self):
         output = self.root / "plain"
         with patch.object(

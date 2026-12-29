@@ -2,7 +2,7 @@
 
 IMAGE_EDGE = 256
 DATA_EDGE = 128
-STORE_POLICY = "native-block-map-cache-v2"
+STORE_POLICY = "native-block-map-cache-v3"
 SUPPORTED_LAYERS = (
     "topography",
     "water",

@@ -11,6 +11,7 @@ import math
 from dataclasses import dataclass
 from typing import Sequence
 
+from visualtest.maps.render_cache import lookup, retain
 from visualtest.previews.bundle import (
     MAX_REGIONAL_SAMPLES,
     SPACINGS,
@@ -187,6 +188,14 @@ class ReliefRaster:
         tiles = tuple(tiles)
         if not tiles:
             raise ValueError("Relief needs at least one verified tile")
+        key = (
+            "relief-raster",
+            cls,
+            tuple(id(tile) for tile in tiles),
+            tuple(_bounds(block_bounds).items()) if block_bounds is not None else None,
+        )
+        if (cached := lookup(key)) is not None:
+            return cached
         spacing = tiles[0].receipt["grid"]["blocksPerPixel"]
         if type(spacing) is not int or spacing not in SPACINGS:
             raise ValueError("Unsupported relief sample spacing")
@@ -234,7 +243,7 @@ class ReliefRaster:
                 for source, destination in enumerate(destinations):
                     fields[name][destination] = values[source]
                     validity[name][destination] = codes[source]
-        return cls(
+        raster = cls(
             bounds=bounds,
             grid={
                 "width": width,
@@ -250,6 +259,7 @@ class ReliefRaster:
             validity=validity,
             **{attribute: fields[name] for name, attribute in FIELD_ATTRIBUTES.items()},
         )
+        return retain(key, raster)
 
     def gradients(self) -> tuple[list[float | None], list[float | None]]:
         """East and south finite differences in block Y per horizontal block.

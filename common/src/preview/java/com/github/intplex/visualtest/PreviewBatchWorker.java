@@ -21,8 +21,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
-import net.minecraft.SharedConstants;
-import net.minecraft.server.Bootstrap;
 
 /** One immutable profile and bounded worker pool per batch, without a world or game loop. */
 final class PreviewBatchWorker {
@@ -85,8 +83,7 @@ final class PreviewBatchWorker {
             PreviewBiomes biomes;
             try (SourceInputInventory initialization = SourceInputInventory.start("preview-startup")) {
                 timings.next("registryBootstrap");
-                SharedConstants.tryDetectVersion();
-                Bootstrap.bootStrap();
+                PreviewBootstrap.initialize(PreviewWorker.biomesRequested(batch));
                 timings.next("scenarioResolution");
                 scenario = PreviewScenario.load(source, project);
                 require(scenarioHash.equals(PreviewBundleWriter.sha256(source)), "Frozen scenario changed during resolution");

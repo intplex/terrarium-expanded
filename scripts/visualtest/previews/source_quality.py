@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,6 +19,23 @@ from visualtest.previews.bundle import (
 )
 
 MAX_REPLAY_SAMPLES = 4096
+
+
+def is_derived_registry_cache(record: Mapping[str, object]) -> bool:
+    """Identify memoized rule lookups that may differ between regional workers.
+
+    Regional readers retain and verify these records without rejecting lookup
+    history differences. Controlled comparison and parity remain conservative.
+    """
+    return all(
+        record.get(name) == value
+        for name, value in (
+            ("dataset", "recovery-registry-cache"),
+            ("provider", "local-file:"),
+            ("zoom", -1),
+            ("resource", "registry-resolved-cache"),
+        )
+    )
 
 
 def scenario_bounds(document: dict, scenario: Path, project: Path) -> dict:

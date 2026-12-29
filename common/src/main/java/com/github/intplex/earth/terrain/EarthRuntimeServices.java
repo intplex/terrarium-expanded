@@ -164,7 +164,10 @@ final class EarthRuntimeServices {
     }
 
     TerrariumTileService recoveryTileService() {
-        return supplementalTerrainTileServices.get(OceanBathymetryRecovery.SOURCE_ZOOM);
+        // This legacy accessor identifies automatic ocean recovery; land recovery
+        // requests the same shared source by its explicit zoom instead.
+        return tileService != null && OceanBathymetryRecovery.isRecoveryActiveForZoom(tileService.zoom())
+            ? supplementalTerrainTileServices.get(OceanBathymetryRecovery.SOURCE_ZOOM) : null;
     }
 
     TerrariumTileService terrainSourceTileService(int zoom) {
@@ -299,6 +302,11 @@ final class EarthRuntimeServices {
         Set<Integer> sourceZooms = new TreeSet<>(useCoastline
             ? BadTerrainTileRegistry.sourceZoomsForTargetZoom(validatedWorldZoom)
             : BadTerrainTileRegistry.bathymetrySourceZooms(validatedWorldZoom));
+        if (useCoastline) {
+            for (int zoom = validatedWorldZoom + 1; zoom <= EarthGenConfig.MAX_ZOOM; zoom++) {
+                sourceZooms.add(zoom);
+            }
+        }
         if (OceanBathymetryRecovery.isRecoveryActiveForZoom(validatedWorldZoom)) {
             for (int sourceZoom : OceanBathymetryRecovery.sourceZoomChain()) {
                 sourceZooms.add(sourceZoom);

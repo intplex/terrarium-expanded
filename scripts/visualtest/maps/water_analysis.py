@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections import Counter
 
+import numpy as np
+
+from visualtest.maps.raster_colors import color_ramp, grayscale, numbers, rgba_bytes
 from visualtest.maps.relief import (
     HEIGHT_VERSION,
     WATER_STOPS,
     WATER_VERSION,
-    height_color,
-    water_color,
 )
 from visualtest.maps.water_policy import (
     COAST_STOPS,
@@ -187,24 +188,33 @@ def water_coverage(
 
 
 def water_pixels(layer, raster, model_types, types, heads, depths, minimum, maximum):
-    pixels, applicable = bytearray(), 0
-    for i, mask in enumerate(raster.ocean_mask):
-        color = None
-        if layer == "coastline" and mask is not None:
-            color = tuple(bytes.fromhex(COAST_STOPS[mask]["color"][1:]))
-            applicable += 1
-        elif layer == "water":
-            if model_types[i] != "unresolved":
-                color = TYPE_COLORS[model_types[i]]
-            applicable += types[i] != "unresolved"
-        elif layer == "water-height" and heads[i] is not None:
-            color = height_color(heads[i], minimum, maximum)
-            applicable += 1
-        elif layer == "bathymetry" and depths[i] is not None:
-            color = water_color(depths[i])
-            applicable += 1
-        pixels.extend(bytes(color) + b"\xff" if color is not None else bytes(4))
-    return pixels, applicable
+    if layer == "coastline":
+        values = numbers(raster.ocean_mask)
+        valid = np.isfinite(values)
+        palette = np.asarray(
+            [tuple(bytes.fromhex(stop["color"][1:])) for stop in COAST_STOPS],
+            dtype=np.uint8,
+        )
+        rgb = palette[np.where(valid, values, 0).astype(np.int64)]
+        applicable = int(np.count_nonzero(valid))
+    elif layer == "water":
+        # Reuse packed colors rather than expanding category strings to Unicode arrays.
+        palette = {kind: bytes(color) + b"\xff" for kind, color in TYPE_COLORS.items()}
+        palette["unresolved"] = bytes(4)
+        pixels = bytearray(b"".join(map(palette.__getitem__, model_types)))
+        return pixels, sum(kind != "unresolved" for kind in types)
+    elif layer in ("water-height", "bathymetry"):
+        values = numbers(heads if layer == "water-height" else depths)
+        valid = np.isfinite(values)
+        rgb = (
+            grayscale(values, minimum, maximum)
+            if layer == "water-height"
+            else color_ramp(values, WATER_STOPS, "depth")
+        )
+        applicable = int(np.count_nonzero(valid))
+    else:
+        return bytearray(4 * len(raster.ocean_mask)), 0
+    return rgba_bytes(rgb, valid), applicable
 
 
 def water_legend(layer, minimum, maximum, uncertainty_overlay=True):

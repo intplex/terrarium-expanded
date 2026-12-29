@@ -64,6 +64,53 @@ class TiledPyramidTests(unittest.TestCase):
         expected[..., :3] *= expected[..., 3:4]
         np.testing.assert_array_equal(final[0, 0], expected.sum(axis=(0, 1)))
 
+    def test_cross_tile_odd_replacements_match_a_fresh_pyramid_at_every_level(self):
+        random = np.random.default_rng(104)
+        rgba = random.integers(0, 256, (267, 271, 4), dtype=np.uint8)
+        overlay = np.concatenate(
+            (rgba, random.integers(0, 2, (267, 271, 1), dtype=np.uint8)), axis=-1
+        )
+        counts = class_counts(
+            random.choice(np.asarray([0, 1, 2, 3, 255], dtype=np.uint8), (267, 271))
+        )
+        for kind, pixels in (
+            ("topography", rgba),
+            ("water-uncertainty", overlay),
+            ("water", counts),
+        ):
+            with self.subTest(kind=kind):
+                incremental, fresh = (
+                    self.store(kind + "-incremental"),
+                    self.store(kind + "-fresh"),
+                )
+                update_owner(incremental, kind, (0, 0, 271, 267), pixels, 271, 267)
+                changed = pixels.copy()
+                changed[251:267, 249:271] = 0
+                update_owner(
+                    incremental,
+                    kind,
+                    (249, 251, 22, 16),
+                    changed[251:267, 249:271],
+                    271,
+                    267,
+                )
+                for x0, x1 in ((0, 17), (17, 260), (260, 271)):
+                    for y0, y1 in ((0, 13), (13, 256), (256, 267)):
+                        update_owner(
+                            fresh,
+                            kind,
+                            (x0, y0, x1 - x0, y1 - y0),
+                            changed[y0:y1, x0:x1],
+                            271,
+                            267,
+                        )
+                self.assertEqual(incremental.array_keys(), fresh.array_keys())
+                for name, level, x, y, shape in incremental.array_keys():
+                    np.testing.assert_array_equal(
+                        incremental.array(name, level, x, y, shape),
+                        fresh.array(name, level, x, y, shape),
+                    )
+
     def test_water_uses_original_counts_with_strict_boundary_and_land_ties(self):
         for wet in (511, 512, 513):
             with self.subTest(wet=wet):

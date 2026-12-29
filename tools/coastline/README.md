@@ -1,6 +1,6 @@
 # OSM coastline masks
 
-The `osm_coastline` resolver downloads one regional land mask at a time from a configured HTTP(S) origin. The JAR contains the rule, the decoder and the attribution. AWS Terrarium supplies elevation. The default dataset covers the entire Web Mercator grid. Only the Canadian Arctic polygon enables this resolver in [bad_tile_recovery.geojson](../../common/src/main/resources/data/terrarium_expanded/terrain/bad_tile_recovery.geojson). Other regions retain their existing behavior.
+The `osm_coastline` resolver downloads one regional land mask at a time from a configured HTTP(S) origin. The JAR contains the rule, the decoder and the attribution. AWS Terrarium supplies elevation. The default dataset covers the entire Web Mercator grid. The Canadian Arctic rule in [bad_tile_recovery.geojson](../../common/src/main/resources/data/terrarium_expanded/terrain/bad_tile_recovery.geojson) enables this resolver within 145°W–45°W and 65°N–85.05°N, including Nares Strait and adjacent Greenland waters. The mask determines the actual coastline within that envelope.
 
 The source is the [full-resolution split Web Mercator land polygons](https://osmdata.openstreetmap.de/data/land-polygons.html) assembled from OpenStreetMap coastlines. Ocean is the complement of these polygons. Rivers and lakes remain the responsibility of the inland-water system.
 
@@ -10,7 +10,7 @@ The source is the [full-resolution split Web Mercator land polygons](https://osm
 
 The 2026-12-15 07:00 UTC source archive used here was 957,523,940 bytes. Its SHA-256 was `1245a5a777696a6f2a1cb4e5aa292cf4417e3403a0407e91c5d18d208b2c95f3`. The upstream URL is updated in place. A different snapshot can change coastlines and counts.
 
-| Arctic data | Compressed size |
+| Original 130-region Arctic release | Compressed size |
 | --- | ---: |
 | All 130 files | 6,940,925 bytes (6.62 MiB) |
 | Median file | 39,960 bytes |
@@ -20,7 +20,7 @@ The 2026-12-15 07:00 UTC source archive used here was 957,523,940 bytes. Its SHA
 
 The [worldwide v1 dataset](https://d127t6piqu53ls.cloudfront.net/osm-coastlines/v1/manifest.json) contains all 4,096 Web Mercator regions. Its masks total 49,924,027 bytes (47.61 MiB) compressed or 863,894,016 bytes (823.87 MiB) uncompressed. Only 1,121 squares need mixed land/sea patches. The others compress to small files containing just the header and patch flags.
 
-The 130 regions in the table intersect the Canadian Arctic rule. Regional builds and worldwide builds use the same v1 format and file paths. Future rules can use the same worldwide dataset. Choose and test the depth source separately for each rule.
+The table describes the original, smaller Arctic footprint. The expanded rule uses the same worldwide v1 masks; regional mirrors must include every region intersecting the current rule. Regional builds and worldwide builds use the same format and file paths. Choose and test the depth source separately for each rule.
 
 ## Build the tiles
 
@@ -57,7 +57,7 @@ The mod defaults to the [worldwide dataset](https://d127t6piqu53ls.cloudfront.ne
 
 For an installation-wide override, set `tiles.coastline.base_url` in `<gameDir>/config/terrarium-expanded.properties` or `TERRARIUM_COASTLINE_BASE_URL` in the launching process. The properties entry wins. An explicit blank override (`tiles.coastline.base_url=`) selects ordinary bathymetry. For a local check, run `python -m http.server 8765 --bind 127.0.0.1 --directory build/coastline/world/v1` and use `http://127.0.0.1:8765` as the base URL. Restart the game or server after changing an override.
 
-Each world zoom uses the same files. One zoom 12 grid provides all supported sample locations, and zoom 6 determines the network request boundaries. The resolver's `settings.source_zoom` independently selects the elevation grid. Changing it requires no new masks. When using a regional mirror, check its coverage before activating additional polygons.
+Each world zoom uses the same files. One zoom 12 grid provides all supported sample locations, and zoom 6 determines the network request boundaries. The resolver's `settings.source_zoom` independently selects the ocean-depth grid. Confirmed land with nonpositive primary elevation tries finer Terrarium grids through zoom 12; positive primary land elevations need no recovery requests. Neither choice changes the masks. When using a regional mirror, check its coverage before activating additional polygons.
 
 The first lookup in a region loads `6/X/Y.bin.gz`. Concurrent lookups share the load. There is no neighbor prefetch. The mod keeps compressed files under `cache/terrarium_expanded/coastline/<endpoint-id>/6/` and decoded masks in the weighted memory cache. The decoder runs once per memory cache miss. An evicted mask reloads from disk without a network request if the cached file is valid.
 
@@ -67,7 +67,7 @@ The game derives the region URL from the block coordinates. It never downloads `
 
 ## Decode cost
 
-The median Arctic mask is 39,960 bytes over the network and 703,750 bytes when uncompressed. At 100 Mbit/s, that difference saves about 53 ms of transfer time before accounting for request latency. The game retains the compressed file on disk.
+For the original 130-region sample above, the median mask is 39,960 bytes over the network and 703,750 bytes when uncompressed. At 100 Mbit/s, that difference saves about 53 ms of transfer time before accounting for request latency. The game retains the compressed file on disk.
 
 On one Java 22 machine, a local comparison across all 130 Arctic masks used five warm-up rounds and 15 timed rounds. It measured decoding from memory, excluding disk, network and terrain generation. The 16 KiB gzip reader added a median of 0.83 ms per load compared with parsing the same uncompressed data. The 95th percentile of that difference was 3.09 ms. After loading, a group of 256 cached coastline lookups took a median of 0.019 ms. Hardware, cache pressure and shoreline complexity affect these timings.
 

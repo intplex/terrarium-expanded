@@ -4,6 +4,7 @@ import copy
 
 import numpy as np
 
+from visualtest.maps.raster_colors import grayscale
 from visualtest.maps.relief import WATER_STOPS, elevation_stops
 from visualtest.maps.relief_renderer import ReliefRenderer
 from visualtest.maps.water_analysis import water_legend
@@ -97,16 +98,7 @@ def render_native(source, owner, arrays, data, names):
                 rgb,
             )
         elif name == "height":
-            gray = np.floor(
-                np.clip(
-                    (np.nan_to_num(data.ground) - minimum) / (maximum - minimum - 1),
-                    0,
-                    1,
-                )
-                * 255
-                + 0.5
-            )
-            rgb = np.repeat(gray[..., None], 3, axis=-1).astype(np.uint8)
+            rgb = grayscale(data.ground, minimum, palette_max)
         elif name in ("hillshade", "slope"):
             known = np.isfinite(data.ground) & np.isfinite(
                 shades if name == "hillshade" else slopes

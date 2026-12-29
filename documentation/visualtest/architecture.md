@@ -149,6 +149,12 @@ observed sample support for a partial estimate. Missing observations stay
 explicit. Neither product uses recursive class votes or chooses another model
 column. Historical coarse data cannot establish within-cell water area.
 
+Each changed owner contributes one signed delta to each ancestor level; shared
+ancestors are updated once per owner. Standalone and coarse renderers share
+immutable raster inputs within one selected layer set and release them afterward.
+Height grayscale uses the mountain-capped range recorded in its legend in both
+standalone and tiled maps. Derived cache policy changes require a fresh output.
+
 Numeric assets stitch native owner windows into aligned 128×128 chunks, encoded
 as deterministic gzip JSON/base64 callbacks for local `file://` loading. One
 script/decompression runs at a time, bounded to 8 MiB compressed and inflated;
@@ -159,7 +165,12 @@ surfaces permit deterministic zoom levels without cache-driven coarsening.
 
 New producers retain `sourceQuality` references to generation and optional replay
 inventories. Scope is `conservative-batch`; `perTileEqualitySupported` and
-`reconstructsBytes` are false. Code identity includes actual source changes;
+`reconstructsBytes` are false. Regional readers allow differing versions of the
+derived recovery-registry lookup cache, whose contents grow with lookup history.
+Its provenance and inventory receipt checks remain intact; geographic inputs and
+configuration bytes still require matching versions. Controlled comparisons and
+parity retain conservative cache identity checks.
+Code identity includes actual source changes;
 URLs, branch names and provider configuration are insufficient source identity.
 Regional resume uses `preview-production-v2`: production/preview Java, the Python
 package and viewer assets, datapacks, Gradle inputs/wrapper and `pyproject.toml`,
@@ -190,6 +201,9 @@ diagnostics. Full Gradle logs remain under
 and operational messages on stderr.
 
 `common/src/preview/` contains standalone workers and optional source observers.
+Terrain-only workers discover Minecraft version metadata without bootstrapping
+its registries. Requested biome layers initialize the real registries and retain
+their resource identities; terrain sampling uses the same production services.
 `scripts/visualtest/java/` contains shared test-tool helpers. Fabric's
 `serverVisualTest` source set contains server observers, with an explicit set of
 server-safe helpers from `gametest`; the graphical source set contains camera

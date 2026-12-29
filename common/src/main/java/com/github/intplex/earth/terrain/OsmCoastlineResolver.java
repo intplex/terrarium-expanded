@@ -12,7 +12,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.zip.GZIPInputStream;
 
-/** Resolves columns in explicitly selected regions using the OSM ocean boundary and a separate depth source. */
+/** Resolves selected regions using OSM coastlines, separate depth and finer land elevation sources. */
 final class OsmCoastlineResolver implements AutoCloseable {
     // The mask grid is independent of the configurable Terrarium depth zoom.
     private static final int MASK_ZOOM = 12;
@@ -72,12 +72,29 @@ final class OsmCoastlineResolver implements AutoCloseable {
 
     Resolution resolve(
         int blockX, int blockZ, int zoom, int sourceZoom, double primary,
-        OceanBathymetryRecovery.ZoomMetersSampler sampler, TerrainSampleProvenance.Builder trace
+        OceanBathymetryRecovery.SourceZoomMetersSampler sampler,
+        LandElevationBoundary.PrimarySampler primarySampler,
+        TerrainSampleProvenance.Builder trace
     ) {
         if (!isOcean(blockX, blockZ, zoom)) {
-            // A coastal land sample may have no usable elevation. Keep it dry at the shoreline.
-            double land = Math.max(0.0, primary);
-            if (trace != null) trace.configured = new TerrainSampleProvenance.RecoveryDecision("osm-land", sourceZoom, land);
+            if (trace != null) trace.configured = new TerrainSampleProvenance.RecoveryDecision("osm-land", null, Math.max(0.0, primary));
+            if (primary > 0.0 && Double.isFinite(primary)) return new Resolution(false, primary);
+            double land = LandElevationRecovery.recoverMeters(
+                blockX, blockZ, zoom, primary, sampler,
+                (x, z) -> BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, x, z).isEmpty() || isOcean(x, z, zoom)
+                    ? null : primarySampler.sampleMeters(x, z),
+                trace == null ? null : new LandElevationRecovery.RecoveryObserver() {
+                    @Override
+                    public void recovered(int landZoom, double meters) {
+                        trace.configured = new TerrainSampleProvenance.RecoveryDecision("osm-land-elevation", landZoom, meters);
+                    }
+
+                    @Override
+                    public void conditioned(int landZoom, double meters) {
+                        trace.configured = new TerrainSampleProvenance.RecoveryDecision("osm-land-elevation-seam", landZoom, meters);
+                    }
+                }
+            );
             return new Resolution(false, land);
         }
         // Offshore noise spans both signs around zero. Keep a primary bed that already
@@ -92,7 +109,7 @@ final class OsmCoastlineResolver implements AutoCloseable {
         double depth = OceanBathymetryRecovery.sampleBilinearMeters(
             blockX, blockZ, zoom, sourceZoom,
             (key, x, y) -> {
-                Double meters = sampler.sampleMeters(key, x, y);
+                Double meters = sampler.sampleMeters(sourceZoom, key, x, y);
                 return meters == null ? null : Math.min(0.0, meters);
             },
             OceanBathymetryRecovery.InterpolationClamp.OCEAN_ONLY
