@@ -141,7 +141,7 @@ class ParityLifecycleTests(ParityCase):
             patch.object(regional_identity, "code_identity", return_value=pair.code),
             contextlib.redirect_stdout(io.StringIO()),
         ):
-            regional.plan_regional_preview(
+            plan = regional.plan_regional_preview(
                 output,
                 scenario=pair.root / "scenario.json",
                 project=SCRIPT_ROOT.parents[1],
@@ -149,6 +149,8 @@ class ParityLifecycleTests(ParityCase):
                 tile_blocks=16,
                 layers="none",
             )
+            native_columns = plan["grid"]["width"] * plan["grid"]["height"]
+            self.assertEqual(len(pair.source["columns"]), native_columns)
             self.assertEqual(
                 0,
                 regional.execute_regional_preview(
@@ -160,7 +162,7 @@ class ParityLifecycleTests(ParityCase):
             self.assertEqual(2, code)
             self.assertGreater(record["model"]["missing"], 0)
             self.assertEqual(
-                10, record["model"]["matched"] + record["model"]["missing"]
+                native_columns, record["model"]["matched"] + record["model"]["missing"]
             )
             self.assertEqual(0, record["model"]["mismatched"])
             self.assertEqual(
@@ -175,7 +177,7 @@ class ParityLifecycleTests(ParityCase):
         code, record, _ = self.compare(pair, "complete-regional-parity")
         # The regional helper deliberately has no production/resource identity.
         self.assertEqual(2, code)
-        self.assertEqual(10, record["model"]["matched"])
+        self.assertEqual(native_columns, record["model"]["matched"])
         self.assertEqual(0, record["model"]["missing"])
         self.assertEqual(0, record["model"]["mismatched"])
 

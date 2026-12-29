@@ -20,6 +20,20 @@ from visualtest.previews.bundle import (
     read_json,
     verify_reference,
 )
+from visualtest.previews.bundle.constants import DENSE_GENERATION
+from visualtest.previews.bundle.grid import dense_generation
+from visualtest.previews.options import (
+    DEFAULT_SOURCE_CACHE_MB,
+    MAX_WORKERS,
+    execution_options,
+    stored_workers,
+)
+from visualtest.previews.sampling import (
+    RANDOM_BLOCK_SAMPLING,
+    expected_chunk_visits,
+    selection_options,
+)
+from visualtest.previews.sampling import sample_percent as validate_percent
 from visualtest.runtime.publication import atomic_json
 from visualtest.surveys.plan import (
     MAX_PLANNED_TILES,
@@ -29,6 +43,7 @@ from visualtest.surveys.plan import (
 )
 
 from . import identity as checkout_identity
+from .layout import BLOCK_SAMPLING, dense_grid, dense_tiles, overview_grid
 from .publication import _publish
 
 MAX_PIXELS = 16_777_216
@@ -129,9 +144,12 @@ def plan_regional_preview(
     tile_blocks=512,
     layers=None,
     workers=1,
+    source_cache_mb=DEFAULT_SOURCE_CACHE_MB,
+    keep_source_cache=False,
     source_provenance=False,
     map_details="none",
     uncertainty_overlay=True,
+    sample_percent: float = 100,
 ):
     """Freeze an offline plan; no Java process or geographic I/O is involved."""
     output, scenario, project = map(
@@ -141,7 +159,9 @@ def plan_regional_preview(
         raise FileExistsError(f"Preview output must be a new directory: {output}")
     if spacing not in SPACINGS or type(spacing) is not int:
         raise ValueError("Preview spacing must be one of 1,2,4,8,16,32,64")
-    integer(workers, "workers", 1, 8)
+    integer(workers, "workers", 1, MAX_WORKERS)
+    validate_percent(sample_percent)
+    execution = execution_options(workers, source_cache_mb, keep_source_cache)
     integer(tile_blocks, "tile_blocks", 16, 512)
     if tile_blocks % 16:
         raise ValueError("tile_blocks must be a multiple of 16")
@@ -206,20 +226,10 @@ def plan_regional_preview(
 
         block_bounds = scenario_bounds(document, scenario, project)
     requested, aligned = _aligned_bounds(bounds, block_bounds, zoom)
-    width = (requested["maxXExclusive"] - requested["minX"] + spacing - 1) // spacing
-    height = (requested["maxZExclusive"] - requested["minZ"] + spacing - 1) // spacing
-    samples = width * height
-    if samples > MAX_PIXELS:
-        raise ValueError(
-            "Preview overview exceeds 16,777,216 pixels; increase blocks-per-pixel or split the region"
-        )
-    tiles = _tiles(requested, aligned, spacing, tile_blocks)
-    grid = {
-        "blockBounds": requested,
-        "width": width,
-        "height": height,
-        "blocksPerPixel": spacing,
-    }
+    grid = dense_grid(requested)
+    overview = overview_grid(requested, spacing)
+    samples = grid["width"] * grid["height"]
+    tiles = dense_tiles(requested, aligned, tile_blocks)
     identity = checkout_identity.code_identity(project, output)
     identifier = "regional-" + uuid.uuid4().hex
     if "presetFile" in document["settings"]:
@@ -231,7 +241,11 @@ def plan_regional_preview(
         "id": identifier,
         "seed": seed,
         "zoom": zoom,
-        "blocksPerPixel": spacing,
+        "blocksPerPixel": 1,
+        "generationMode": DENSE_GENERATION,
+        **selection_options(sample_percent, seed),
+        "overviewGrid": overview,
+        "overviewMinimumSpacing": spacing,
         "tileBlocks": tile_blocks,
         "geographicBounds": bounds,
         "areaPreset": preset,
@@ -241,9 +255,11 @@ def plan_regional_preview(
         "globalGrid": grid,
         "grid": grid,
         "layers": list(names),
-        "workers": workers,
+        **execution,
         "sourceProvenance": False,
-        "samplingPolicy": SAMPLING,
+        "samplingPolicy": BLOCK_SAMPLING
+        if sample_percent == 100
+        else RANDOM_BLOCK_SAMPLING,
         "derivedOverviewRetention": "current-only-v1",
         "renderOptions": {
             "mapDetails": map_details,
@@ -272,16 +288,24 @@ def plan_regional_preview(
             "retainedSamples": samples,
             "tileCount": len(tiles),
             "touchedSnapshots": sum(tile["touchedSnapshots"] for tile in tiles),
+            "expectedSelectedColumns": samples * sample_percent / 100,
+            "expectedSelectedSnapshots": expected_chunk_visits(
+                requested, sample_percent
+            ),
             "estimatedWorkerHeapBytes": 1024**3,
-            "estimatedOverviewMemoryBytes": samples * 600,
+            "overviewPixels": overview["width"] * overview["height"],
+            "estimatedOverviewMemoryBytes": overview["width"] * overview["height"] * 32,
+            "estimatedTileRenderMemoryBytes": tile_blocks * tile_blocks * 600,
             "estimatedDecodedPlaneBytes": samples * (56 if "biomes" in names else 48),
             "estimatedEncodedBytesUpperBound": samples
             * (56 if "biomes" in names else 48)
             + len(tiles) * 32 * 65536,
             "assumptions": [
-                "Touched snapshots count distinct sampled 16x16 cells, not production neighbourhood reads.",
-                "Worker heap limit is 1 GiB; snapshot neighbourhoods and production I/O are unchanged by retained spacing.",
-                "Python overview estimate uses 600 bytes/sample; layer JSON, PNG encoders and interpreter add memory.",
+                "The native grid contains every block column. Chunk counts are upper bounds and exclude production neighbourhood reads.",
+                "At sample-percent below 100, selected columns are a reproducible coordinate-hash sample; generated chunks still compute all 256 columns.",
+                "Worker heap limit is 1 GiB; only bounded native tiles and shared geographic caches are resident.",
+                "Overview pixel spacing controls static presentation only; native terrain, water and coordinate data retain every block.",
+                "Python renders tiles with a bounded neighbour halo; native raster memory does not grow with continental area.",
                 "Encoded estimate allows incompressible planes and gzip framing; excludes source cache, logs and derived maps.",
                 "Startup, steady work and source I/O require a measured pilot; pixel counts do not predict elapsed time.",
             ],
@@ -305,20 +329,50 @@ def load_regional_plan(output):
         raise ValueError("Regional plan digest changed; create a new plan")
     for reference in [plan["scenario"], plan["originalScenario"], *plan["resources"]]:
         verify_reference(output, reference)
-    integer(plan["workers"], "workers", 1, 8)
+    execution_options(
+        stored_workers(plan),
+        plan.get("sourceCacheMb", DEFAULT_SOURCE_CACHE_MB),
+        plan.get("keepSourceCache", False),
+    )
     requested, aligned = _aligned_bounds(None, plan["blockBounds"], plan["zoom"])
     if (
         requested != plan["requestedBlockBounds"]
         or aligned != plan["alignedBlockBounds"]
     ):
         raise ValueError("Regional bounds differ from the frozen projection")
-    if (
-        _tiles(requested, aligned, plan["blocksPerPixel"], plan["tileBlocks"])
-        != plan["tiles"]
-    ):
+    dense = dense_generation(plan)
+    if dense:
+        selection_options(
+            plan.get("samplePercent", 100), plan.get("samplingSeed", plan["seed"])
+        )
+    expected_tiles = (
+        dense_tiles(requested, aligned, plan["tileBlocks"])
+        if dense
+        else _tiles(requested, aligned, plan["blocksPerPixel"], plan["tileBlocks"])
+    )
+    if expected_tiles != plan["tiles"]:
         raise ValueError("Regional sample ownership differs from the frozen grid")
-    if plan.get("samplingPolicy") != SAMPLING:
+    policy = (
+        (
+            BLOCK_SAMPLING
+            if plan.get("samplePercent", 100) == 100
+            else RANDOM_BLOCK_SAMPLING
+        )
+        if dense
+        else SAMPLING
+    )
+    if plan.get("samplingPolicy") != policy:
         raise ValueError("Unsupported regional sampling semantics")
+    if dense and (
+        plan["blocksPerPixel"] != 1
+        or plan["grid"] != dense_grid(requested)
+        or plan["globalGrid"] != plan["grid"]
+        or plan.get("overviewGrid")
+        != overview_grid(requested, plan.get("overviewMinimumSpacing", 1))
+        or plan["cost"]["retainedSamples"]
+        != plan["grid"]["width"] * plan["grid"]["height"]
+    ):
+        raise ValueError("Dense regional grids differ from their frozen native columns")
     options = plan.get(
         "renderOptions", {"mapDetails": "all", "uncertaintyOverlay": True}
     )

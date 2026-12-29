@@ -15,7 +15,7 @@ from visualtest.runtime.files import (
     verify_reference,
 )
 
-from .constants import SHA256, SPACINGS
+from .constants import DENSE_GENERATION, SHA256, SPACINGS, TILED_STORAGE
 from .grid import block_bounds
 from .tiles import VerifiedTile, verify_tile
 
@@ -146,6 +146,16 @@ def verify_worker_result(
             f"Preview worker did not complete: {result.get('error', result.get('status'))}"
         )
     tile = verify_tile(root, result.get("tile"))
+    mode = request.get("generationMode")
+    if mode is not None and (
+        mode != DENSE_GENERATION
+        or request["blocksPerPixel"] != 1
+        or tile.receipt.get("generationMode") != mode
+        or tile.receipt["grid"].get("storagePolicy") != TILED_STORAGE
+    ):
+        raise ValueError(
+            "Worker native block generation differs from the frozen request"
+        )
     if layers is not None and ("biomeId" in tile.planes) != ("biomes" in layers):
         raise ValueError("Worker surface biome fields differ from the frozen layers")
     if layers is not None and "biomes" in layers:

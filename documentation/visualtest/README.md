@@ -24,8 +24,9 @@ installed command: `visualtest --help`. `python -m visualtest` and the retained
 
 ## Set up once
 
-Use Python **3.11+** in the repository's ignored `.venv`. The runtime uses the
-standard library, declared in [requirements.txt](../../scripts/visualtest/requirements.txt).
+Use Python **3.11+** in the repository's ignored `.venv`. Runtime dependencies,
+including NumPy for bounded array processing, are pinned in
+[requirements.txt](../../scripts/visualtest/requirements.txt).
 [Development requirements](../../scripts/visualtest/requirements-dev.txt) install
 the local package in editable mode and pin Ruff, Pyright and schema validation
 tools. Edits take effect without reinstalling. Optional
@@ -77,7 +78,12 @@ seed, Earth preset and geographic region. Explicit `--block-bounds X0 Z0 X1 Z1`
 instead selects a half-open projected rectangle. Every independent output needs
 a **new directory**; resume is the explicit exception.
 
-At spacing above one, images show retained samples and can miss narrow features.
+New previews sample every model block column by default, using virtual 16×16
+terrain chunks. `--blocks-per-pixel` controls the bounded static overview;
+interactive zooms and numeric queries share the native block grid. Optional
+`--sample-percent P` retains one deterministic random selection for every zoom
+and labels partial sampling as an estimate. Older coarse bundles keep their
+recorded spacing and can miss narrow features.
 The preview models refined elevation, mapped water and optional surface biome
 IDs. Caves, vegetation, structures, placed water and subsequent fluid changes
 require [verification](verification.md). Matching model values does not certify

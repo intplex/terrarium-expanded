@@ -18,13 +18,22 @@ from visualtest.previews.bundle import (
     SPACINGS,
     block_bounds,
     digest,
-    filesystem_path,
     read_json,
     read_preview,
-    verify_worker_result,
 )
+from visualtest.previews.bundle.constants import DENSE_GENERATION
+from visualtest.runtime.files import integer
 from visualtest.runtime.publication import atomic_json
+from visualtest.runtime.timing import Timings, timing_markup
 
+from .cache import cleanup_source_cache
+from .options import (
+    DEFAULT_SOURCE_CACHE_MB,
+    MAX_WORKERS,
+    execution_options,
+)
+from .produced import load_produced_tile
+from .sampling import RANDOM_BLOCK_SAMPLING, selection_options
 from .source_identity import code_identity
 
 
@@ -43,7 +52,23 @@ def _layer_records(rendered: dict, output: Path) -> dict:
     }
 
 
-def _write_report(output: Path, identifier: str, layers: dict, viewer=None) -> None:
+def _write_report(
+    output: Path,
+    identifier: str,
+    layers: dict,
+    viewer=None,
+    timings=None,
+    *,
+    block_columns=False,
+    sample_percent: float = 100,
+) -> None:
+    sampling_note = (
+        f"Estimated from a frozen {sample_percent:g}% block sample; unselected columns are unobserved. "
+        if sample_percent < 100
+        else "Every surface column in the virtual chunk preview is retained. "
+        if block_columns
+        else "Coarse spacing leaves unsampled columns. "
+    )
     (output / "report.html").write_text(
         '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Terrain preview</title>'
         "<style>body{font:16px system-ui;margin:2rem;background:#172029;color:#eee}"
@@ -52,9 +77,11 @@ def _write_report(output: Path, identifier: str, layers: dict, viewer=None) -> N
         + "</style>"
         + f"<h1>Terrain preview</h1><p>{html.escape(identifier)}</p>"
         "<p>Production surface source samples. Generated chunks may differ at a particular "
-        "height or blended boundary. Coarse spacing leaves unsampled columns. "
-        "North is up; X east, Z south. Legends and scale bars are outside raw aligned images.</p>"
+        "height or blended boundary. "
+        + sampling_note
+        + "North is up; X east, Z south. Legends and scale bars are outside raw aligned images.</p>"
         + (viewer_markup(output, viewer) if viewer else "")
+        + timing_markup(timings)
         + "<details open><summary>Static maps and evidence</summary>"
         + map_cards(layers)
         + "</details></html>",
@@ -124,8 +151,10 @@ def execute_render(
             bounds=tile.receipt["blockBounds"],
             grid=tile.receipt["grid"],
             evidence_root=source,
+            overview_minimum_spacing=index.get("renderOptions", {}).get(
+                "overviewMinimumSpacing", 1
+            ),
         )
-        read_preview(source)
         if digest(source / "preview.json") != frozen_index:
             raise ValueError("Parent preview changed during rendering")
         result = {
@@ -150,7 +179,14 @@ def execute_render(
             "wallTimeSeconds": time.monotonic() - started,
             "worldCreated": False,
         }
-        _write_report(output, identifier, rendered, viewer)
+        _write_report(
+            output,
+            identifier,
+            rendered,
+            viewer,
+            block_columns=tile.receipt["grid"]["blocksPerPixel"] == 1,
+            sample_percent=index.get("samplePercent", 100),
+        )
         atomic_json(output / "render.json", result)
         status["status"] = "complete"
         print(
@@ -182,13 +218,33 @@ def prepare_preview(
     source_provenance: bool = False,
     map_details="all",
     uncertainty_overlay=True,
+    workers=1,
+    source_cache_mb=DEFAULT_SOURCE_CACHE_MB,
+    keep_source_cache=False,
+    timing=None,
+    generation_mode=None,
+    sample_percent: float = 100,
+    overview_minimum_spacing=1,
 ) -> tuple[dict, tuple[str, ...]]:
     names = select_layers(layers)
+    integer(workers, "workers", 1, MAX_WORKERS)
+    execution = execution_options(workers, source_cache_mb, keep_source_cache)
     render_options(map_details, uncertainty_overlay)
     if output.exists():
         raise FileExistsError(f"Preview output must be a new directory: {output}")
     if type(spacing) is not int or spacing not in SPACINGS:
         raise ValueError("Preview spacing must be one of 1,2,4,8,16,32,64")
+    if (
+        type(overview_minimum_spacing) is not int
+        or overview_minimum_spacing not in SPACINGS
+    ):
+        raise ValueError("Overview spacing must be one of 1,2,4,8,16,32,64")
+    if (
+        generation_mode not in (None, DENSE_GENERATION)
+        or generation_mode is not None
+        and spacing != 1
+    ):
+        raise ValueError("Dense block generation requires one native column per block")
     if bounds is not None:
         bounds = block_bounds(bounds)
     source = scenario.read_bytes()
@@ -202,6 +258,9 @@ def prepare_preview(
         or not -(1 << 63) <= int(seed) < (1 << 63)
     ):
         raise ValueError("Scenario seed must be a signed decimal 64-bit integer string")
+    selection = selection_options(sample_percent, seed)
+    if sample_percent != 100 and generation_mode is None:
+        raise ValueError("Random block selection requires native block generation")
     if not scenario.is_file():
         raise ValueError(f"Scenario not found: {scenario}")
     if type(source_provenance) is not bool:
@@ -213,7 +272,9 @@ def prepare_preview(
 
         bounds = bounds or scenario_bounds(document, scenario, project)
         provenance_sampling = replay_sampling(bounds, spacing)
-    identity = code_identity(project, output)
+    timing = timing or Timings()
+    with timing.phase("checkoutIdentity"):
+        identity = code_identity(project, output)
     output.mkdir(parents=True, exist_ok=False)
     inputs = output / "inputs"
     inputs.mkdir()
@@ -232,6 +293,8 @@ def prepare_preview(
         "scenarioSha256": hashlib.sha256(source).hexdigest(),
         "output": str(output),
         "dataDirectory": str(output / "runtime-data"),
+        "workers": workers,
+        **execution,
         "blocksPerPixel": spacing,
         "layers": list(names),
         "codeIdentity": identity,
@@ -239,6 +302,7 @@ def prepare_preview(
         "renderOptions": {
             "mapDetails": map_details,
             "uncertaintyOverlay": uncertainty_overlay,
+            "overviewMinimumSpacing": overview_minimum_spacing,
         },
     }
     if provenance_sampling is not None:
@@ -246,6 +310,9 @@ def prepare_preview(
         request["replayBoundsSource"] = replay_bounds_source
     if bounds is not None:
         request["blockBounds"] = bounds
+    if generation_mode is not None:
+        request["generationMode"] = generation_mode
+        request.update(selection)
     atomic_json(output / "request.json", request)
     plan = {
         "schemaVersion": 1,
@@ -258,9 +325,11 @@ def prepare_preview(
         "blocksPerPixel": spacing,
         "samplingPolicy": "north-up row-major; min(maxExclusive-1,min+index*spacing+floor(spacing/2)); grid anchored at scored minimum",
         "tiles": ["0000"],
+        "workers": workers,
         "layers": list(names),
         "codeIdentity": identity,
         "sourceProvenance": source_provenance,
+        **execution,
         "renderOptions": request["renderOptions"],
         "components": {
             "sampling": "not-requested",
@@ -276,6 +345,15 @@ def prepare_preview(
     if provenance_sampling is not None:
         plan["provenanceSampling"] = provenance_sampling
         plan["replayBoundsSource"] = replay_bounds_source
+    if generation_mode is not None:
+        plan["generationMode"] = generation_mode
+        plan.update(selection)
+        plan["samplingPolicy"] = (
+            "virtual-block-columns-v1"
+            if sample_percent == 100
+            else RANDOM_BLOCK_SAMPLING
+        )
+        plan["limitations"] = plan["limitations"][:1]
     atomic_json(output / "plan.json", plan)
     return request, names
 
@@ -289,128 +367,147 @@ def execute_preview(
     spacing: int,
     layers: str | None,
     runner,
-    source_provenance: bool = False,
+    source_provenance=False,
     map_details="all",
     uncertainty_overlay=True,
+    workers=1,
+    source_cache_mb=DEFAULT_SOURCE_CACHE_MB,
+    keep_source_cache=False,
+    generation_mode=None,
+    sample_percent: float = 100,
+    overview_minimum_spacing=1,
 ) -> int:
-    request, names = prepare_preview(
-        output,
-        scenario=scenario,
-        project=project,
-        bounds=bounds,
-        spacing=spacing,
-        layers=layers,
-        source_provenance=source_provenance,
-        map_details=map_details,
-        uncertainty_overlay=uncertainty_overlay,
-    )
-    frozen_plan = digest(output / "plan.json")
-    frozen_request = digest(output / "request.json")
-    started = time.monotonic()
+    timing = Timings("python-preview")
+    with timing.phase("planning"):
+        request, names = prepare_preview(
+            output,
+            scenario=scenario,
+            project=project,
+            bounds=bounds,
+            spacing=spacing,
+            layers=layers,
+            source_provenance=source_provenance,
+            map_details=map_details,
+            uncertainty_overlay=uncertainty_overlay,
+            workers=workers,
+            source_cache_mb=source_cache_mb,
+            keep_source_cache=keep_source_cache,
+            timing=timing,
+            generation_mode=generation_mode,
+            sample_percent=sample_percent,
+            overview_minimum_spacing=overview_minimum_spacing,
+        )
     status = {
         "schemaVersion": 1,
         "kind": "preview-status",
         "id": request["id"],
         "status": "failed",
     }
+    worker_finished, index, code = False, None, 1
     try:
-        code = runner(output / "request.json")
+        with timing.phase("launcher"):
+            code = runner(output / "request.json")
+        worker_finished = True
+        worker_result = (
+            read_json(output / "worker-result.json")
+            if (output / "worker-result.json").exists()
+            else {}
+        )
+        timing.read_worker(output, worker_result)
         if code:
             status.update(
                 exitCode=code,
                 error="Java preview task failed; inspect worker-result.json and launcher log",
             )
-            return code
-        result, tile = verify_worker_result(output, request)
-        if (
-            digest(output / "plan.json") != frozen_plan
-            or digest(output / "request.json") != frozen_request
-        ):
-            raise ValueError("Frozen preview plan or request changed during execution")
-        rendered = (
-            render_layers(
-                tile,
-                output / "images",
-                names,
-                map_details=map_details,
-                uncertainty_overlay=uncertainty_overlay,
-            )
-            if names
-            else {}
-        )
-        if digest(scenario) != request["scenarioSha256"]:
-            raise ValueError("Scenario changed during preview execution")
-        if (
-            request["codeIdentity"].get("status") == "complete"
-            and code_identity(project, output) != request["codeIdentity"]
-        ):
-            raise ValueError(
-                "Source checkout changed during preview execution; retain this failed attempt and run with a new output"
-            )
-        retained = sum(
-            path.stat().st_size
-            for path in filesystem_path(output).rglob("*")
-            if path.is_file()
-        )
-        index = {
-            "schemaVersion": 1,
-            "kind": "preview",
-            "id": request["id"],
-            "status": "complete",
-            "plan": _reference(output, output / "plan.json"),
-            "workerResult": _reference(output, output / "worker-result.json"),
-            "tiles": [result["tile"]],
-            "inputs": result["inputs"],
-            "seed": read_json(output / "plan.json")["seed"],
-            "blockBounds": tile.receipt["blockBounds"],
-            "grid": tile.receipt["grid"],
-            "statistics": tile.receipt["statistics"],
-            "wallTimeSeconds": time.monotonic() - started,
-            "workerWallTimeSeconds": result["wallTimeSeconds"],
-            "retainedBytesBeforeIndex": retained,
-            "components": {
-                "sampling": "complete",
-                "surfaceBiomes": (
-                    "complete" if "biomeId" in tile.planes else "not-requested"
-                ),
-                "rendering": "complete" if rendered else "not-requested",
-                "sourceQuality": "complete" if tile.quality else "not-requested",
-                "sourceProvenance": result.get("components", {}).get(
-                    "sourceProvenance", "not-requested"
-                ),
-                "minecraftExpectations": "not-requested",
-                "captures": "not-requested",
-            },
-            "layers": _layer_records(rendered, output),
-            "renderOptions": request["renderOptions"],
-        }
-        if rendered:
-            index["viewer"] = write_viewer(
-                output,
-                request["id"],
-                [tile],
-                index["layers"],
-                bounds=tile.receipt["blockBounds"],
-                grid=tile.receipt["grid"],
-                evidence_root=output,
-            )
-            _write_report(output, request["id"], index["layers"], index["viewer"])
-        atomic_json(output / "preview.json", index)
-        status.update(status="complete", exitCode=0)
-        print(
-            json.dumps(
-                {
-                    "preview": str(output / "preview.json"),
+        else:
+            with timing.phase("metadataIngestion"):
+                result, tile = load_produced_tile(output, worker_result, timing=timing)
+            if request["codeIdentity"].get("status") == "complete":
+                with timing.phase("checkoutIdentity"):
+                    current_identity = code_identity(project, output)
+                if current_identity != request["codeIdentity"]:
+                    raise ValueError(
+                        "Source checkout changed during preview execution; retain this attempt and run with a new output"
+                    )
+            rendered = {}
+            with timing.phase("mapRendering"):
+                for name in names:
+                    with timing.phase("map." + name):
+                        rendered.update(
+                            render_layers(
+                                tile,
+                                output / "images",
+                                (name,),
+                                map_details=map_details,
+                                uncertainty_overlay=uncertainty_overlay,
+                            )
+                        )
+            layer_records = _layer_records(rendered, output)
+            viewer = None
+            if rendered:
+                with timing.phase("viewer"):
+                    viewer = write_viewer(
+                        output,
+                        request["id"],
+                        [tile],
+                        layer_records,
+                        bounds=tile.receipt["blockBounds"],
+                        grid=tile.receipt["grid"],
+                        evidence_root=output,
+                        overview_minimum_spacing=overview_minimum_spacing,
+                    )
+            with timing.phase("publication"):
+                index = {
+                    "schemaVersion": 1,
+                    "kind": "preview",
                     "id": request["id"],
                     "status": "complete",
+                    "plan": _reference(output, output / "plan.json"),
+                    "workerResult": _reference(output, output / "worker-result.json"),
+                    "tiles": [result["tile"]],
+                    "inputs": result["inputs"],
+                    "seed": read_json(output / "plan.json")["seed"],
+                    "blockBounds": tile.receipt["blockBounds"],
+                    "grid": tile.receipt["grid"],
                     "statistics": tile.receipt["statistics"],
-                    "wallTimeSeconds": index["wallTimeSeconds"],
-                    "retainedBytesBeforeIndex": retained,
-                },
-                allow_nan=False,
-            )
-        )
-        return 0
+                    "wallTimeSeconds": timing.snapshot()["elapsedSeconds"],
+                    "workerWallTimeSeconds": result["wallTimeSeconds"],
+                    "components": {
+                        "sampling": "complete",
+                        "surfaceBiomes": "complete"
+                        if "biomeId" in tile.planes
+                        else "not-requested",
+                        "rendering": "complete" if rendered else "not-requested",
+                        "sourceQuality": "complete"
+                        if tile.quality
+                        else "not-requested",
+                        "sourceProvenance": result.get("components", {}).get(
+                            "sourceProvenance", "not-requested"
+                        ),
+                        "minecraftExpectations": "not-requested",
+                        "captures": "not-requested",
+                    },
+                    "layers": layer_records,
+                    "renderOptions": request["renderOptions"],
+                }
+                if viewer:
+                    index["viewer"] = viewer
+                if request.get("generationMode"):
+                    index["generationMode"] = request["generationMode"]
+                    index["samplePercent"] = request["samplePercent"]
+                    index["samplingSeed"] = request["samplingSeed"]
+                atomic_json(output / "preview.json", index)
+                if rendered:
+                    _write_report(
+                        output,
+                        request["id"],
+                        layer_records,
+                        viewer,
+                        timing.snapshot(),
+                        block_columns=index["grid"]["blocksPerPixel"] == 1,
+                        sample_percent=index.get("samplePercent", 100),
+                    )
+            status.update(status="complete", exitCode=0)
     except KeyboardInterrupt:
         status.update(
             status="failed",
@@ -420,7 +517,47 @@ def execute_preview(
         raise
     except Exception as error:
         status.update(error=str(error), exitCode=1)
+        if isinstance(error, (KeyError, TypeError)):
+            raise ValueError(f"Incomplete worker display metadata: {error}") from error
         raise
     finally:
-        status["wallTimeSeconds"] = time.monotonic() - started
+        with timing.phase("cacheCleanup"):
+            status["sourceCache"] = cleanup_source_cache(
+                output,
+                keep_source_cache=keep_source_cache,
+                worker_finished=worker_finished,
+            )
+        document = timing.write(output)
+        status["wallTimeSeconds"], status["timings"] = (
+            document["elapsedSeconds"],
+            document,
+        )
         atomic_json(output / "status.json", status)
+        if index is not None and status["status"] == "complete":
+            index["timings"] = document
+            index["wallTimeSeconds"] = document["elapsedSeconds"]
+            atomic_json(output / "preview.json", index)
+            if index["layers"]:
+                _write_report(
+                    output,
+                    request["id"],
+                    index["layers"],
+                    index.get("viewer"),
+                    document,
+                    block_columns=index["grid"]["blocksPerPixel"] == 1,
+                    sample_percent=index.get("samplePercent", 100),
+                )
+    if code == 0 and index is not None:
+        print(
+            json.dumps(
+                {
+                    "preview": str(output / "preview.json"),
+                    "id": request["id"],
+                    "status": status["status"],
+                    "statistics": index["statistics"],
+                    "timings": timing.summary(),
+                },
+                allow_nan=False,
+            )
+        )
+    return code

@@ -22,32 +22,23 @@ PROJECT_ROOT = SCRIPT_ROOT.parents[1]
 
 
 def retained_preview(directory):
-    """Use the real publisher with a fixture JVM result, without a process/game."""
-    fixture = preview_fixtures.PreviewCliTests()
-    fixture.root = directory
-    fixture.scenario = directory / "scenario with spaces.json"
+    """Retain a historical coarse archive through its explicit backend contract."""
+    scenario = directory / "scenario with spaces.json"
     preview_fixtures.write_json(
-        fixture.scenario, {"schemaVersion": 1, "seed": "9007199254740993"}
+        scenario, {"schemaVersion": 1, "seed": "9007199254740993"}
     )
-    fixture.output = directory / "coarse preview"
-    arguments = [
-        "preview",
-        "--scenario",
-        str(fixture.scenario),
-        "--block-bounds",
-        "-5",
-        "-3",
-        "5",
-        "4",
-        "--blocks-per-pixel",
-        "4",
-        "--layers",
-        "none",
-        "--output",
-        str(fixture.output),
-    ]
+    output = directory / "coarse preview"
+
+    def retained_worker(request_path):
+        request = bundle.read_json(request_path)
+        if "generationMode" in request:
+            raise AssertionError(
+                "Historical archive must preserve its coarse sample grid"
+            )
+        preview_fixtures.make_fixture(output, request)
+        return 0
+
     with (
-        patch.object(process, "gradle", side_effect=fixture.complete_worker),
         patch.object(
             preview_fixtures.preview,
             "code_identity",
@@ -58,8 +49,19 @@ def retained_preview(directory):
         ),
         contextlib.redirect_stdout(io.StringIO()),
     ):
-        fixture.assertEqual(0, preview_fixtures.cli.main(arguments))
-    return fixture.output
+        code = preview_fixtures.preview.execute_preview(
+            output,
+            scenario=scenario,
+            project=PROJECT_ROOT,
+            bounds=dict(minX=-5, minZ=-3, maxXExclusive=5, maxZExclusive=4),
+            spacing=4,
+            layers="none",
+            runner=retained_worker,
+        )
+        if code:
+            raise AssertionError("Historical coarse fixture could not be retained")
+    bundle.read_preview(output)
+    return output
 
 
 class InspectCliTests(unittest.TestCase):

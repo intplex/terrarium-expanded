@@ -194,6 +194,15 @@ public final class TerrariumRuntimeConfig {
         return sharedTileThreads;
     }
 
+    TerrariumRuntimeConfig withSharedTileThreads(int threads) {
+        if (threads < 1 || threads > MAX_SHARED_TILE_THREADS) {
+            throw new IllegalArgumentException("Shared tile threads must be in 1.." + MAX_SHARED_TILE_THREADS);
+        }
+        return new TerrariumRuntimeConfig(totalBudgetMb, tilesBudgetPercent, tileTtlSeconds,
+            snapshotTtlSeconds, threads, terrainTiles, recoveryTiles, surfaceWaterTiles,
+            ecoregionTiles, coastlineBaseUrlOverride.orElse(null), sampling, inlandWater);
+    }
+
     TileLayerConfig terrainTiles() {
         return terrainTiles;
     }

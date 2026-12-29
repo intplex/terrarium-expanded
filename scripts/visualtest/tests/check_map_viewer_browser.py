@@ -14,7 +14,15 @@ import time
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
+
+from visualtest.tests.browser_viewer_data import local_file, numeric_pack
+from visualtest.tests.browser_viewer_fixtures import build_dense_zoom_fixture
+from visualtest.tests.browser_viewer_raster import (
+    check_packed_failures,
+    check_raster_contract,
+    check_sampled_contract,
+)
 
 
 class ManifestParser(HTMLParser):
@@ -35,31 +43,6 @@ class ManifestParser(HTMLParser):
     def handle_data(self, data):
         if self.inside:
             self.text += data
-
-
-def local_file(root, relative):
-    if urlparse(relative).scheme or relative.startswith("//"):
-        raise ValueError("Browser acceptance expects packaged local data")
-    result = (root / unquote(relative)).resolve(strict=True)
-    if not result.is_relative_to(root):
-        raise ValueError("Browser data escaped the report directory")
-    return result
-
-
-def numeric_pack(root, record):
-    content = local_file(root, record["path"]).read_text(encoding="utf-8")
-    arguments = content[content.index("(") + 1 :].lstrip()
-    decoder = json.JSONDecoder()
-    identifier, position = decoder.raw_decode(arguments)
-    arguments = arguments[position:].lstrip()
-    if not arguments.startswith(","):
-        raise ValueError("Expected data-only numeric script callback")
-    payload, position = decoder.raw_decode(arguments[1:].lstrip())
-    if arguments[1:].lstrip()[position:].strip() != ");":
-        raise ValueError("Numeric script contains more than one data callback")
-    if identifier != record["id"] or payload["window"] != record["window"]:
-        raise ValueError("Numeric pack differs from the viewer manifest")
-    return payload
 
 
 def sample_position(manifest, column, row):
@@ -183,6 +166,12 @@ def build_fixtures(directory):
                 viewer,
             )
             reports.append(output / "report.html")
+        reports.append(build_dense_zoom_fixture(directory / "dense zoom report"))
+        reports.append(
+            build_dense_zoom_fixture(
+                directory / "sampled zoom report", sample_percent=25
+            )
+        )
         fixtures.write_json(
             directory / "fixtures.json",
             {
@@ -238,8 +227,15 @@ def check_edge_pixels(page, report, manifest):
         page.locator("#tv-uncertainty").uncheck()
     level = next(value for value in layer["levels"] if value["level"] == 0)
     size = level["tileSize"]
+    present = (
+        {tuple(value) for value in level["presentTiles"]}
+        if "presentTiles" in level
+        else None
+    )
     checked = 0
     for column, row in corners:
+        if present is not None and (column // size, row // size) not in present:
+            continue
         relative = level["template"].format(
             level=0, column=column // size, row=row // size
         )
@@ -313,6 +309,29 @@ def check_report(report, *, screenshot=None, browser_executable=None):
             "Interactive viewer did not appear",
         )
         checks.append("direct-file-opening")
+
+        viewer_text = page.locator("#terrain-viewer").inner_text()
+        require(
+            all(label in viewer_text for label in (" · Earth zoom", "N ↑", "−")),
+            "Viewer labels lost their UTF-8 characters",
+        )
+        checks.append("utf8-viewer-labels")
+        initial = state(page)
+        if initial["scale"] < 1 and manifest["layers"][0].get("overviewPolicy"):
+            round_level = (
+                math.floor
+                if manifest["layers"][0].get("levelPolicy") == "continuous-area"
+                else math.ceil
+            )
+            expected = min(
+                round_level(math.log2(1 / initial["scale"])),
+                max(level["level"] for level in manifest["layers"][0]["levels"]),
+            )
+            page.wait_for_function(
+                "level => window.TerrainMapViewer.getState().pyramidLevels?.[0]?.[0] >= level",
+                arg=expected,
+            )
+            checks.append("minified-view-uses-aggregated-overview")
 
         if known:
             column, row, terrain_y = known
@@ -529,6 +548,9 @@ def check_report(report, *, screenshot=None, browser_executable=None):
             current = state(page)
             checks.append("empty-region")
 
+        checks.extend(check_raster_contract(page, report, manifest))
+        checks.extend(check_sampled_contract(page, manifest))
+        checks.extend(check_packed_failures(browser, report, manifest))
         page.set_viewport_size({"width": 390, "height": 844})
         page.wait_for_timeout(100)
         dimensions = page.locator("#terrain-viewer").evaluate(

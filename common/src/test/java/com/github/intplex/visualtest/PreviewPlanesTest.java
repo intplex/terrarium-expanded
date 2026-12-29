@@ -21,6 +21,117 @@ class PreviewPlanesTest {
     Path output;
 
     @Test
+    void denseTileRetainsEveryBlockAndVisitsEachChunkOnceAcrossWorkerCounts() {
+        PreviewPlanes.Bounds bounds = new PreviewPlanes.Bounds(-257, -255, 255, 257);
+        JsonObject global = JsonParser.parseString("{\"blockBounds\":{\"minX\":-16384,\"minZ\":-16384,\"maxXExclusive\":16384,\"maxZExclusive\":16384},\"width\":32768,\"height\":32768,\"blocksPerPixel\":1,\"storagePolicy\":\"tiled-block-columns-v1\"}").getAsJsonObject();
+        JsonObject window = JsonParser.parseString("{\"minColumn\":16127,\"maxColumnExclusive\":16639,\"minRow\":16129,\"maxRowExclusive\":16641}").getAsJsonObject();
+        PreviewGrid grid = PreviewGrid.create(bounds, 1, global, window, PreviewGrid.DENSE_MODE);
+        PreviewPlanes reference = null;
+        for (int workers : new int[] {1, 8, 32}) {
+            PreviewPlanes planes = new PreviewPlanes(grid);
+            Set<String> visited = java.util.concurrent.ConcurrentHashMap.newKeySet();
+            planes.sample((x, z) -> {
+                int cx = Math.floorDiv(x, 16) * 16, cz = Math.floorDiv(z, 16) * 16;
+                assertTrue(visited.add(cx + "," + cz), "Every touched chunk must have one model acquisition per tile");
+                return new FixtureSnapshot(cx, cz);
+            }, 63, workers);
+            assertEquals(512, planes.width); assertEquals(512, planes.height);
+            assertEquals(33 * 33, visited.size()); assertEquals(33 * 33, planes.snapshots);
+            assertEquals(262143, planes.statistics().get("validSamples").getAsInt());
+            if (reference == null) reference = planes;
+            else {
+                for (var plane : reference.integers.entrySet()) assertArrayEquals(plane.getValue(), planes.integers.get(plane.getKey()), plane.getKey());
+                for (var plane : reference.bytes.entrySet()) assertArrayEquals(plane.getValue(), planes.bytes.get(plane.getKey()), plane.getKey());
+            }
+        }
+        for (int row = 0; row < reference.height; row++) for (int column = 0; column < reference.width; column++) {
+            int x = bounds.minX() + column, z = bounds.minZ() + row;
+            assertEquals(x, reference.sampleX(column)); assertEquals(z, reference.sampleZ(row));
+            if (x == 4 && z == 3) continue;
+            assertEquals(x == 1 && z == -1 ? 0 : x * 10 + z, reference.integers.get("terrainY")[row * reference.width + column]);
+        }
+    }
+
+    @Test
+    void completedSlotsAreRefilledWhileAnEarlierSourceLookupStillWaits() {
+        var thirdStarted = new java.util.concurrent.CountDownLatch(1);
+        PreviewPlanes planes = new PreviewPlanes(new PreviewPlanes.Bounds(0, 0, 64, 16), 16);
+        planes.sample((x, z) -> {
+            if (x == 8) {
+                try { assertTrue(thirdStarted.await(5, java.util.concurrent.TimeUnit.SECONDS), "The idle slot must accept the third snapshot before the first completes"); }
+                catch (InterruptedException cancelled) { Thread.currentThread().interrupt(); throw new java.util.concurrent.CancellationException(); }
+            }
+            if (x == 24) thirdStarted.countDown();
+            return new FixtureSnapshot(Math.floorDiv(x, 16) * 16, 0);
+        }, 63, 2);
+        assertEquals(4, planes.snapshots);
+    }
+
+    @Test
+    void firstEightBlockedRequestsCoverAllFourTileQuadrants() throws Exception {
+        var firstWave = new java.util.concurrent.CountDownLatch(8);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var arrivals = new java.util.concurrent.atomic.AtomicInteger();
+        Set<Integer> quadrants = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        var coordinator = java.util.concurrent.Executors.newSingleThreadExecutor();
+        PreviewPlanes planes = new PreviewPlanes(new PreviewPlanes.Bounds(0, 0, 512, 512), 32);
+        var sampling = coordinator.submit(() -> planes.sample((x, z) -> {
+            if (arrivals.incrementAndGet() <= 8) {
+                quadrants.add((x >= 256 ? 1 : 0) | (z >= 256 ? 2 : 0));
+                firstWave.countDown();
+                try { assertTrue(release.await(10, java.util.concurrent.TimeUnit.SECONDS)); }
+                catch (InterruptedException cancelled) { Thread.currentThread().interrupt(); throw new java.util.concurrent.CancellationException(); }
+            }
+            return new FixtureSnapshot(Math.floorDiv(x, 16) * 16, Math.floorDiv(z, 16) * 16);
+        }, 63, 8));
+        try {
+            assertTrue(firstWave.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            assertEquals(Set.of(0, 1, 2, 3), quadrants);
+            assertEquals(8, arrivals.get(), "The scheduler must keep the initial in-flight bound while every source is gated");
+            release.countDown();
+            sampling.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(256, planes.snapshots);
+        } finally {
+            release.countDown(); sampling.cancel(true); coordinator.shutdownNow();
+            assertTrue(coordinator.awaitTermination(10, java.util.concurrent.TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    void spatialOrderRetainsEveryCoordinateExactlyOnceForRectanglesAndClippedEdges() {
+        for (var bounds : new PreviewPlanes.Bounds[] {
+            new PreviewPlanes.Bounds(-21, -19, 300, 45), new PreviewPlanes.Bounds(-5, 0, 504, 1),
+            new PreviewPlanes.Bounds(0, 0, 17, 65)
+        }) for (int spacing : new int[] {1, 4, 16, 32}) {
+            PreviewPlanes serial = new PreviewPlanes(bounds, spacing), parallel = new PreviewPlanes(bounds, spacing);
+            serial.sample((x, z) -> new FixtureSnapshot(Math.floorDiv(x, 16) * 16, Math.floorDiv(z, 16) * 16), 63);
+            Set<String> visited = java.util.concurrent.ConcurrentHashMap.newKeySet();
+            parallel.sample((x, z) -> {
+                int cx = Math.floorDiv(x, 16) * 16, cz = Math.floorDiv(z, 16) * 16;
+                assertTrue(visited.add(cx + "," + cz), "A chunk job must never be scheduled twice");
+                return new FixtureSnapshot(cx, cz);
+            }, 63, 8);
+            assertEquals(serial.snapshots, parallel.snapshots);
+            assertEquals(serial.snapshots, visited.size());
+            serial.integers.forEach((name, values) -> assertArrayEquals(values, parallel.integers.get(name), name));
+            serial.bytes.forEach((name, values) -> assertArrayEquals(values, parallel.bytes.get(name), name));
+        }
+    }
+
+    @Test
+    void onePoolReusesItsThreadsAcrossTilesAndClosesEveryWorker() {
+        Set<Thread> threads = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        try (var pool = new PreviewSnapshotPool(2)) {
+            for (int tile = 0; tile < 3; tile++) {
+                PreviewPlanes planes = new PreviewPlanes(new PreviewPlanes.Bounds(0, 0, 32, 16), 16);
+                planes.sample((x, z) -> { threads.add(Thread.currentThread()); return new FixtureSnapshot(Math.floorDiv(x, 16) * 16, 0); }, 63, pool);
+            }
+            assertEquals(2, threads.size());
+        }
+        assertTrue(threads.stream().noneMatch(Thread::isAlive));
+    }
+
+    @Test
     void clippedNegativeGridVisitsEachRetainedSnapshotOnceAndPreservesDryZero() throws Exception {
         PreviewPlanes planes = new PreviewPlanes(new PreviewPlanes.Bounds(-5, -3, 5, 4), 4);
         Set<String> snapshots = new HashSet<>();
@@ -105,7 +216,12 @@ class PreviewPlanesTest {
         JsonObject reference = writer.writeTile(planes, 0);
         JsonObject actual = JsonParser.parseString(Files.readString(output.resolve(reference.get("path").getAsString()))).getAsJsonObject();
         JsonObject checked = JsonParser.parseString(Files.readString(fixtureRoot.resolve("tiles/0000/attempt-1/tile.json"))).getAsJsonObject();
-        assertEquals(checked.get("statistics"), actual.get("statistics"));
+        JsonObject actualStatistics = actual.getAsJsonObject("statistics");
+        checked.getAsJsonObject("statistics").entrySet().forEach(entry ->
+            assertEquals(entry.getValue(), actualStatistics.get(entry.getKey()), entry.getKey()));
+        assertEquals(6, actualStatistics.get("selectedColumns").getAsInt());
+        assertEquals(0, actualStatistics.get("unselectedColumns").getAsInt());
+        assertEquals(100, actualStatistics.get("samplePercent").getAsDouble());
         for (String name : actual.getAsJsonObject("fields").keySet()) {
             JsonObject field = actual.getAsJsonObject("fields").getAsJsonObject(name);
             JsonObject checkedField = checked.getAsJsonObject("fields").getAsJsonObject(name);
@@ -144,7 +260,7 @@ class PreviewPlanesTest {
             global.addProperty("width", whole.width);
             global.addProperty("height", whole.height);
             global.addProperty("blocksPerPixel", spacing);
-            for (int workers : new int[] {1, 4, 8}) {
+            for (int workers : new int[] {1, 4, 8, 32}) {
                 Set<Integer> owners = new HashSet<>();
                 // Reverse the execution order, as when pending tiles resume out of order.
                 for (int tile = 3; tile >= 0; tile--) {
@@ -192,7 +308,7 @@ class PreviewPlanesTest {
         assertThrows(IllegalArgumentException.class, () -> new PreviewPlanes(new PreviewPlanes.Bounds(-21, -19, 11, 13), 4, global, window));
         PreviewPlanes local = new PreviewPlanes(new PreviewPlanes.Bounds(0, 0, 1, 1), 1);
         assertThrows(IllegalArgumentException.class, () -> local.sample((x, z) -> null, 63, 0));
-        assertThrows(IllegalArgumentException.class, () -> local.sample((x, z) -> null, 63, 9));
+        assertThrows(IllegalArgumentException.class, () -> local.sample((x, z) -> null, 63, 33));
     }
 
     @Test

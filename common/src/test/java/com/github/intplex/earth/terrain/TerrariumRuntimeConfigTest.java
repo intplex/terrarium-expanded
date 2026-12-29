@@ -9,10 +9,33 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class TerrariumRuntimeConfigTest {
     @TempDir
     Path tempDir;
+
+    @Test
+    void downloadThreadOverridePreservesSourceSettingsAndConfigurationBytes() throws IOException {
+        writeConfig("memory.total_budget_mb=123\nio.shared_tile_threads=4\ntiles.coastline.base_url=https://example.org/coast/\n");
+        Path path = tempDir.resolve("config").resolve(TerrariumRuntimeConfig.FILE_NAME);
+        byte[] original = Files.readAllBytes(path);
+        TerrariumRuntimeConfig config = TerrariumRuntimeConfig.load(tempDir);
+        TerrariumRuntimeConfig tuned = config.withSharedTileThreads(32);
+        assertEquals(32, tuned.sharedTileThreads());
+        assertEquals(4, config.sharedTileThreads());
+        assertEquals(config.totalBudgetMb(), tuned.totalBudgetMb());
+        assertEquals(config.terrainTiles(), tuned.terrainTiles());
+        assertEquals(config.recoveryTiles(), tuned.recoveryTiles());
+        assertEquals(config.surfaceWaterTiles(), tuned.surfaceWaterTiles());
+        assertEquals(config.ecoregionTiles(), tuned.ecoregionTiles());
+        assertEquals(config.sampling(), tuned.sampling());
+        assertEquals(config.inlandWater(), tuned.inlandWater());
+        assertEquals(config.coastlineBaseUrl(EarthGenerationProfile.defaults()), tuned.coastlineBaseUrl(EarthGenerationProfile.defaults()));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(original, Files.readAllBytes(path));
+        assertThrows(IllegalArgumentException.class, () -> config.withSharedTileThreads(0));
+        assertThrows(IllegalArgumentException.class, () -> config.withSharedTileThreads(65));
+    }
 
     @Test
     void missingConfigCreatesDocumentedDefaults() throws IOException {

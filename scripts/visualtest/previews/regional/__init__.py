@@ -20,8 +20,6 @@ from visualtest.previews.regional.planning import (
 )
 from visualtest.previews.regional.publication import _publish as _publish
 from visualtest.previews.regional.publication import _report as _report
-from visualtest.previews.regional.receipts import _check_profiles as _check_profiles
-from visualtest.previews.regional.receipts import _match_request as _match_request
 from visualtest.previews.regional.receipts import _source_identity as _source_identity
 from visualtest.previews.regional.rendering import _render as _render
 from visualtest.previews.regional.rendering import (

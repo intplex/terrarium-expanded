@@ -21,6 +21,12 @@ public final class SourceInputObservation {
     public static boolean enabled() { return active != null; }
     static Observer current() { return active; }
 
+    static long ioStarted(Observer scope) { return scope == null ? 0 : System.nanoTime(); }
+
+    static void ioFinished(Observer scope, String operation, long started, long bytes, boolean successful) {
+        if (scope != null) scope.io(operation, System.nanoTime() - started, bytes, successful);
+    }
+
     static Descriptor descriptor(String dataset, String provider, int zoom) {
         return enabled() ? new Descriptor(dataset, provider, zoom) : null;
     }
@@ -55,6 +61,8 @@ public final class SourceInputObservation {
 
     interface Observer {
         void observe(Descriptor source, String resource, String hash, long bytes, String outcome, String origin);
+        /** Accumulated operation time; concurrent operations and nested waits overlap. */
+        default void io(String operation, long elapsedNanos, long bytes, boolean successful) { }
         default void observe(Descriptor source, TileKey key, Identity identity, String outcome, String origin) {
             if (source != null) observe(source, key.x() + "/" + key.y(),
                 identity == null ? null : identity.sha256(), identity == null ? -1 : identity.bytes(), outcome, origin);

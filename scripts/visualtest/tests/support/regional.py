@@ -82,6 +82,9 @@ def complete_task(
             "rowOrder": "z-south-x-east",
         },
     )
+    if "generationMode" in request:
+        receipt["generationMode"] = request["generationMode"]
+        receipt["grid"]["storagePolicy"] = global_grid["storagePolicy"]
     terrain = [100 + x // 4 + z // 8 for x, z in points]
     values = {
         name: terrain

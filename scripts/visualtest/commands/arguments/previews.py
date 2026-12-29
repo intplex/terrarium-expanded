@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import argparse
+
 from ...runtime import paths
 from .common import (
     build_options,
@@ -32,12 +34,18 @@ def register_preview(commands):
         type=int,
         choices=(1, 2, 4, 8, 16, 32, 64),
         default=None,
-        help="Retained sample spacing (default: 1); larger values leave unsampled columns",
+        help="Minimum static overview spacing; the native block grid is unchanged",
     )
     command.add_argument(
         "--output",
         type=paths.input_path,
         help="New preview bundle directory (required unless resuming)",
+    )
+    command.add_argument(
+        "--sample-percent",
+        type=float,
+        default=None,
+        help="Deterministic percentage of native blocks observed within chunks (0 < percent <= 100; default 100); frozen on resume",
     )
     command.add_argument(
         "--bounds",
@@ -78,7 +86,18 @@ def register_preview(commands):
     command.add_argument(
         "--workers",
         type=int,
-        help="Maximum in-flight production snapshots, 1..8 (default one or frozen plan)",
+        help="Terrain and geographic I/O workers, 1..32 (default one or frozen plan)",
+    )
+    command.add_argument(
+        "--source-cache-mb",
+        type=int,
+        help="Downloaded source-cache limit in MiB after each tile (default 256 or frozen plan)",
+    )
+    command.add_argument(
+        "--keep-source-cache",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Keep the bounded source cache between batches; default removes it after the JVM exits",
     )
     command.add_argument(
         "--tile", action="append", help="Select a planned tile ID on resume; repeatable"

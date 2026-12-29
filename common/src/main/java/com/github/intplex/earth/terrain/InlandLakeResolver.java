@@ -1,8 +1,8 @@
 package com.github.intplex.earth.terrain;
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import java.util.ArrayDeque;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -27,12 +27,12 @@ final class InlandLakeResolver {
         if (cached != null) {
             return cached;
         }
-        Map<Long, EarthSamplingResult.TerrainProbe> samples = new HashMap<>();
+        Map<Long, EarthSamplingResult.TerrainProbe> samples = new Long2ObjectOpenHashMap<>();
         EarthSamplingResult.TerrainProbe first = sample(samples, sampler, blockX, blockZ);
         if (!isInland(first)) {
             return RIVER;
         }
-        Map<Long, EarthSamplingResult.TerrainProbe> wet = new HashMap<>();
+        Map<Long, EarthSamplingResult.TerrainProbe> wet = new Long2ObjectOpenHashMap<>();
         ArrayDeque<Long> queue = new ArrayDeque<>();
         wet.put(start, first);
         queue.add(start);

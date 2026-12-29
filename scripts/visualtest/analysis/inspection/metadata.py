@@ -8,6 +8,7 @@ from visualtest.previews.bundle import (
     integer,
     regional_bounds,
 )
+from visualtest.previews.bundle.grid import grid_sample_limit
 
 
 def intersects(left, right):
@@ -28,7 +29,7 @@ def _grid(grid):
     height = integer(grid.get("height"), "grid height", 1, MAX_REGIONAL_SAMPLES)
     if (
         spacing not in SPACINGS
-        or width * height > MAX_REGIONAL_SAMPLES
+        or width * height > grid_sample_limit(grid)
         or width != (bounds["maxXExclusive"] - bounds["minX"] + spacing - 1) // spacing
         or height != (bounds["maxZExclusive"] - bounds["minZ"] + spacing - 1) // spacing
         or grid.get("sampleRule", "clamped-cell-centre-v1") != "clamped-cell-centre-v1"

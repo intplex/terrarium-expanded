@@ -49,8 +49,8 @@ class PreviewRenderCliTests(unittest.TestCase):
         receipt, tile_reference = make_fixture(output, request)
         if "biomes" not in request["layers"]:
             return 0
-        names = ["minecraft:ocean", "minecraft:plains", "minecraft:ocean"]
-        names += ["minecraft:plains", "minecraft:plains", None]
+        names = ["minecraft:ocean", "minecraft:plains", "minecraft:plains"]
+        names += ["minecraft:ocean", "minecraft:plains", None]
         indexes = [
             self.dictionary.index(name) if name is not None else 0xFFFFFFFF
             for name in names
@@ -97,7 +97,7 @@ class PreviewRenderCliTests(unittest.TestCase):
             biomeValidSamples=5,
             biomeMissingSamples=1,
             biomeSampleCounts=dict(Counter(name for name in names if name is not None)),
-            biomeQuartCellsSampled=5,
+            biomeQuartCellsSampled=4,
         )
         receipt["biomeSampling"] = {
             "label": "Surface biome source",
@@ -132,10 +132,10 @@ class PreviewRenderCliTests(unittest.TestCase):
             "--scenario",
             str(self.scenario),
             "--block-bounds",
-            "-5",
-            "-3",
-            "5",
-            "4",
+            "-1",
+            "-1",
+            "2",
+            "1",
             "--blocks-per-pixel",
             "4",
             "--output",

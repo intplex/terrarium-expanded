@@ -40,6 +40,17 @@ def _regional(root, index, selection):
             raise ValueError("Regional attempt references alias or disagree")
         attempts.add(attempt_root)
         request, result = read_json(request_path), read_json(worker_path)
+        if request.get("generationMode") != plan.get("generationMode"):
+            raise ValueError(
+                "Regional request generation mode differs from frozen plan"
+            )
+        if any(
+            request.get(key) != plan.get(key)
+            for key in ("samplePercent", "samplingSeed")
+        ):
+            raise ValueError(
+                "Regional request block selection differs from frozen plan"
+            )
         entry(request, "preview-request")
         entry(result, "preview-worker-result")
         for key, expected in (

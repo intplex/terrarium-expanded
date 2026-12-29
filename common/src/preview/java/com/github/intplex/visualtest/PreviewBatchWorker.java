@@ -12,13 +12,10 @@ import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryType;
-import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -29,7 +26,8 @@ import net.minecraft.server.Bootstrap;
 
 /** One immutable profile and bounded worker pool per batch, without a world or game loop. */
 final class PreviewBatchWorker {
-    private record Task(JsonObject request, Path output) { }
+    private record Task(JsonObject request, Path output, PreviewGrid grid, PreviewSelection selection) { }
+    private record TaskCounts(int snapshots, int selectedColumns, int unselectedColumns) { }
 
     private PreviewBatchWorker() { }
 
@@ -41,10 +39,16 @@ final class PreviewBatchWorker {
         double startupSeconds = 0;
         double workSeconds = 0;
         int snapshots = 0;
+        long selectedColumns = 0, unselectedColumns = 0;
+        PreviewSelection selection = PreviewSelection.all();
         boolean warmDisk = false;
         JsonObject startupInventory = null;
-        FileChannel channel = null;
-        FileLock lock = null;
+        PreviewRuntimeLease runtimeLease = null;
+        PreviewSnapshotPool snapshotPool = null;
+        PreviewTimings timings = new PreviewTimings("preview-batch");
+        PreviewTimings taskTotals = new PreviewTimings("completed-task-phase-totals");
+        PreviewSourceIo sourceIo = new PreviewSourceIo();
+        timings.next("requestValidation");
         try {
             JsonObject batch = read(requestPath);
             require(PreviewPlanes.exactInt(batch, "schemaVersion") == 1
@@ -59,8 +63,8 @@ final class PreviewBatchWorker {
             owner.addProperty("startedAt", Instant.now().toString());
             PreviewBundleWriter.writeJson(output.resolve("owner.json"), owner);
 
-            int workers = batch.has("workers") ? PreviewPlanes.exactInt(batch, "workers") : 1;
-            require(workers >= 1 && workers <= 8, "Preview workers must be in 1..8");
+            PreviewExecutionOptions execution = PreviewExecutionOptions.read(batch);
+            selection = PreviewSelection.fromRequest(batch);
             Path source = PreviewWorker.absolute(batch, "scenario");
             Path project = PreviewWorker.absolute(batch, "projectRoot");
             String scenarioHash = PreviewBundleWriter.sha256(source);
@@ -71,61 +75,95 @@ final class PreviewBatchWorker {
             warmDisk = Files.exists(data, LinkOption.NOFOLLOW_LINKS);
             Files.createDirectories(data);
             ownedDirectory(data);
-            Path lockPath = data.resolve("worker.lock");
-            require(!Files.isSymbolicLink(lockPath), "Shared worker lock must not be redirected");
-            channel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-            lock = channel.tryLock();
-            require(lock != null, "Another preview JVM owns this regional data directory");
+            runtimeLease = PreviewRuntimeLease.acquire(data);
             verifyOwnership(batch);
+            timings.next("cacheInitialization");
+            PreviewSourceCache sourceCache = new PreviewSourceCache(runtimeLease, execution.sourceCacheBytes());
+            warmDisk = sourceCache.statistics().get("retainedFiles").getAsInt() > 0;
 
             PreviewScenario scenario;
             PreviewBiomes biomes;
             try (SourceInputInventory initialization = SourceInputInventory.start("preview-startup")) {
+                timings.next("registryBootstrap");
                 SharedConstants.tryDetectVersion();
                 Bootstrap.bootStrap();
+                timings.next("scenarioResolution");
                 scenario = PreviewScenario.load(source, project);
                 require(scenarioHash.equals(PreviewBundleWriter.sha256(source)), "Frozen scenario changed during resolution");
+                timings.next("runtimeBootstrap");
                 ensureRuntimeConfiguration(data, scenario);
-                TerrainServices.bootstrap(data);
+                TerrainServices.bootstrap(data, execution.workers());
                 EarthGenConfig.setActiveMaxTerrainY(scenario.maxTerrainY());
                 TerrainServices.syncEarthProfile(scenario.profile());
                 PreviewWorker.verifyEffectiveProfile(scenario);
+                timings.next("biomeInitialization");
                 biomes = PreviewWorker.biomesRequested(batch) ? PreviewBiomes.load(scenario.profile(),
                     scenario.requestedIntegration().equals("auto") ? BiomeIntegrationMode.AUTO : BiomeIntegrationMode.VANILLA) : null;
+                timings.next("startupInventoryArchive");
                 startupInventory = initialization.toJson();
+                sourceIo.add(startupInventory);
                 PreviewBundleWriter.writeJson(output.resolve("startup-source-inventory.json"), startupInventory);
             }
             startupSeconds = PreviewWorker.elapsed(started);
+            snapshotPool = new PreviewSnapshotPool(execution.workers());
+            timings.next("taskExecution");
             long working = System.nanoTime();
             for (Task task : tasks) {
                 if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("Regional preview cancelled");
                 verifyOwnership(batch);
-                snapshots += executeTask(task, source, data, scenario, biomes, workers, batch);
+                TaskCounts counts = executeTask(task, source, data, scenario, biomes, execution, sourceCache, batch, snapshotPool, taskTotals, sourceIo);
+                snapshots += counts.snapshots();
+                selectedColumns += counts.selectedColumns();
+                unselectedColumns += counts.unselectedColumns();
                 completed.add(task.request().get("id").getAsString());
             }
             workSeconds = PreviewWorker.elapsed(working);
+            timings.next("runtimeShutdown");
+            snapshotPool.close();
+            snapshotPool = null;
+            TerrainServices.shutdown();
+            timings.next("batchMetadata");
             verifyOwnership(batch);
             require(scenarioHash.equals(PreviewBundleWriter.sha256(source)), "Frozen scenario changed during batch");
             JsonObject result = result(id, "complete", completed, started, startupSeconds, workSeconds, snapshots, warmDisk);
+            result.add("selection", selection.toJson());
+            result.addProperty("selectedColumns", selectedColumns);
+            result.addProperty("unselectedColumns", unselectedColumns);
+            result.add("execution", execution.toJson());
+            if (tasks.getFirst().grid().dense()) result.addProperty("generationMode", PreviewGrid.DENSE_MODE);
+            result.add("sourceCache", sourceCache.statistics());
+            result.add("taskPhaseTotals", taskTotals.snapshot().getAsJsonObject("phases"));
+            result.add("sourceIoTimings", sourceIo.snapshot());
             result.add("startupSourceInventory", new PreviewBundleWriter(output).reference(output.resolve("startup-source-inventory.json")));
+            timings.end();
+            result.add("timings", timings.snapshot());
+            timings.next("batchPublication");
             PreviewBundleWriter.writeJson(output.resolve("batch-result.json"), result);
+            timings.end();
+            PreviewWorker.writeTimings(output, id, "batch-timings.json", timings);
             return 0;
         } catch (Throwable failure) {
+            timings.end();
             System.err.println("Regional preview failed: " + failure);
             failure.printStackTrace(System.err);
             if (output != null) {
                 try {
                     JsonObject result = result(id, "failed", completed, started, startupSeconds,
                         Math.max(workSeconds, PreviewWorker.elapsed(started) - startupSeconds), snapshots, warmDisk);
+                    result.add("selection", selection.toJson());
+                    result.addProperty("selectedColumns", selectedColumns);
+                    result.addProperty("unselectedColumns", unselectedColumns);
                     result.addProperty("error", failure.toString());
                     if (!Files.exists(output.resolve("batch-result.json"))) PreviewBundleWriter.writeJson(output.resolve("batch-result.json"), result);
                 } catch (IOException unable) { System.err.println("Could not retain batch failure: " + unable); }
             }
             return 1;
         } finally {
-            TerrainServices.shutdown();
-            try { if (lock != null) lock.close(); } catch (IOException ignored) { }
-            try { if (channel != null) channel.close(); } catch (IOException ignored) { }
+            try { if (snapshotPool != null) snapshotPool.close(); }
+            finally {
+                TerrainServices.shutdown();
+                try { if (runtimeLease != null) runtimeLease.close(); } catch (IOException ignored) { }
+            }
         }
     }
 
@@ -135,6 +173,10 @@ final class PreviewBatchWorker {
         List<Task> tasks = new ArrayList<>();
         HashSet<Path> outputs = new HashSet<>();
         HashSet<String> ids = new HashSet<>();
+        PreviewExecutionOptions expected = PreviewExecutionOptions.read(batch);
+        PreviewSelection selection = PreviewSelection.fromRequest(batch);
+        String mode = PreviewGrid.generationMode(batch);
+        boolean first = true;
         for (var entry : entries) {
             Path path = PreviewWorker.absolute(entry.getAsJsonObject(), "request");
             JsonObject request = read(path);
@@ -155,28 +197,42 @@ final class PreviewBatchWorker {
             require(outputs.add(output) && !Files.exists(output.resolve("worker-result.json"))
                 && !Files.exists(output.resolve("task-started.json"))
                 && !Files.exists(output.resolve("tiles")), "Task attempt must be fresh; refusing completed or partial payloads");
-            PreviewPlanes planes = new PreviewPlanes(PreviewPlanes.Bounds.fromJson(request.getAsJsonObject("blockBounds")),
-                PreviewPlanes.exactInt(request, "blocksPerPixel"), request.getAsJsonObject("globalGrid"), request.getAsJsonObject("sampleWindow"));
-            require(planes.globalGrid != null, "Regional tasks require a global grid and sample window");
+            PreviewGrid grid = PreviewGrid.fromRequest(request);
+            PreviewSelection taskSelection = PreviewSelection.fromTaskRequest(request, selection);
+            taskSelection.requireSpacing(grid.spacing());
+            require(grid.globalGrid() != null, "Regional tasks require a global grid and sample window");
+            String taskMode = PreviewGrid.generationMode(request);
+            if (first && mode == null) mode = taskMode;
+            first = false;
+            require(java.util.Objects.equals(mode, taskMode), "Regional tasks must share one generationMode");
             PreviewWorker.biomesRequested(request);
-            tasks.add(new Task(request, output));
+            PreviewExecutionOptions actual = PreviewExecutionOptions.readTask(request, expected.workers());
+            require(actual.sourceCacheMb() == expected.sourceCacheMb()
+                && actual.keepSourceCache() == expected.keepSourceCache()
+                && actual.workers() == expected.workers(),
+                "Regional task execution options differ from their batch");
+            tasks.add(new Task(request, output, grid, taskSelection));
         }
         return tasks;
     }
 
-    private static int executeTask(Task task, Path source, Path data, PreviewScenario scenario,
-                                    PreviewBiomes biomes, int workers, JsonObject batch) throws IOException {
+    private static TaskCounts executeTask(Task task, Path source, Path data, PreviewScenario scenario,
+                                    PreviewBiomes biomes, PreviewExecutionOptions execution,
+                                    PreviewSourceCache sourceCache, JsonObject batch,
+                                    PreviewSnapshotPool snapshotPool, PreviewTimings taskTotals,
+                                    PreviewSourceIo sourceIo) throws IOException {
         long started = System.nanoTime();
         String id = task.request().get("id").getAsString();
         Path output = task.output();
-        PreviewPlanes planes = new PreviewPlanes(PreviewPlanes.Bounds.fromJson(task.request().getAsJsonObject("blockBounds")),
-            PreviewPlanes.exactInt(task.request(), "blocksPerPixel"), task.request().getAsJsonObject("globalGrid"), task.request().getAsJsonObject("sampleWindow"));
+        PreviewPlanes planes = new PreviewPlanes(task.grid());
         JsonObject components = new JsonObject();
         components.addProperty("sampling", "failed");
         components.addProperty("sourceQuality", "failed");
         components.addProperty("surfaceBiomes", biomes == null ? "not-requested" : "failed");
         components.addProperty("sourceProvenance", "not-requested");
         SourceInputInventory sources = SourceInputInventory.start("preview-generation");
+        PreviewTimings timings = new PreviewTimings("preview-task");
+        timings.next("inputPreparation");
         try {
             verifyOwnership(batch);
             JsonObject taskStarted = PreviewBundleWriter.record("preview-task-started", id);
@@ -197,8 +253,10 @@ final class PreviewBatchWorker {
             effective.addProperty("captures", "not-requested");
             effective.addProperty("minecraftExpectations", "not-requested");
             PreviewBundleWriter.writeJson(inputs.resolve("effective-settings.json"), effective);
-            planes.sample(TerrainService::chunkViewAt, scenario.seaLevel(), workers);
+            timings.next("sampling");
+            planes.sample(TerrainService::chunkViewAt, scenario.seaLevel(), snapshotPool, task.selection());
             components.addProperty("sampling", "complete");
+            timings.next("biomes");
             if (biomes != null) {
                 int before = biomes.quartCellsSampled();
                 planes.sampleBiomes(biomes::idAt);
@@ -206,6 +264,7 @@ final class PreviewBatchWorker {
                 components.addProperty("surfaceBiomes", "complete");
             }
             PreviewWorker.verifyEffectiveProfile(scenario);
+            timings.next("sourceInventoryArchive");
             sources.close();
             double seconds = PreviewWorker.elapsed(started);
             JsonObject generation = PreviewWorker.archiveSourceInventory(output, id, sources, "preview-generation", seconds, "complete");
@@ -213,7 +272,15 @@ final class PreviewBatchWorker {
             PreviewBundleWriter.writeJson(inputs.resolve("source-quality.json"), quality);
             JsonObject qualityReference = writer.reference(inputs.resolve("source-quality.json"));
             components.addProperty("sourceQuality", "complete");
-            JsonObject inventory = PreviewWorker.inventory(output, data, scenario, id, task.request());
+            verifyOwnership(batch);
+            timings.next("numericEncodeWrite");
+            JsonObject receipt = writer.writeTile(planes, seconds, qualityReference);
+            timings.next("cachePrune");
+            JsonObject cacheState = sourceCache.completedTask(sources.toJson());
+            timings.next("inputMetadata");
+            JsonObject inventory = PreviewWorker.inventory(output, data, scenario, id, task.request(), execution);
+            inventory.add("selection", task.selection().toJson());
+            inventory.add("sourceCache", cacheState);
             if (biomes != null) inventory.add("surfaceBiomes", biomes.identity());
             inventory.add("sourceQuality", qualityReference.deepCopy());
             PreviewBundleWriter.writeJson(inputs.resolve("input-inventory.json"), inventory);
@@ -223,20 +290,32 @@ final class PreviewBatchWorker {
             references.add("effectiveSettings", writer.reference(inputs.resolve("effective-settings.json")));
             references.add("inventory", writer.reference(inputs.resolve("input-inventory.json")));
             verifyOwnership(batch);
-            JsonObject receipt = writer.writeTile(planes, seconds, qualityReference);
             JsonObject result = PreviewBundleWriter.record("preview-worker-result", id);
             result.addProperty("status", "complete");
             result.add("tile", receipt);
             result.add("inputs", references);
             result.add("statistics", planes.statistics());
             result.add("sourceIoObservations", sourceIoObservations(sources.toJson()));
+            result.add("sourceIoTimings", sources.toJson().getAsJsonObject("ioTimings"));
             result.addProperty("wallTimeSeconds", PreviewWorker.elapsed(started));
             result.addProperty("retainedBytes", PreviewWorker.retainedBytes(output));
             result.addProperty("worldCreated", false);
+            result.add("execution", execution.toJson());
+            result.add("selection", task.selection().toJson());
+            if (planes.dense) result.addProperty("generationMode", PreviewGrid.DENSE_MODE);
+            result.add("sourceCache", cacheState.deepCopy());
             result.add("components", components);
+            timings.end();
+            result.add("timings", timings.snapshot());
+            timings.next("resultPublication");
             PreviewBundleWriter.writeJson(output.resolve("worker-result.json"), result);
-            return planes.snapshots;
+            timings.end();
+            PreviewWorker.writeTimings(output, id, "worker-timings.json", timings);
+            taskTotals.merge(timings);
+            sourceIo.add(sources.toJson());
+            return new TaskCounts(planes.snapshots, planes.selectedColumns, planes.width * planes.height - planes.selectedColumns);
         } catch (Throwable failure) {
+            timings.end();
             sources.close();
             try {
                 JsonObject generation = PreviewWorker.archiveSourceInventory(output, id, sources, "preview-generation", PreviewWorker.elapsed(started), "partial");
@@ -312,6 +391,11 @@ final class PreviewBatchWorker {
         JsonObject ownership = batch.getAsJsonObject("ownership");
         require(ownership != null, "Regional batch requires its controller ownership fence");
         Path path = PreviewWorker.absolute(ownership, "path");
+        require(ownership.has("lockPath"), "Legacy preview requests without ownership.lockPath cannot execute; resume the retained plan to stage a controller lease");
+        Path lockPath = PreviewWorker.absolute(ownership, "lockPath");
+        require(lockPath.getParent().equals(path.getParent()) && lockPath.getFileName().toString().equals(".controller.lock"),
+            "Regional controller lease must be the persistent .controller.lock beside its ownership record");
+        PreviewLeaseFiles.requireHeld(lockPath);
         String token = ownership.get("token").getAsString();
         require(!token.isBlank() && token.length() <= 160, "Regional ownership token must be nonblank and bounded");
         require(Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && path.toRealPath().equals(path),
@@ -319,11 +403,7 @@ final class PreviewBatchWorker {
         JsonObject current = read(path);
         require(current.has("token") && token.equals(current.get("token").getAsString()),
             "Regional controller ownership changed; refusing an orphaned JVM launch");
-        long processId;
-        try { processId = current.get("processId").getAsBigDecimal().longValueExact(); }
-        catch (RuntimeException invalid) { throw new IllegalArgumentException("Regional ownership requires an exact controller process ID", invalid); }
-        require(processId > 0 && ProcessHandle.of(processId).map(ProcessHandle::isAlive).orElse(false),
-            "Regional controller exited; refusing an orphaned JVM launch");
+        PreviewLeaseFiles.requireHeld(lockPath);
     }
 
     private static JsonObject read(Path path) throws IOException {

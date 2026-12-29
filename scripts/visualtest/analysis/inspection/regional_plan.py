@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from visualtest.previews.bundle import entry, read_json, tile_grid, verify_reference
+from visualtest.previews.bundle.grid import dense_generation
+from visualtest.previews.bundle.ownership import validate_windows
 
 from .metadata import _grid
 
@@ -20,6 +22,11 @@ def read_plan(root, index):
         plan
     ):
         raise ValueError("Regional preview plan identity differs")
+    if dense_generation(plan) and any(
+        index.get(key) != plan.get(key)
+        for key in ("generationMode", "samplingPolicy", "overviewGrid")
+    ):
+        raise ValueError("Regional index differs from the frozen native block grids")
     grid = _grid(plan.get("globalGrid"))
     for key in ("blockBounds", "grid", "globalGrid", "seed"):
         if index.get(key) != plan.get(key):
@@ -54,7 +61,7 @@ def read_plan(root, index):
 
 def read_owners(plan, grid, planned):
     """Require exactly one tile owner for every retained grid position."""
-    owners, occupied = {}, bytearray(grid["width"] * grid["height"])
+    owners = {}
     for owner in planned:
         if (
             not isinstance(owner, dict)
@@ -84,17 +91,8 @@ def read_owners(plan, grid, planned):
                 ),
             )
         )
-        for row in range(window["minRow"], window["maxRowExclusive"]):
-            start, stop = (
-                row * grid["width"] + window["minColumn"],
-                row * grid["width"] + window["maxColumnExclusive"],
-            )
-            if any(occupied[start:stop]):
-                raise ValueError("Regional sample has multiple owners")
-            occupied[start:stop] = b"\1" * (stop - start)
         owners[owner["id"]] = dict(owner, tile=None, receipt=None, attemptRoot=None)
-    if not all(occupied):
-        raise ValueError("Regional plan leaves samples without owners")
+    validate_windows(grid, planned)
     return owners
 
 

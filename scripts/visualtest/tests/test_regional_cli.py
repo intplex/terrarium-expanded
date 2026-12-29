@@ -11,12 +11,7 @@ from visualtest.runtime import process
 from visualtest.tests.test_preview import cli
 
 
-class RegionalCliTests(unittest.TestCase):
-    runner = fixtures.RegionalCase.runner
-
-    def setUp(self):
-        fixtures.RegionalCase.setUp(self)
-
+class RegionalCliTests(fixtures.RegionalCase):
     def command(self, *arguments):
         with (
             contextlib.redirect_stdout(io.StringIO()),
@@ -52,6 +47,10 @@ class RegionalCliTests(unittest.TestCase):
         self.assertEqual(0, code)
         launch.assert_not_called()
         self.assertFalse(self.calls)
+        timing = fixtures.bundle.read_json(self.output / "timings.json")
+        self.assertEqual(1, timing["phases"]["planning"]["count"])
+        self.assertGreaterEqual(timing["phases"]["planning"]["elapsedSeconds"], 0)
+        self.assertNotIn("worker", timing)
         code, _ = self.command("--resume", str(self.output))
         self.assertEqual(0, code)
         self.assertEqual(1, len(self.calls))
@@ -89,7 +88,8 @@ class RegionalCliTests(unittest.TestCase):
         for flags in (
             ("--max-tiles", "0"),
             ("--workers", "0"),
-            ("--workers", "9"),
+            ("--workers", "33"),
+            ("--source-cache-mb", "0"),
             ("--layers", "height"),
             ("--zoom", "10"),
             ("--plan-only",),
@@ -136,6 +136,73 @@ class RegionalCliTests(unittest.TestCase):
         self.assertEqual(
             "vanilla", scenario["settings"]["presetOverrides"]["biome_integration"]
         )
+
+    def test_resume_can_override_execution_limits_without_editing_the_frozen_plan(self):
+        self.plan(workers=2, source_cache_mb=256, keep_source_cache=True)
+        original = (self.output / "plan.json").read_bytes()
+        code, _ = self.command(
+            "--resume",
+            str(self.output),
+            "--workers",
+            "32",
+            "--source-cache-mb",
+            "64",
+            "--no-keep-source-cache",
+        )
+        self.assertEqual(0, code)
+        self.assertEqual(original, (self.output / "plan.json").read_bytes())
+        batch = self.calls[0]
+        self.assertEqual(32, batch["workers"])
+        for request in [
+            batch,
+            fixtures.bundle.read_json(Path(batch["tasks"][0]["request"])),
+        ]:
+            self.assertEqual(32, request["workers"])
+            self.assertNotIn("ioWorkers", request)
+            self.assertEqual(64, request["sourceCacheMb"])
+            self.assertFalse(request["keepSourceCache"])
+
+    def test_single_scenario_worker_controls_do_not_select_a_regional_bundle(self):
+        with (
+            patch(
+                "visualtest.previews.controller.execute_preview", return_value=0
+            ) as single,
+            patch("visualtest.previews.regional.execute_regional_preview") as regional,
+        ):
+            code, launch = self.command(
+                "--scenario",
+                str(self.scenario),
+                "--workers",
+                "32",
+                "--source-cache-mb",
+                "64",
+                "--keep-source-cache",
+                "--output",
+                str(self.output),
+            )
+        self.assertEqual(0, code)
+        launch.assert_not_called()
+        regional.assert_not_called()
+        self.assertEqual(
+            (32, 64, True),
+            tuple(
+                single.call_args.kwargs[name]
+                for name in (
+                    "workers",
+                    "source_cache_mb",
+                    "keep_source_cache",
+                )
+            ),
+        )
+
+    def test_removed_io_flag_is_not_a_hidden_second_worker_control(self):
+        with (
+            patch.object(process, "gradle") as launch,
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit),
+        ):
+            cli.main(["preview", "--io-workers", "4"])
+        launch.assert_not_called()
 
 
 if __name__ == "__main__":

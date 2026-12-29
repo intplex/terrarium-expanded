@@ -47,7 +47,11 @@ class MapOutputCliTests(unittest.TestCase):
         self,
     ):
         index = self.preview("default")
-        options = {"mapDetails": "none", "uncertaintyOverlay": True}
+        options = {
+            "mapDetails": "none",
+            "uncertaintyOverlay": True,
+            "overviewMinimumSpacing": 4,
+        }
         for name in ("request.json", "plan.json", "preview.json"):
             self.assertEqual(
                 options, bundle.read_json(self.output / name)["renderOptions"]
@@ -231,10 +235,22 @@ class RegionalMapOutputCliTests(unittest.TestCase):
         self.assertNotIn("water-uncertainty.png", page)
         self.assertNotIn("Coordinate inspector", page)
         for layer in index["layers"].values():
-            metadata = bundle.read_json(
-                self.output / Path(layer["image"]).with_suffix(".json")
+            self.assertFalse(
+                (self.output / Path(layer["image"]).with_suffix(".json")).exists()
             )
-            self.assertNotIn("values", metadata)
+            self.assertNotIn("values", layer["legend"])
+        from visualtest.tests.test_tiled_region import unpack
+
+        manifest = bundle.read_json(self.output / index["viewer"]["path"])
+        self.assertTrue(manifest["dataTiles"])
+        for record in manifest["dataTiles"]:
+            width, height = record["window"][2:]
+            self.assertLessEqual(max(width, height), 128)
+            payload = unpack(self.output / record["path"])
+            self.assertIn("effectiveSolidTopY", payload["fields"])
+            self.assertEqual(
+                width * height, len(payload["fields"]["effectiveSolidTopY"]["validity"])
+            )
 
 
 if __name__ == "__main__":

@@ -11,6 +11,30 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class InlandLakeResolverTest {
     @Test
+    void largeDiagonalCoordinateComponentKeepsItsMedianInteriorAndCachedDecision() {
+        int minimum = -16031, maximum = -15969;
+        AtomicInteger calls = new AtomicInteger();
+        InlandLakeResolver.SourceSampler source = (x, z) -> {
+            calls.incrementAndGet();
+            boolean wet = x >= minimum && x <= maximum && z >= minimum && z <= maximum;
+            return new EarthSamplingResult.TerrainProbe(true, wet ? 90 : 100, false, wet, true, true);
+        };
+        InlandLakeResolver resolver = new InlandLakeResolver(32L * 1024 * 1024, 0);
+        InlandLakeResolver.Decision first = resolver.resolve(-16000, -16000, source);
+        assertEquals(WaterBodyKind.LAKE, first.kind());
+        assertEquals(90, first.surfaceY());
+        assertEquals(minimum, first.canonicalX());
+        assertEquals(minimum, first.canonicalZ());
+        assertTrue(first.supportsSubmersionAt(-16000, -16000));
+        assertFalse(first.supportsSubmersionAt(minimum, minimum));
+        int sampled = calls.get();
+        assertTrue(sampled <= 63 * 63 + 4 * 63);
+        assertSame(first, resolver.resolve(maximum, maximum, source));
+        assertEquals(sampled, calls.get(), "the complete cached body needs no further source sampling");
+        assertEquals(first, new InlandLakeResolver(32L * 1024 * 1024, 0).resolve(maximum, maximum, source));
+    }
+
+    @Test
     void completeBroadBodyUsesOneMedianAcrossChunkAndNegativeCoordinateBoundaries() {
         InlandLakeResolver.SourceSampler source = (x, z) -> {
             boolean wet = x >= -20 && x < 20 && z >= -12 && z < 12;

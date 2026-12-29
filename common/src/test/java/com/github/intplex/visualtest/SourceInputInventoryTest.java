@@ -21,6 +21,31 @@ class SourceInputInventoryTest {
     private static final TileKey KEY = new TileKey(1, 2);
     private record Value(int estimatedBytes) implements WeightedCacheValue { }
 
+    @Test void concurrentRepeatedObservationsKeepExactCountsAllVersionsAndIoTotals() throws Exception {
+        ExecutorService executor = Executors.newFixedThreadPool(8);
+        try (SourceInputInventory scope = SourceInputInventory.start("parallel-fixture")) {
+            var source = SourceInputObservation.descriptor("terrarium", "https://example.org/tiles", 8);
+            var pending = new java.util.ArrayList<java.util.concurrent.Future<?>>();
+            for (int worker = 0; worker < 8; worker++) {
+                final int index = worker;
+                pending.add(executor.submit(() -> {
+                    for (int n = 0; n < 1000; n++) {
+                        scope.observe(source, "1/2", "version-" + index % 2, index % 2 + 1, "decoded", index % 2 == 0 ? "memory" : "network");
+                        scope.io("download", 1_000_000, 2, index % 2 == 0);
+                    }
+                }));
+            }
+            for (var future : pending) future.get();
+            JsonObject input = record(scope);
+            assertEquals(8000, input.get("observations").getAsLong());
+            assertEquals(2, input.getAsJsonArray("versions").size());
+            assertEquals("[\"memory\",\"network\"]", input.get("origins").toString());
+            JsonObject io = scope.toJson().getAsJsonObject("ioTimings").getAsJsonObject("operations").getAsJsonObject("download");
+            assertEquals(8000, io.get("calls").getAsLong()); assertEquals(4000, io.get("failures").getAsLong());
+            assertEquals(8.0, io.get("totalSeconds").getAsDouble()); assertEquals(16000, io.get("bytes").getAsLong());
+        } finally { executor.shutdownNow(); }
+    }
+
     private RemotePngTileStore<Value> store(ExecutorService executor, RemotePngTileStore.TileFetcher fetcher) {
         return new RemotePngTileStore<>(new RemotePngTileStore.StoreConfig<>(temporary, executor, fetcher,
             (bytes, key) -> new Value(bytes.length), key -> true, 1024, 120, 0),
@@ -103,11 +128,11 @@ class SourceInputInventoryTest {
                     key -> { downloads.incrementAndGet(); throw new HttpStatusException(404, URI.create("https://example.org/missing")); },
                     8, 0, EarthGenConfig.activeWaterZoom()));
                 TerrainServices.overrideServicesForTesting(terrain, null, null, water);
-                var probe = EarthSamplingFacade.sampleSurfaceWater(0, 0, EarthSamplingFacade.LocalTileCaches.hotPathCaches());
+                var probe = EarthSamplingFacade.sampleSurfaceWater(0, 0, EarthSamplingFacade.chunkLocalCaches());
                 assertEquals(EarthSamplingResult.SurfaceWaterStatus.MISSING, probe.status());
             }
             try (SourceInputInventory replay = SourceInputInventory.start("preview-replay")) {
-                var probe = EarthSamplingFacade.sampleSurfaceWater(0, 0, EarthSamplingFacade.LocalTileCaches.hotPathCaches());
+                var probe = EarthSamplingFacade.sampleSurfaceWater(0, 0, EarthSamplingFacade.chunkLocalCaches());
                 assertEquals(EarthSamplingResult.SurfaceWaterStatus.MISSING, probe.status());
                 JsonObject input = record(replay);
                 assertEquals("surface-water", input.get("dataset").getAsString());

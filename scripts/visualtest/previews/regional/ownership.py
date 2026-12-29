@@ -1,52 +1,45 @@
-"""Exclusive controller locks and live Java batch ownership checks."""
+"""Physical controller/runtime leases; JSON records contain audit details only."""
 
-from __future__ import annotations
-
-import json
 import os
 import socket
 import uuid
 
-from visualtest.previews.bundle import filesystem_path, read_json
-from visualtest.surveys.execution.ownership import _pid_alive
+from visualtest.previews.bundle import filesystem_path
+from visualtest.runtime.leases import FileLease, held
+from visualtest.runtime.publication import atomic_json
 
 
-def _claim(output, plan, retry_interrupted):
+def _claim(output, plan, retry_interrupted=False):
+    """Retain abandoned metadata after acquiring the exclusive controller lease."""
     path = output / ".run.lock"
-    owner = {
-        "processId": os.getpid(),
-        "hostname": socket.gethostname(),
-        "token": uuid.uuid4().hex,
-        "planDigest": plan["planDigest"],
-    }
-    for _ in range(3):
-        try:
-            with filesystem_path(path).open("x", encoding="utf-8") as stream:
-                json.dump(owner, stream)
-                stream.flush()
-                os.fsync(stream.fileno())
-            return path, owner
-        except FileExistsError:
-            old = read_json(path)
-            if old.get(
-                "hostname", socket.gethostname()
-            ) != socket.gethostname() or _pid_alive(old.get("processId")):
-                raise ValueError("Another regional preview executor owns .run.lock")
-            if not retry_interrupted:
-                raise ValueError(
-                    "Stale regional owner; inspect it and use --retry-interrupted to retain and replace its lock"
-                )
-            try:
-                path.rename(output / (".run.lock.stale-" + uuid.uuid4().hex))
-            except FileNotFoundError:
-                continue
-    raise ValueError("Regional preview lock changed repeatedly")
+    lease = FileLease(output / ".controller.lock").acquire()
+    owner = dict(
+        schemaVersion=1,
+        kind="preview-controller-owner",
+        processId=os.getpid(),
+        hostname=socket.gethostname(),
+        token=uuid.uuid4().hex,
+        planDigest=plan["planDigest"],
+        lockPath=str(lease.path),
+    )
+    try:
+        _check_workers(output)
+        record = filesystem_path(path)
+        if record.is_symlink():
+            raise ValueError("Controller owner record must not be redirected")
+        if record.exists():
+            record.rename(
+                filesystem_path(output / (".run.lock.stale-" + uuid.uuid4().hex))
+            )
+        atomic_json(path, owner)
+        return path, owner, lease
+    except BaseException:
+        lease.close()
+        raise
 
 
 def _check_workers(output):
-    for path in output.glob("batches/*/owner.json"):
-        owner = read_json(path)
-        if _pid_alive(owner.get("processId")):
-            raise ValueError(
-                "A Java batch still owns this regional preview; wait for its exit"
-            )
+    if held(output / "runtime-data/worker.lock"):
+        raise ValueError(
+            "A Java batch still owns this regional preview; wait for its exit"
+        )

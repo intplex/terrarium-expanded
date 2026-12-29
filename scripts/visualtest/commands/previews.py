@@ -15,11 +15,20 @@ def preview(args: argparse.Namespace) -> int:
     import json
 
     from visualtest.previews.bundle import BOUND_KEYS
+    from visualtest.previews.bundle.constants import DENSE_GENERATION
     from visualtest.previews.controller import execute_preview
+    from visualtest.previews.options import (
+        DEFAULT_SOURCE_CACHE_MB,
+        DEFAULT_WORKERS,
+        MAX_WORKERS,
+        execution_options,
+    )
     from visualtest.previews.regional import (
         execute_regional_preview,
         plan_regional_preview,
     )
+    from visualtest.previews.sampling import sample_percent
+    from visualtest.runtime.timing import Timings
 
     def launch(request):
         with contextlib.redirect_stdout(sys.stderr):
@@ -29,8 +38,15 @@ def preview(args: argparse.Namespace) -> int:
 
     if args.max_tiles is not None and not 1 <= args.max_tiles <= 4096:
         raise CommandError("--max-tiles must be strictly positive and at most 4096")
-    if args.workers is not None and not 1 <= args.workers <= 8:
-        raise CommandError("--workers must be in 1..8")
+    if args.workers is not None and not 1 <= args.workers <= MAX_WORKERS:
+        raise CommandError(f"--workers must be in 1..{MAX_WORKERS}")
+    options = execution_options(
+        DEFAULT_WORKERS if args.workers is None else args.workers,
+        DEFAULT_SOURCE_CACHE_MB
+        if args.source_cache_mb is None
+        else args.source_cache_mb,
+        False if args.keep_source_cache is None else args.keep_source_cache,
+    )
     if args.resume:
         if (
             any(
@@ -45,6 +61,7 @@ def preview(args: argparse.Namespace) -> int:
                     args.tile_blocks,
                     args.blocks_per_pixel,
                     args.layers,
+                    args.sample_percent,
                     args.map_details,
                     args.uncertainty_overlay,
                 )
@@ -53,7 +70,7 @@ def preview(args: argparse.Namespace) -> int:
             or args.source_provenance
         ):
             raise CommandError(
-                "--resume inherits the frozen plan; do not supply scenario, area, zoom, resolution, layers, output or --plan-only"
+                "--resume inherits the frozen plan; do not supply scenario, area, zoom, resolution, sample-percent, layers, output or --plan-only"
             )
         return execute_regional_preview(
             args.resume,
@@ -61,6 +78,8 @@ def preview(args: argparse.Namespace) -> int:
             runner=launch,
             max_tiles=args.max_tiles or 1,
             workers=args.workers,
+            source_cache_mb=args.source_cache_mb,
+            keep_source_cache=args.keep_source_cache,
             retry_failed=args.retry_failed,
             retry_interrupted=args.retry_interrupted,
             tile_ids=args.tile,
@@ -92,7 +111,7 @@ def preview(args: argparse.Namespace) -> int:
         or args.zoom is not None
         or args.tile_blocks is not None
         or args.max_tiles is not None
-        or args.workers is not None
+        or args.sample_percent is not None
         or args.scenario is None
         or bounds is not None
         and (
@@ -101,30 +120,42 @@ def preview(args: argparse.Namespace) -> int:
         )
     )
     if regional:
-        plan = plan_regional_preview(
-            args.output,
-            scenario=scenario.resolve(),
-            project=paths.PROJECT_ROOT,
-            bounds=args.bounds,
-            block_bounds=bounds,
-            preset=args.preset,
-            zoom=args.zoom,
-            spacing=args.blocks_per_pixel or 1,
-            tile_blocks=512 if args.tile_blocks is None else args.tile_blocks,
-            layers=args.layers,
-            workers=args.workers or 1,
-            source_provenance=args.source_provenance,
-            map_details=args.map_details or "none",
-            uncertainty_overlay=args.uncertainty_overlay != "off",
-        )
+        timing = Timings(scope="python-preview")
+        with timing.phase("planning"):
+            plan = plan_regional_preview(
+                args.output,
+                scenario=scenario.resolve(),
+                project=paths.PROJECT_ROOT,
+                bounds=args.bounds,
+                block_bounds=bounds,
+                preset=args.preset,
+                zoom=args.zoom,
+                spacing=args.blocks_per_pixel or 1,
+                tile_blocks=512 if args.tile_blocks is None else args.tile_blocks,
+                layers=args.layers,
+                workers=options["workers"],
+                source_cache_mb=options["sourceCacheMb"],
+                keep_source_cache=options["keepSourceCache"],
+                source_provenance=args.source_provenance,
+                map_details=args.map_details or "none",
+                uncertainty_overlay=args.uncertainty_overlay != "off",
+                sample_percent=100
+                if args.sample_percent is None
+                else sample_percent(args.sample_percent),
+            )
+        if args.plan_only:
+            timing.write(args.output)
         print(
             json.dumps(
                 {
                     "plan": str(args.output / "plan.json"),
                     "id": plan["id"],
                     "grid": plan["globalGrid"],
+                    "overviewGrid": plan.get("overviewGrid", plan["globalGrid"]),
+                    "generationMode": plan.get("generationMode"),
                     "cost": plan["cost"],
                     "executionTileBudget": args.max_tiles or 1,
+                    "timings": timing.summary(),
                 }
             )
         )
@@ -136,6 +167,9 @@ def preview(args: argparse.Namespace) -> int:
             runner=launch,
             max_tiles=args.max_tiles or 1,
             workers=args.workers,
+            source_cache_mb=args.source_cache_mb,
+            keep_source_cache=args.keep_source_cache,
+            timing=timing,
         )
 
     return execute_preview(
@@ -143,12 +177,20 @@ def preview(args: argparse.Namespace) -> int:
         scenario=scenario.resolve(),
         project=paths.PROJECT_ROOT,
         bounds=bounds,
-        spacing=args.blocks_per_pixel or 1,
+        spacing=1,
         layers=args.layers,
         source_provenance=args.source_provenance,
         map_details=args.map_details or "none",
         uncertainty_overlay=args.uncertainty_overlay != "off",
         runner=launch,
+        workers=options["workers"],
+        source_cache_mb=options["sourceCacheMb"],
+        keep_source_cache=options["keepSourceCache"],
+        generation_mode=DENSE_GENERATION,
+        overview_minimum_spacing=args.blocks_per_pixel or 1,
+        sample_percent=100
+        if args.sample_percent is None
+        else sample_percent(args.sample_percent),
     )
 
 

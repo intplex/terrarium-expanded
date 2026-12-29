@@ -32,3 +32,8 @@ BASE_FIELDS = {
 
 
 MAX_REGIONAL_SAMPLES = 16_777_216
+
+# Native block columns are persisted and rendered tile by tile, never as one raster.
+DENSE_GENERATION = "dense-block-columns-v1"
+TILED_STORAGE = "tiled-block-columns-v1"
+MAX_TILED_SAMPLES = 4096 * 512 * 512

@@ -130,9 +130,12 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
             return cached;
         }
 
-        CompletableFuture<T> future = getOrStartLoad(key);
+        long waitStarted = SourceInputObservation.ioStarted(scope);
+        boolean loaded = false;
         try {
+            CompletableFuture<T> future = getOrStartLoad(key);
             T tile = future.join();
+            loaded = true;
             observe(scope, key, tile, null, false);
             return tile;
         } catch (CompletionException completionException) {
@@ -142,6 +145,8 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
                 throw runtimeException;
             }
             throw new IllegalStateException("Failed to load tile " + key, cause);
+        } finally {
+            SourceInputObservation.ioFinished(scope, "sourceWait", waitStarted, 0, loaded);
         }
     }
 
@@ -161,15 +166,20 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
     }
 
     private T decodeTracked(byte[] bytes, TileKey key, String origin, SourceInputObservation.Observer scope) {
+        long started = SourceInputObservation.ioStarted(scope);
+        boolean decoded = false;
         SourceInputObservation.Identity identity = sourceIdentities == null ? null
             : new SourceInputObservation.Identity(SourceInputObservation.sha256(bytes), bytes.length);
         try {
             T tile = decoder.decode(bytes, key);
+            decoded = true;
             if (identity != null) sourceIdentities.put(key, new CachedIdentity(identity, origin, new WeakReference<>(tile)));
             return tile;
         } catch (RuntimeException failure) {
             if (scope != null && sourceDescriptor != null) scope.observe(sourceDescriptor, key, identity, "decode-failed", origin);
             throw failure;
+        } finally {
+            SourceInputObservation.ioFinished(scope, "decode", started, bytes.length, decoded);
         }
     }
 
@@ -272,7 +282,7 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
 
     private T tryLoadFromDisk(Path tilePath, TileKey key, SourceInputObservation.Observer scope) {
         try {
-            byte[] bytes = Files.readAllBytes(tilePath);
+            byte[] bytes = readSource(tilePath, scope);
             return decodeTracked(bytes, key, "disk", scope);
         } catch (IOException | RuntimeException exception) {
             return null;
@@ -281,14 +291,21 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
 
     private T downloadAndPersistTile(TileKey key, Path tilePath, SourceInputObservation.Observer scope) {
         try {
-            byte[] bytes = downloader.fetch(key);
+            byte[] bytes = fetchSource(key, scope);
             T tile;
             try {
                 tile = decodeTracked(bytes, key, "network", scope);
             } catch (IllegalArgumentException | IllegalStateException exception) {
                 throw new TileUnavailableException("Unable to decode tile " + key, exception);
             }
-            persistTile(tilePath, bytes);
+            long writeStarted = SourceInputObservation.ioStarted(scope);
+            boolean persisted = false;
+            try {
+                persistTile(tilePath, bytes);
+                persisted = true;
+            } finally {
+                SourceInputObservation.ioFinished(scope, "cacheWrite", writeStarted, bytes.length, persisted);
+            }
             if (format == Format.PNG) deleteQuietly(missingTilePath(key));
             return tile;
         } catch (HttpStatusException exception) {
@@ -299,6 +316,28 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
             throw new TileUnavailableException("Unable to fetch tile " + key, exception);
         } catch (IOException exception) {
             throw new TileUnavailableException("Unable to fetch tile " + key, exception);
+        }
+    }
+
+    private byte[] readSource(Path path, SourceInputObservation.Observer scope) throws IOException {
+        long started = SourceInputObservation.ioStarted(scope);
+        byte[] bytes = null;
+        try {
+            bytes = Files.readAllBytes(path);
+            return bytes;
+        } finally {
+            SourceInputObservation.ioFinished(scope, "diskRead", started, bytes == null ? 0 : bytes.length, bytes != null);
+        }
+    }
+
+    private byte[] fetchSource(TileKey key, SourceInputObservation.Observer scope) throws IOException {
+        long started = SourceInputObservation.ioStarted(scope);
+        byte[] bytes = null;
+        try {
+            bytes = downloader.fetch(key);
+            return bytes;
+        } finally {
+            SourceInputObservation.ioFinished(scope, "download", started, bytes == null ? 0 : bytes.length, bytes != null);
         }
     }
 
@@ -479,6 +518,7 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
 
         @Override
         public byte[] fetch(TileKey key) throws IOException {
+            SourceInputObservation.Observer scope = SourceInputObservation.current();
             URI uri = urlBuilder.build(key);
             IOException lastException = null;
             for (int attempt = 1; attempt <= maxFetchAttempts; attempt++) {
@@ -490,7 +530,18 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
                     .timeout(requestTimeout)
                     .build();
                 try {
-                    HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+                    HttpResponse<byte[]> response;
+                    long requestStarted = SourceInputObservation.ioStarted(scope);
+                    byte[] responseBytes = null;
+                    boolean successful = false;
+                    try {
+                        response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+                        responseBytes = response.body();
+                        successful = response.statusCode() == 200;
+                    } finally {
+                        SourceInputObservation.ioFinished(scope, "httpRequest", requestStarted,
+                            responseBytes == null ? 0 : responseBytes.length, successful);
+                    }
                     if (response.statusCode() == 200) {
                         return response.body();
                     }
@@ -531,11 +582,16 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
                     lastException = exception;
                 }
                 if (attempt < maxFetchAttempts) {
+                    long retryStarted = SourceInputObservation.ioStarted(scope);
+                    boolean waited = false;
                     try {
                         retryWaiter.awaitRetry(attempt);
+                        waited = true;
                     } catch (InterruptedException exception) {
                         Thread.currentThread().interrupt();
                         throw new IOException("Interrupted while backing off for " + uri, exception);
+                    } finally {
+                        SourceInputObservation.ioFinished(scope, "retryWait", retryStarted, 0, waited);
                     }
                 }
             }

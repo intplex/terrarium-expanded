@@ -26,17 +26,48 @@ the production mountain-height cap. Required elevation failures fail the worker;
 they do not produce invented terrain.
 
 Single-scene bounds span at most 512 blocks per axis. Larger explicit scenes
-and regional options select the regional workflow below. Spacing
-`--blocks-per-pixel` is 1 by default and accepts 1, 2, 4, 8, 16, 32 or 64.
-Coordinates run east along X and south along Z. Samples are cell centres,
-clamped at the last edge: X `[-5,5)` at spacing four samples **-3, 1, 4**.
-Coarse pixels do not establish continuous block coverage.
+and regional options select the regional workflow below. New previews sample
+every block column through virtual 16×16 terrain chunks by default, without
+a Minecraft client or server. `--blocks-per-pixel` chooses the minimum static
+overview spacing:
+1 by default, accepting 1, 2, 4, 8, 16, 32 or 64. It increases automatically to
+keep the overview within 1,048,576 pixels; it never thins native data. Coordinates
+run east along X and south along Z.
+
+Use `--sample-percent P` for an optional random selection, with `0 < P <= 100`
+and default 100. The world seed fixes the selection within each virtual chunk;
+zooming and resume never choose new points. The percentage is frozen with the
+plan; actual random counts vary per chunk. Unselected columns stay unobserved.
+Below 100%, coarse colors and water majority are observed-sample estimates,
+not measured full-area coverage. A selected chunk still generates its complete
+256-column snapshot, so CPU savings are not proportional to the percentage;
+a chunk with no selected columns can skip generation.
 
 New outputs retain exact inputs, effective settings, input inventories, immutable
-numeric attempts, hashes, statistics and worker outcomes. Python independently
-verifies receipts, hashes, decoded lengths, values and counts before publishing
-`preview.json`. Failures remain inspectable. See the
+numeric attempts, hashes, statistics and worker outcomes. Normal generation
+trusts the Java producer's completion receipts and reads metadata and numbers
+needed for maps; it does not run Python payload hashing or full terrain
+validation. Java correctness is checked through the maintained tests. Explicit
+offline readers audit retained evidence when requested. Failed workers stay
+failed, and a completed preview does not certify geographic truth. See the
 [bundle contract](architecture.md#preview-bundle-contract) for consumer details.
+
+`--workers N` sets both the terrain snapshot pool and geographic I/O pool to
+N workers (1–32; default one or the frozen plan's count). This single setting
+works for one scene and regional batches without changing the Earth recipe,
+sample grid or bundle kind.
+
+Downloaded sources use an isolated disk cache, pruned after completed tiles to
+`--source-cache-mb` (default **256 MiB**). In-flight downloads can temporarily
+exceed that limit. After launcher exit, cleanup acquires the runtime OS lease
+and holds it through inventory and removal. Downloaded files are removed by
+default, including after a closed failed batch; numeric results, configuration,
+source hashes, maps and logs remain. `--keep-source-cache` retains the bounded
+cache for a later resume; `--no-keep-source-cache` restores cleanup. A held lease
+or a missing legacy lease file defers cleanup. Shared caches and unrecognized
+files are preserved. The cleanup receipt is recorded with the command/batch
+outcome;
+hashes cannot reconstruct removed bytes.
 
 ## Regional previews
 
@@ -59,32 +90,54 @@ including neighboring territory and seas.
 | Option/limit | Meaning |
 | --- | --- |
 | `--tile-blocks 512` | Physical tile edge; multiples of 16 from 16 to 512 |
-| `--workers 1` | In-flight snapshot work, 1–8, inside one JVM per batch |
+| `--workers 1` | Parallel terrain and geographic I/O workers, 1–32 per pool |
+| `--source-cache-mb 256` | Downloaded disk-cache budget, in MiB |
+| `--keep-source-cache` | Retain the bounded cache after the JVM exits |
 | `--max-tiles N` | Strictly positive execution budget; defaults to one tile |
 | `--tile ID` | Resume only selected planned tiles; repeatable |
-| Maximum plan | 4,096 retained tiles and 16,777,216 overview samples |
+| Maximum plan | 4,096 physical tiles; up to 1,073,741,824 native block columns |
+| Static overview | At most 1,048,576 pixels; independent of native storage |
 | `--retry-failed` | Fresh immutable attempts for closed failures |
-| `--retry-interrupted` | Retry only after recorded local owners have stopped |
+| `--retry-interrupted` | Retry interrupted attempts after their runtime lease is released |
 
 Planning starts no Java and downloads no geographic data. Estimates include
 projected columns, retained samples, touched snapshots, memory and encoded bytes.
-Coarse sampling still performs production neighborhood/refinement work; a small
-PNG can have a large sampling footprint. One frozen profile, including spawn,
+Production neighborhood/refinement work follows selected virtual chunks; a
+coarser static overview does not reduce it. Measure a small tile's time and disk
+usage before a large batch. One frozen profile, including spawn,
 applies to every tile. The global grid never restarts at a tile boundary; every
 retained sample has one owner, including clipped boundary cells.
 
-Resume holds an exclusive local lock. It skips verified tiles and refuses changed
-code, settings, plans, corrupt receipts and conflicting observed source versions.
-Unknown/foreign owner records require inspection. Complete worker receipts can
-recover interrupted index publication; payloads without a complete receipt remain
-unfinished. Failed attempts, stale locks and foreign files stay intact. A
+Resume holds the `.controller.lock` OS lease through the whole invocation,
+including map/report publication. PIDs are diagnostic only; abandoned `.run.lock`
+token records are archived after acquiring the lease. Leave persistent lease
+files in place: file presence does not establish ownership. Resume restores
+completed metadata from durable Java receipts without repeatedly hashing or
+decoding numeric payloads. It reports observed source versions without auditing
+completed output. Producer
+launches reject changed code or frozen plan bytes. Use an explicit offline
+`render`, `inspect`, `compare` or `parity` when retained payload verification is
+needed; those readers validate the selected evidence rather than resampling it.
+Complete worker receipts can recover interrupted index publication;
+payloads without a complete receipt remain
+unfinished. Interrupted attempts still require `--retry-interrupted`; a released
+lease does not certify completion. Failed attempts and foreign files stay intact. A
 successful bounded batch can have `status: partial` and pending tiles.
+Historical coarse plans keep their original sample grid. Neither resume nor
+offline rendering invents the columns they did not retain; dense coverage needs
+a new preview.
 
-Reports preserve holes and recompute relief across verified seams. They initially
+Reports preserve holes and recompute relief across completed seams. They initially
 fit observed tile extents; **Show entire planned area** reveals the full grid.
+During a running batch, `progress.json` carries live coverage; `preview.json`
+and `report.html` reflect the last published batch until the next batch finishes.
 New plans freeze layer/detail/overlay choices; resume rejects edits. Historical
 plans without render options retain full detail and enabled uncertainty overlays.
 Use `render` into a new directory to change presentation.
+Execution settings are recorded as defaults and may be overridden on resume:
+`--workers`, `--source-cache-mb` and cache retention. Existing plans keep their
+stored worker default; cache settings absent from old plans use 256 MiB and
+cleanup enabled. No frozen inputs are rewritten.
 
 Only the current published derived overview is retained by new plans after a
 successful replacement with matching ownership. Numeric attempts remain immutable;
@@ -95,9 +148,31 @@ preserves the existing index and render.
 Batch measurements separate startup, sampling, rendering, retained bytes and
 snapshot acquisitions. JVM heap-pool peaks exclude Gradle/native memory and need
 not coincide. Source-origin counts are distinct consumed keys, not wire requests;
-cache-hit and download totals remain unavailable. Detailed maps and full-grid
+source-operation counters separately record observed reads, requests, retries and
+bytes. Production snapshot-cache hits remain unavailable. Detailed maps and full-grid
 raster rendering can still consume substantial memory and storage. Measure both.
 Regional provenance replay is unsupported; use one bounded scene for replay.
+
+
+## Phase timings
+
+Timing is always recorded; no profiling flag is needed. `timings.json` keeps
+elapsed and CPU measurements for planning/resume, staging, the launcher, metadata
+ingestion, cache cleanup, maps/viewer and publication, together with the Java
+worker's phase measurements. The command summary includes phase elapsed times;
+map reports show the measured phase table and link the full JSON.
+
+```console
+visualtest preview --resume documentation/visualtest/evidence/region-a --max-tiles 64 --workers 8
+```
+
+Use the table to distinguish Java sampling/encoding work from Python presentation
+and launcher overhead. Phases can be nested or overlap, especially metadata reads
+while Java runs; do not add their durations. Python phase CPU measures the calling
+thread; Java phase CPU measures the JVM process, including its worker threads.
+Overall process CPU is recorded separately. A phase with zero calls was not
+run, rather than measured as instantaneous. Timings describe the current invocation
+and do not replay or audit completed tiles.
 
 ## Map layers
 
@@ -117,28 +192,34 @@ Omitting `--layers` selects `topography`. `none` retains numeric planes alone;
 | `biomes` | Optional surface biome-source registry IDs |
 | `quality` | Original source support and optional observed replay recovery |
 
-All selected layers retain aligned north-up PNGs, legends, bounds/grid metadata
-and coverage counts. One PNG pixel is one retained sample. Annotations live
-outside the image, preserving overlay alignment. Missing/inapplicable values are
+All selected layers retain aligned north-up overviews, legends, bounds/grid
+metadata and coverage counts. New interactive maps retain native raster tiles
+at one pixel per model block column; static PNGs summarize their footprints.
+Historical spacing-32 bundles retain one centre column per 32×32-block cell,
+rather than its water area. Annotations live outside the image, preserving
+overlay alignment. Missing/inapplicable native values are
 transparent; a valid fallback can still have degraded support. Rendering never
 fills missing inputs or launches a producer. In particular, offline `biomes` or
 `all` requires retained biome planes.
 
-| `--map-details` | Per-layer JSON | Standalone layer inspector |
+Dense maps always retain bounded numeric chunks and layer legends. Optional
+details reuse those chunks, avoiding duplicate full-region arrays:
+
+| `--map-details` | Dense tiled extras | Legacy renderer extras |
 | --- | --- | --- |
-| `none` (default) | Compact metadata | Omitted |
-| `json` | Full decoded arrays | Omitted |
-| `html` | Compact metadata | Full embedded values |
-| `all` | Full decoded arrays | Full embedded values |
+| `none` (default) | None | Compact metadata |
+| `json` | Per-layer metadata linking shared numeric chunks | Full decoded arrays |
+| `html` | Per-layer links to one shared coordinate inspector | Inspector with embedded values |
+| `all` | Both | Both |
 
 These settings affect duplicate presentation products only. Lossless planes and
 the common viewer's bounded sample data remain available in every mode.
-`--uncertainty-overlay on` generates separate water uncertainty PNGs by default;
-`off` omits them while retaining support counts. Pink marks uncertain observed
-samples, never pending tiles. The report's **Show source uncertainty** toggle is
-initially unchecked; detailed layer inspectors initially show generated overlays.
+The `quality` layer exposes source support. Water layers also have uncertainty
+overlays: `--uncertainty-overlay on` generates them by default; `off` retains
+support counts. Pink marks uncertain observations, never pending tiles. Static
+cards initially hide overlays; interactive inspectors initially show them.
 
-Relief uses fixed scales from the verified profile, rather than tile extrema.
+Relief uses fixed scales from the retained effective profile, rather than tile extrema.
 Height caps its upper scale at the effective mountain maximum; water-head scales
 use the full build range. Derivatives divide by actual sample distance, use both
 neighbors internally and one-sided differences only at true outer edges.
@@ -193,15 +274,30 @@ generation-time bytes or decisions.
 Open `report.html` directly under `file://`, keeping its directory and assets
 together. Layer changes preserve center, zoom and pinned sample. Drag/wheel to
 navigate, enter integer X/Z, or use arrows, Shift+arrows, `+`/`-`, Home, Enter/Space
-and Escape. Linked panes share one verified grid. The sample panel separates
+and Escape. Linked panes share one retained grid. The sample panel separates
 cursor coordinates from actual sampled positions and reports validity/support.
-Geographic coordinates require verified zoom and Earth coverage. Copyable
+Geographic coordinates require recorded Earth zoom and Earth coverage. Copyable
 PowerShell/POSIX queries are passive suggestions.
 
 Numeric chunks contain at most 128×128 samples, raster tiles at most 256×256
 pixels; browser caches retain at most eight numeric chunks and 64 raster tiles.
+All dense zoom levels use the same block positions and retained mask. Topography
+averages original colors by area and blends adjacent levels during fractional
+zoom; at one screen pixel per block or closer, it preserves native pixels. The
+water layer uses strict majority above 50%, with ties on land. At 100% sampling
+this is actual model block area; partial sampling estimates it from observed
+columns. Clipped edges retain physical weights, and unobserved footprints stay
+explicit. Coarse resolution can simplify small lakes; it never selects another
+terrain sample. Numeric values and water eligibility stay unchanged. Historical
+coarse inputs cannot measure water between their sampled columns.
+
+Dense numeric chunks use local gzip-compressed scripts. Browsers need
+`DecompressionStream` for interactive numeric inspection; an unsupported browser
+keeps the images usable and directs queries to offline `inspect`. Decoding runs
+one chunk at a time, with separate compressed and inflated byte limits.
+
 No server, external library, network request or special browser file-access flag
-is needed. Static overviews, native images and legends remain available without
-JavaScript. Browser tiling bounds navigation memory; it does not remove Python's
-full-raster rendering costs. See [maintenance checks](architecture.md#compatibility-and-checks)
+is needed. Static overviews and legends remain available without JavaScript.
+Dense native maps and their pyramid are written tile by tile, avoiding one
+full-region raster in Python or the browser. See [maintenance checks](architecture.md#compatibility-and-checks)
 for browser acceptance.

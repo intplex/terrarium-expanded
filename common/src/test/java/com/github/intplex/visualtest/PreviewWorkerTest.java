@@ -183,6 +183,13 @@ class PreviewWorkerTest {
             JsonArray layers = new JsonArray();
             layers.add("biomes");
             request.add("layers", layers);
+            request.addProperty("workers", 32);
+            request.addProperty("generationMode", PreviewGrid.DENSE_MODE);
+            request.addProperty("samplePercent", 100);
+            request.addProperty("samplingSeed", "9007199254740993");
+            request.addProperty("ioWorkers", 7);
+            request.addProperty("sourceCacheMb", 1);
+            request.addProperty("keepSourceCache", true);
             Path requestPath = temporary.resolve("biome-request.json");
             PreviewBundleWriter.writeJson(requestPath, request);
             assertEquals(0, PreviewWorker.run(requestPath));
@@ -191,6 +198,8 @@ class PreviewWorkerTest {
             assertEquals("complete", result.getAsJsonObject("components").get("surfaceBiomes").getAsString());
             assertFalse(result.get("worldCreated").getAsBoolean());
             JsonObject tile = JsonParser.parseString(Files.readString(output.resolve(result.getAsJsonObject("tile").get("path").getAsString()))).getAsJsonObject();
+            assertEquals(PreviewGrid.DENSE_MODE, result.get("generationMode").getAsString());
+            assertEquals(PreviewGrid.DENSE_STORAGE, tile.getAsJsonObject("grid").get("storagePolicy").getAsString());
             JsonObject field = tile.getAsJsonObject("fields").getAsJsonObject("biomeId");
             assertEquals("uint32", field.get("type").getAsString());
             List<String> dictionary = new ArrayList<>();
@@ -198,6 +207,11 @@ class PreviewWorkerTest {
             assertEquals(List.of("minecraft:plains", "minecraft:snowy_plains"), dictionary);
             assertEquals(dictionary.stream().sorted().toList(), dictionary);
             assertEquals(100, tile.getAsJsonObject("statistics").get("biomeValidSamples").getAsInt());
+            assertEquals(100, tile.getAsJsonObject("statistics").get("selectedColumns").getAsInt());
+            assertEquals(0, tile.getAsJsonObject("statistics").get("unselectedColumns").getAsInt());
+            assertEquals(100, result.getAsJsonObject("selection").get("samplePercent").getAsDouble());
+            assertEquals("9007199254740993", result.getAsJsonObject("selection").get("samplingSeed").getAsString());
+            assertEquals(result.get("selection"), tile.get("selection"));
             assertEquals(16, tile.getAsJsonObject("statistics").get("biomeQuartCellsSampled").getAsInt());
             assertEquals("surface-only-quart-v1", tile.getAsJsonObject("biomeSampling").get("policy").getAsString());
             byte[] decoded;
@@ -207,6 +221,20 @@ class PreviewWorkerTest {
             assertEquals(100 * Integer.BYTES, decoded.length);
             var indexes = ByteBuffer.wrap(decoded).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer();
             JsonObject inventory = JsonParser.parseString(Files.readString(output.resolve("inputs/input-inventory.json"))).getAsJsonObject();
+            assertEquals(result.get("selection"), inventory.get("selection"));
+            assertEquals(32, result.getAsJsonObject("execution").get("workers").getAsInt());
+            assertEquals(32, inventory.getAsJsonObject("execution").get("workers").getAsInt());
+            assertFalse(inventory.getAsJsonObject("execution").has("ioWorkers"));
+            JsonObject timing = JsonParser.parseString(Files.readString(output.resolve("worker-timings.json"))).getAsJsonObject();
+            assertTrue(timing.getAsJsonObject("timings").getAsJsonObject("phases").has("resultPublication"));
+            assertEquals(1024 * 1024, inventory.getAsJsonObject("sourceCache").get("maximumBytes").getAsInt());
+            for (var retained : inventory.getAsJsonArray("retainedRuntimeInputs")) {
+                String relative = retained.getAsJsonObject().get("path").getAsString();
+                assertFalse(relative.endsWith(PreviewSourceCache.MARKER));
+                assertFalse(relative.endsWith(PreviewRuntimeLease.FILE_NAME));
+                assertFalse(relative.contains("cache/terrarium_expanded/terrarium/"));
+                assertFalse(relative.contains("cache/terrarium_expanded/ecoregions/"));
+            }
             assertEquals("vanilla", inventory.getAsJsonObject("surfaceBiomes").get("requestedIntegration").getAsString());
             assertEquals("vanilla", inventory.getAsJsonObject("surfaceBiomes").get("effectiveIntegration").getAsString());
             assertTrue(Files.isRegularFile(output.resolve("inputs/generation-source-inventory.json")));

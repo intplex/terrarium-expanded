@@ -15,8 +15,9 @@ from visualtest.runtime.files import (
     verify_reference,
 )
 
-from .constants import MAX_REGIONAL_SAMPLES, SPACINGS
-from .grid import regional_bounds, tile_grid
+from .constants import DENSE_GENERATION, SPACINGS
+from .grid import dense_generation, grid_sample_limit, regional_bounds, tile_grid
+from .ownership import validate_windows
 from .tiles import VerifiedTile
 from .worker import verify_worker_result
 
@@ -67,6 +68,9 @@ def read_preview(root: Path) -> tuple[dict[str, Any], VerifiedTile]:
         or plan.get("replayBoundsSource") != request.get("replayBoundsSource")
         or plan.get("renderOptions") != request.get("renderOptions")
         or index.get("renderOptions") != request.get("renderOptions")
+        or plan.get("generationMode") != request.get("generationMode")
+        or plan.get("samplePercent") != request.get("samplePercent")
+        or plan.get("samplingSeed") != request.get("samplingSeed")
     ):
         raise ValueError("Preview plan differs from the frozen request")
     return index, tile
@@ -105,6 +109,11 @@ def read_regional_preview(root: Path) -> tuple[dict[str, Any], list[VerifiedTile
     global_grid = plan.get("globalGrid")
     if not isinstance(global_grid, dict) or global_grid.get("blockBounds") != bounds:
         raise ValueError("Regional plan has an inconsistent global grid")
+    if dense_generation(plan) and any(
+        index.get(key) != plan.get(key)
+        for key in ("generationMode", "samplingPolicy", "overviewGrid")
+    ):
+        raise ValueError("Regional index differs from the frozen native block grids")
     spacing = integer(plan.get("blocksPerPixel"), "regional spacing", 1, 64)
     if spacing not in SPACINGS:
         raise ValueError("Unsupported regional sample spacing")
@@ -119,8 +128,9 @@ def read_regional_preview(root: Path) -> tuple[dict[str, Any], list[VerifiedTile
                 ("blocksPerPixel", spacing),
             )
         )
-        or width * height > MAX_REGIONAL_SAMPLES
+        or width * height > grid_sample_limit(global_grid)
         or plan.get("grid") != global_grid
+        or (plan.get("generationMode") == DENSE_GENERATION and spacing != 1)
     ):
         raise ValueError("Regional plan grid dimensions differ from its bounds")
     scenario_ref = plan.get("scenario")
@@ -147,7 +157,6 @@ def read_regional_preview(root: Path) -> tuple[dict[str, Any], list[VerifiedTile
     if len(by_id) != len(planned):
         raise ValueError("Duplicate planned regional tile ID")
     # Validate owners even when their payloads have not been sampled yet.
-    occupied = bytearray(width * height)
     for tile in planned:
         window = tile.get("sampleWindow")
         if not isinstance(window, dict) or any(
@@ -172,15 +181,7 @@ def read_regional_preview(root: Path) -> tuple[dict[str, Any], list[VerifiedTile
                 "sampleWindow": window,
             }
         )
-        for row in range(window["minRow"], window["maxRowExclusive"]):
-            start = row * width + window["minColumn"]
-            stop = row * width + window["maxColumnExclusive"]
-            if any(occupied[start:stop]):
-                raise ValueError("Regional plan assigns one sample to multiple owners")
-            occupied[start:stop] = b"\1" * (stop - start)
-    # Plans describe full retained-grid coverage; gaps come from pending work.
-    if not all(occupied):
-        raise ValueError("Regional plan leaves retained samples without an owner")
+    validate_windows(global_grid, planned)
     tiles, seen, attempts = [], set(), set()
     source_versions = {}
     resource_identity = None
@@ -205,6 +206,17 @@ def read_regional_preview(root: Path) -> tuple[dict[str, Any], list[VerifiedTile
             )
         attempts.add(attempt_root)
         request = read_json(request_path)
+        if request.get("generationMode") != plan.get("generationMode"):
+            raise ValueError(
+                "Regional tile request differs from frozen generation mode"
+            )
+        if any(
+            request.get(key) != plan.get(key)
+            for key in ("samplePercent", "samplingSeed")
+        ):
+            raise ValueError(
+                "Regional tile request differs from frozen block selection"
+            )
         for key, expected in (
             ("globalGrid", global_grid),
             ("sampleWindow", planned_tile["sampleWindow"]),

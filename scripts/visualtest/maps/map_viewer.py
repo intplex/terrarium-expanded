@@ -17,14 +17,22 @@ from types import SimpleNamespace
 from typing import Any
 from urllib.parse import quote
 
+from visualtest.maps.continuous_raster import continuous_levels
 from visualtest.maps.quality_policy import _coverage_category
 from visualtest.maps.raster_png import rgba_png
+from visualtest.maps.raster_pyramid import (
+    OVERVIEW_NOTE,
+    SEMANTIC_POLICY,
+    UNKNOWN,
+    raster_levels,
+)
 from visualtest.maps.relief import (
     FIELD_ATTRIBUTES,
     _plane,
     mapped_water_decision,
     tile_placement,
 )
+from visualtest.maps.water_policy import TYPE_COLORS
 from visualtest.previews.bundle import (
     MAX_REGIONAL_SAMPLES,
     SPACINGS,
@@ -151,11 +159,69 @@ def _read_rgba(path, width, height):
     return pixels
 
 
-def _pyramid(output, prefix, image, width, height, directory) -> list[dict[str, Any]]:
+def _overview_level(levels, minimum_scale: float = 1):
+    return next(
+        (
+            level
+            for level in levels
+            if level["width"] <= IMAGE_EDGE
+            and level["height"] <= IMAGE_EDGE
+            and 2 ** level["level"] >= minimum_scale
+        ),
+        levels[-1],
+    )
+
+
+def _pyramid(
+    output,
+    prefix,
+    image,
+    width,
+    height,
+    directory,
+    *,
+    semantic_mask=None,
+    column_widths=None,
+    row_heights=None,
+    sampled=False,
+) -> list[dict[str, Any]]:
     pixels = _read_rgba(image, width, height)
-    levels: list[dict[str, Any]] = []
-    level = 0
-    while True:
+    palette = (
+        {
+            0: TYPE_COLORS["dry"],
+            1: TYPE_COLORS["ocean"],
+            2: TYPE_COLORS["LAKE"],
+            3: TYPE_COLORS["RIVER"],
+        }
+        if prefix == "water"
+        else None
+    )
+    levels = []
+    rasters = (
+        continuous_levels(
+            pixels,
+            width,
+            height,
+            max_edge=1,
+            column_widths=column_widths,
+            row_heights=row_heights,
+            sampled=sampled,
+        )
+        if prefix == "topography"
+        else raster_levels(
+            pixels,
+            width,
+            height,
+            max_edge=1,
+            semantic_mask=semantic_mask,
+            column_widths=column_widths,
+            row_heights=row_heights,
+            palette=palette,
+            sampled=sampled,
+        )
+    )
+    for level, raster in enumerate(rasters):
+        width, height, pixels = raster.width, raster.height, raster.pixels
         template = f"{directory}/{prefix}/level-{{level}}/{{column}}-{{row}}.png"
         columns, rows = (
             (width + IMAGE_EDGE - 1) // IMAGE_EDGE,
@@ -183,19 +249,24 @@ def _pyramid(output, prefix, image, width, height, directory) -> list[dict[str, 
                     pixels[((y + v) * width + x) * 4 : ((y + v) * width + x + tw) * 4]
                     for v in range(th)
                 )
-                path = output / template.format(level=level, column=column, row=row)
-                _write(path, rgba_png(tw, th, tile))
-        if width <= IMAGE_EDGE and height <= IMAGE_EDGE:
-            break
-        # Preserve categories exactly, including transparent holes. No averaging.
-        nw, nh = (width + 1) // 2, (height + 1) // 2
-        smaller = bytearray(nw * nh * 4)
-        for v in range(nh):
-            for u in range(nw):
-                source, destination = ((v * 2) * width + u * 2) * 4, (v * nw + u) * 4
-                smaller[destination : destination + 4] = pixels[source : source + 4]
-        width, height, pixels, level = nw, nh, smaller, level + 1
+                _write(
+                    output / template.format(level=level, column=column, row=row),
+                    rgba_png(tw, th, tile),
+                )
     return levels
+
+
+def _record_semantics(mask, fields, column, row, width, height, raster_width):
+    field = fields.get("mappedWaterType")
+    if field is None:
+        return
+    codes = {"dry": 0, "ocean": 1, "lake": 2, "river": 3, "ocean+inland": 1}
+    for y in range(height):
+        for x in range(width):
+            source = y * width + x
+            if field["validity"][source] == 1:
+                label = field["dictionary"][field["values"][source]]
+                mask[(row + y) * raster_width + column + x] = codes.get(label, UNKNOWN)
 
 
 def _fields(tile):
@@ -352,6 +423,7 @@ def write_viewer(
     title=None,
     evidence_root=None,
     asset_directory="viewer",
+    overview_minimum_spacing=1,
 ):
     """Publish immutable local assets from already verified tile/settings objects."""
     output = Path(output)
@@ -375,6 +447,11 @@ def write_viewer(
     if len(zooms) > 1:
         raise ValueError("Viewer cannot synchronize incompatible Earth projections")
     zoom = next(iter(zooms), None)
+    percent = (
+        tiles[0].receipt.get("statistics", {}).get("samplePercent", 100)
+        if tiles
+        else 100
+    )
     manifest: dict[str, Any] = dict(
         schemaVersion=1,
         kind="preview-map-viewer",
@@ -384,6 +461,7 @@ def write_viewer(
         grid=grid,
         observedSampleWindow=window,
         zoom=zoom,
+        samplePercent=percent,
         coverage=coverage
         or dict(
             plannedSamples=width * height,
@@ -415,42 +493,19 @@ def write_viewer(
             "kind"
         ) in ("preview-plan", "preview-regional-plan"):
             manifest["inspectBundle"] = {"path": str(query_root)}
-    for name, layer in layers.items():
-        if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", name):
-            raise ValueError("Unsafe viewer layer identifier")
-        image = _local(output, layer["image"])
-        item: dict[str, Any] = dict(
-            id=name,
-            title=layer["legend"].get("title", name),
-            legend=layer["legend"],
-            coverage=layer["coverage"],
-            image=quote(layer["image"], safe="/.-_"),
-            levels=_pyramid(output, name, image, width, height, asset_directory),
-        )
-        layer["overview"] = item["levels"][-1]["template"].format(
-            level=item["levels"][-1]["level"], column=0, row=0
-        )
-        metadata = layer["legend"].get("data")
-        if metadata:
-            relative = (Path(layer["image"]).parent / metadata).as_posix()
-            _local(output, relative)
-            item["metadata"] = quote(relative, safe="/.-_")
-        overlay = layer["legend"].get("uncertaintyOverlay")
-        if overlay:
-            relative = (Path(layer["image"]).parent / overlay["image"]).as_posix()
-            item["uncertaintyLevels"] = _pyramid(
-                output,
-                name + "-uncertainty",
-                _local(output, relative),
-                width,
-                height,
-                asset_directory,
-            )
-            last = item["uncertaintyLevels"][-1]
-            layer["overviewOverlay"] = last["template"].format(
-                level=last["level"], column=0, row=0
-            )
-        manifest["layers"].append(item)
+    semantic_mask = (
+        bytearray([UNKNOWN]) * (width * height)
+        if any(name in ("topography", "water") for name in layers)
+        else None
+    )
+    column_widths = [
+        min(spacing, bounds["maxXExclusive"] - bounds["minX"] - x * spacing)
+        for x in range(width)
+    ]
+    row_heights = [
+        min(spacing, bounds["maxZExclusive"] - bounds["minZ"] - y * spacing)
+        for y in range(height)
+    ]
     occupied = bytearray(width * height)
     for tile in tiles:
         column, row = tile_placement(tile, bounds, spacing)
@@ -461,6 +516,8 @@ def write_viewer(
                 raise ValueError("Viewer tiles overlap on the retained grid")
             occupied[start : start + tw] = b"\1" * tw
         fields = _fields(tile)
+        if semantic_mask is not None:
+            _record_semantics(semantic_mask, fields, column, row, tw, th, width)
         evidence = _evidence(tile, output, evidence_root)
         inventory = (
             (tile.quality or {}).get("generationInventory", {}).get("inventory", {})
@@ -515,7 +572,68 @@ def write_viewer(
                         sourceSummary=summary,
                     )
                 )
-    for asset in ("map-viewer.js", "map-viewer.css"):
+    for name, layer in layers.items():
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,63}", name):
+            raise ValueError("Unsafe viewer layer identifier")
+        image = _local(output, layer["image"])
+        item: dict[str, Any] = dict(
+            id=name,
+            title=layer["legend"].get("title", name),
+            legend=layer["legend"],
+            coverage=layer["coverage"],
+            image=quote(layer["image"], safe="/.-_"),
+            levels=_pyramid(
+                output,
+                name,
+                image,
+                width,
+                height,
+                asset_directory,
+                semantic_mask=semantic_mask
+                if name in ("topography", "water")
+                else None,
+                column_widths=column_widths,
+                row_heights=row_heights,
+                sampled=percent < 100,
+            ),
+        )
+        overview = _overview_level(item["levels"], overview_minimum_spacing / spacing)
+        layer["overview"] = overview["template"].format(
+            level=overview["level"], column=0, row=0
+        )
+        if name == "topography":
+            item["levelPolicy"] = layer["levelPolicy"] = "continuous-area"
+            layer["nativeBlocksPerPixel"] = spacing
+            manifest["conventions"]["overview"] = (
+                "Topography averages the same stored surface colors at every zoom. Native coarse inputs still leave unobserved columns."
+            )
+        elif name == "water":
+            item["overviewPolicy"] = layer["overviewPolicy"] = SEMANTIC_POLICY
+            manifest["conventions"]["overview"] = OVERVIEW_NOTE
+        metadata = layer["legend"].get("data")
+        if metadata:
+            relative = (Path(layer["image"]).parent / metadata).as_posix()
+            _local(output, relative)
+            item["metadata"] = quote(relative, safe="/.-_")
+        overlay = layer["legend"].get("uncertaintyOverlay")
+        if overlay:
+            relative = (Path(layer["image"]).parent / overlay["image"]).as_posix()
+            item["uncertaintyLevels"] = _pyramid(
+                output,
+                name + "-uncertainty",
+                _local(output, relative),
+                width,
+                height,
+                asset_directory,
+            )
+            last = _overview_level(
+                item["uncertaintyLevels"], overview_minimum_spacing / spacing
+            )
+            layer["overviewOverlay"] = last["template"].format(
+                level=last["level"], column=0, row=0
+            )
+        manifest["layers"].append(item)
+    for asset in ("map-viewer-raster.js", "map-viewer.js", "map-viewer.css"):
         _write(output / asset_directory / asset, (ASSETS / asset).read_bytes())
     path = output / asset_directory / "manifest.json"
     _write(path, (script_json(manifest) + "\n").encode("utf-8"))
@@ -537,5 +655,6 @@ def viewer_markup(output, reference):
         f'<p><a href="{directory}/manifest.json">Viewer grid, legends and local data index</a></p>'
         '<script id="terrain-viewer-manifest" type="application/json">'
         + script_json(manifest)
-        + f'</script><script defer src="{directory}/map-viewer.js"></script>'
+        + f'</script><script defer src="{directory}/map-viewer-raster.js"></script>'
+        + f'<script defer src="{directory}/map-viewer.js"></script>'
     )

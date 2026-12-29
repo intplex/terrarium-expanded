@@ -6,7 +6,14 @@ from typing import Any
 
 from visualtest.runtime.files import integer
 
-from .constants import BOUND_KEYS, MAX_REGIONAL_SAMPLES, SPACINGS
+from .constants import (
+    BOUND_KEYS,
+    DENSE_GENERATION,
+    MAX_REGIONAL_SAMPLES,
+    MAX_TILED_SAMPLES,
+    SPACINGS,
+    TILED_STORAGE,
+)
 
 
 def block_bounds(value: object, *, max_extent: int = 512) -> dict[str, int]:
@@ -25,6 +32,29 @@ def block_bounds(value: object, *, max_extent: int = 512) -> dict[str, int]:
 
 def regional_bounds(value: object) -> dict[str, int]:
     return block_bounds(value, max_extent=(1 << 31) - 1)
+
+
+def grid_sample_limit(grid):
+    storage = grid.get("storagePolicy")
+    if storage is None:
+        return MAX_REGIONAL_SAMPLES
+    if storage != TILED_STORAGE or grid.get("blocksPerPixel") != 1:
+        raise ValueError("Tiled block storage requires one native column per block")
+    return MAX_TILED_SAMPLES
+
+
+def dense_generation(plan):
+    mode = plan.get("generationMode")
+    storage = plan.get("globalGrid", {}).get("storagePolicy")
+    if mode is None and storage is None:
+        return False
+    if (
+        mode != DENSE_GENERATION
+        or storage != TILED_STORAGE
+        or plan.get("blocksPerPixel") != 1
+    ):
+        raise ValueError("Regional generation mode disagrees with native block storage")
+    return True
 
 
 def _sample_range(lower, upper, spacing, count, owner_lower, owner_upper):
@@ -57,6 +87,7 @@ def tile_grid(
     ):
         raise ValueError("Unsupported preview sample spacing")
     spacing = grid["blocksPerPixel"]
+    grid_sample_limit(grid)
     has_global = "globalGrid" in receipt
     if has_global != ("sampleWindow" in receipt):
         raise ValueError("Regional tiles require globalGrid and sampleWindow together")
@@ -74,7 +105,7 @@ def tile_grid(
             or global_grid["width"] != width
             or type(global_grid.get("height")) is not int
             or global_grid["height"] != height
-            or width * height > MAX_REGIONAL_SAMPLES
+            or width * height > grid_sample_limit(global_grid)
         ):
             raise ValueError(
                 "Regional global grid dimensions or spacing are inconsistent"

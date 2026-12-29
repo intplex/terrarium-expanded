@@ -245,7 +245,9 @@ class MapViewerTests(unittest.TestCase):
         fields, index = self.cell(manifest, 2, 1)
         self.assertEqual(0, fields["mappedWaterType"]["validity"][index])
 
-    def test_large_image_tiles_and_pyramid_keep_exact_edge_pixels(self):
+    def test_native_tiles_keep_exact_edges_and_overviews_average_native_land_support(
+        self,
+    ):
         fixture = self.relief_fixture()
         tile = fixture.tile(
             relief_fixtures.bounds(-150, -1, 150, 1),
@@ -266,11 +268,106 @@ class MapViewerTests(unittest.TestCase):
             self.assertEqual((width + factor - 1) // factor, level["width"])
             self.assertEqual((height + factor - 1) // factor, level["height"])
             x, z = level["width"] - 1, level["height"] - 1
-            offset = (z * factor * width + x * factor) * 4
+            sources = [
+                (v * width + u) * 4
+                for v in range(z * factor, min(height, (z + 1) * factor))
+                for u in range(x * factor, min(width, (x + 1) * factor))
+            ]
+            expected = bytes(
+                (sum(pixels[offset + channel] for offset in sources) * 2 + len(sources))
+                // (2 * len(sources))
+                for channel in range(4)
+            )
             self.assertEqual(
-                pixels[offset : offset + 4],
+                expected,
                 self.raster_pixel(layer, x, z, level["level"]),
             )
+
+    def test_semantic_pyramid_reaches_one_pixel_without_shrinking_static_overview(self):
+        fixture = self.relief_fixture()
+        tile = fixture.tile(relief_fixtures.bounds(-150, -1, 150, 1))
+        rendered = render_regional_layers(
+            [tile],
+            self.output / "images",
+            ("topography",),
+            tile.receipt["blockBounds"],
+            map_details="none",
+        )
+        layers = preview._layer_records(rendered, self.output)
+        manifest, _ = self.export([tile], layers=layers)
+        self.assertEqual(
+            (1, 1),
+            (
+                manifest["layers"][0]["levels"][-1]["width"],
+                manifest["layers"][0]["levels"][-1]["height"],
+            ),
+        )
+        width, height, _ = _decode(
+            (self.output / layers["topography"]["overview"]).read_bytes()
+        )
+        self.assertEqual((150, 1), (width, height))
+        self.assertIn("averaged", map_cards(layers))
+
+    def test_static_minimum_spacing_does_not_thin_native_images_or_numeric_grid(self):
+        tile = self.fixture()
+        rendered = render_layers(
+            tile, self.output / "images", ("topography",), map_details="none"
+        )
+        layers = preview._layer_records(rendered, self.output)
+        native = rendered["topography"].image.read_bytes()
+        manifest, _ = self.export([tile], layers=layers, overview_minimum_spacing=64)
+        width, height, _ = _decode(
+            (self.output / layers["topography"]["overview"]).read_bytes()
+        )
+        self.assertEqual((1, 1), (width, height))
+        self.assertEqual(tile.receipt["grid"], manifest["grid"])
+        self.assertEqual(native, rendered["topography"].image.read_bytes())
+        self.assertEqual(
+            tile.receipt["grid"]["width"], manifest["layers"][0]["levels"][0]["width"]
+        )
+
+    def test_water_majority_uses_numeric_model_classes_and_preserves_native_samples(
+        self,
+    ):
+        from unittest.mock import patch
+
+        from visualtest.maps.water_policy import TYPE_COLORS
+
+        fixture = self.relief_fixture()
+        tile = fixture.tile(relief_fixtures.bounds(0, 0, 2, 2))
+        fixture.replace_plane(tile, "oceanMask", [1, 0, 0, 0])
+        fixture.replace_plane(tile, "mappedWaterSurfaceY", [62, 123, 123, 123])
+        fixture.replace_plane(tile, "mappedWaterSurfaceYValid", [1, 2, 2, 2])
+        rendered = render_regional_layers(
+            [tile],
+            self.output / "images",
+            ("topography", "water"),
+            tile.receipt["blockBounds"],
+            map_details="none",
+            uncertainty_overlay=False,
+        )
+        with patch.object(map_viewer, "_fields", wraps=map_viewer._fields) as fields:
+            manifest, _ = self.export(
+                [tile], layers=preview._layer_records(rendered, self.output)
+            )
+        self.assertEqual(1, fields.call_count)
+        water = next(layer for layer in manifest["layers"] if layer["id"] == "water")
+        self.assertEqual(
+            bytes(TYPE_COLORS["ocean"]) + b"\xff", self.raster_pixel(water, 0, 0)
+        )
+        self.assertEqual(
+            bytes(TYPE_COLORS["dry"]) + b"\xff", self.raster_pixel(water, 0, 0, 1)
+        )
+        fields, index = self.cell(manifest, 0, 0)
+        self.assertEqual(1, fields["mappedWaterType"]["values"][index])
+        self.assertEqual(1, fields["mappedWaterType"]["validity"][index])
+
+    def test_viewer_assets_keep_utf8_navigation_labels(self):
+        self.export([self.fixture()])
+        script = (self.output / "viewer/map-viewer.js").read_text(encoding="utf-8")
+        self.assertIn("N ↑", script)
+        self.assertIn("scroll or use + / − to zoom", script)
+        self.assertIn(" · Earth zoom", script)
 
     def test_numeric_chunks_have_fixed_bounds_and_no_duplicate_cells(self):
         fixture = self.relief_fixture()

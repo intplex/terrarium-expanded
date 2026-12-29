@@ -2,6 +2,7 @@ package com.github.intplex.visualtest;
 
 import com.github.intplex.earth.EarthGenConfig;
 import com.github.intplex.earth.terrain.TerrainServices;
+import com.github.intplex.earth.terrain.TerrariumRuntimeConfig;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -17,12 +18,102 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.GZIPInputStream;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.io.TempDir;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class PreviewBatchWorkerTest {
     @TempDir Path temporary;
+    private final java.util.List<PreviewTestLeaseProcess> controllerLeases = new java.util.ArrayList<>();
+
+    @AfterEach void releaseControllerLeases() throws Exception {
+        for (var lease : controllerLeases) lease.close();
+    }
+
+    @Test
+    void sampledDenseBatchInheritsSeedAndPublishesMeasuredSelectedColumns() throws Exception {
+        HttpServer server = fixtureServer(new AtomicInteger());
+        try {
+            Path batch = batch("sampled", scenario(server), temporary.resolve("runtime-data"), 8, 4, true);
+            Path requestPath = batch.resolve("request.json");
+            JsonObject request = read(requestPath);
+            request.addProperty("samplePercent", 25);
+            request.addProperty("samplingSeed", "-893");
+            Files.writeString(requestPath, request.toString());
+            PreviewSelection selection = PreviewSelection.fromRequest(request);
+            assertEquals(0, PreviewWorker.run(requestPath));
+            JsonObject result = read(batch.resolve("batch-result.json"));
+            int selected = 0, unselected = 0;
+            for (int tile = 0; tile < 4; tile++) {
+                Path output = temporary.resolve("sampled-tile-" + tile);
+                JsonObject worker = read(output.resolve("worker-result.json"));
+                JsonObject receipt = read(output.resolve(worker.getAsJsonObject("tile").get("path").getAsString()));
+                assertEquals(selection.toJson(), worker.getAsJsonObject("selection"));
+                assertEquals(selection.toJson(), receipt.getAsJsonObject("selection"));
+                assertEquals(selection.toJson(), read(output.resolve("inputs/input-inventory.json")).getAsJsonObject("selection"));
+                JsonObject bounds = receipt.getAsJsonObject("blockBounds");
+                byte[] validity = decode(output, receipt, "columnValid");
+                int expected = 0, index = 0;
+                for (int z = bounds.get("minZ").getAsInt(); z < bounds.get("maxZExclusive").getAsInt(); z++) {
+                    for (int x = bounds.get("minX").getAsInt(); x < bounds.get("maxXExclusive").getAsInt(); x++) {
+                        boolean chosen = selection.selected(x, z);
+                        if (chosen) { expected++; assertNotEquals(0, validity[index]); }
+                        else assertEquals(0, validity[index]);
+                        index++;
+                    }
+                }
+                assertEquals(expected, worker.getAsJsonObject("statistics").get("selectedColumns").getAsInt());
+                selected += expected; unselected += validity.length - expected;
+            }
+            assertEquals(selected, result.get("selectedColumns").getAsInt());
+            assertEquals(unselected, result.get("unselectedColumns").getAsInt());
+            assertTrue(selected > 0 && unselected > 0);
+        } finally { server.stop(0); reset(); }
+    }
+
+    @Test
+    void mismatchedTaskSelectionFailsBeforeTerrainOrPayloadProduction() throws Exception {
+        AtomicInteger downloads = new AtomicInteger();
+        HttpServer server = fixtureServer(downloads);
+        try {
+            Path batch = batch("mismatch-selection", scenario(server), temporary.resolve("runtime-data"), 8, 4, true);
+            Path taskPath = temporary.resolve("mismatch-selection-tile-0/request.json");
+            JsonObject task = read(taskPath);
+            task.addProperty("samplePercent", 25); task.addProperty("samplingSeed", "-893");
+            Files.writeString(taskPath, task.toString());
+            assertEquals(1, PreviewWorker.run(batch.resolve("request.json")));
+            assertEquals(0, downloads.get());
+            assertFalse(Files.exists(temporary.resolve("mismatch-selection-tile-0/task-started.json")));
+            assertEquals(0, read(batch.resolve("batch-result.json")).get("selectedColumns").getAsInt());
+        } finally { server.stop(0); reset(); }
+    }
+
+    @Test
+    void denseBatchPublishesEveryOwnedBlockWithNativeStorageMetadata() throws Exception {
+        HttpServer server = fixtureServer(new AtomicInteger());
+        try {
+            Path batch = batch("dense", scenario(server), temporary.resolve("runtime-data"), 8, 4, true);
+            assertEquals(0, PreviewWorker.run(batch.resolve("request.json")));
+            JsonObject result = read(batch.resolve("batch-result.json"));
+            assertEquals(PreviewGrid.DENSE_MODE, result.get("generationMode").getAsString());
+            int columns = 0;
+            for (int tile = 0; tile < 4; tile++) {
+                Path output = temporary.resolve("dense-tile-" + tile);
+                JsonObject worker = read(output.resolve("worker-result.json"));
+                JsonObject receipt = read(output.resolve(worker.getAsJsonObject("tile").get("path").getAsString()));
+                JsonObject grid = receipt.getAsJsonObject("grid");
+                assertEquals(PreviewGrid.DENSE_MODE, worker.get("generationMode").getAsString());
+                assertEquals(PreviewGrid.DENSE_MODE, receipt.get("generationMode").getAsString());
+                assertEquals(PreviewGrid.DENSE_STORAGE, grid.get("storagePolicy").getAsString());
+                assertEquals(1, grid.get("blocksPerPixel").getAsInt());
+                assertEquals(16, grid.get("width").getAsInt()); assertEquals(16, grid.get("height").getAsInt());
+                assertEquals(256 * Integer.BYTES, decode(output, receipt, "terrainY").length);
+                columns += worker.getAsJsonObject("statistics").get("retainedBlockColumns").getAsInt();
+            }
+            assertEquals(32 * 32, columns);
+        } finally { server.stop(0); reset(); }
+    }
 
     @Test
     void realProductionBatchRetainsFourTilesAndReusesDiskInputsWithNoWorld() throws Exception {
@@ -30,7 +121,7 @@ class PreviewBatchWorkerTest {
         HttpServer server = fixtureServer(downloads);
         try {
             Path source = scenario(server);
-            Path runtime = temporary.resolve("shared-data");
+            Path runtime = temporary.resolve("runtime-data");
             Path batch = batch("cold", source, runtime, 4);
             assertEquals(0, PreviewWorker.run(batch.resolve("request.json")));
             JsonObject result = read(batch.resolve("batch-result.json"));
@@ -41,10 +132,25 @@ class PreviewBatchWorkerTest {
             assertTrue(result.get("peakHeapBytes").getAsLong() > 0);
             assertTrue(downloads.get() > 0, "The cold fixture must read real production inputs");
             int coldDownloads = downloads.get();
-            Path warm = batch("warm", source, runtime, 1);
+            Path configuration = runtime.resolve("config").resolve(TerrariumRuntimeConfig.FILE_NAME);
+            byte[] retainedConfiguration = Files.readAllBytes(configuration);
+            Path warm = batch("warm", source, runtime, 32, 7);
+            for (var task : read(warm.resolve("request.json")).getAsJsonArray("tasks")) {
+                Path taskRequest = Path.of(task.getAsJsonObject().get("request").getAsString());
+                JsonObject legacy = read(taskRequest);
+                legacy.remove("workers");
+                legacy.addProperty("ioWorkers", 99);
+                Files.writeString(taskRequest, legacy.toString());
+            }
             assertEquals(0, PreviewWorker.run(warm.resolve("request.json")));
             assertEquals(coldDownloads, downloads.get(), "A matched profile must reuse its valid disk inputs on the warm batch");
-            assertTrue(read(warm.resolve("batch-result.json")).get("existingDiskCache").getAsBoolean());
+            JsonObject warmBatchResult = read(warm.resolve("batch-result.json"));
+            assertTrue(warmBatchResult.get("existingDiskCache").getAsBoolean());
+            assertEquals(32, warmBatchResult.getAsJsonObject("execution").get("workers").getAsInt());
+            assertFalse(warmBatchResult.getAsJsonObject("execution").has("ioWorkers"));
+            assertEquals(4, warmBatchResult.getAsJsonObject("taskPhaseTotals").getAsJsonObject("resultPublication").get("count").getAsInt());
+            assertTrue(read(warm.resolve("batch-timings.json")).getAsJsonObject("timings").getAsJsonObject("phases").has("batchPublication"));
+            assertArrayEquals(retainedConfiguration, Files.readAllBytes(configuration), "Runtime tuning must preserve frozen configuration bytes");
             for (int tile = 0; tile < 4; tile++) {
                 Path cold = temporary.resolve("cold-tile-" + tile), warmed = temporary.resolve("warm-tile-" + tile);
                 JsonObject coldResult = read(cold.resolve("worker-result.json"));
@@ -55,6 +161,10 @@ class PreviewBatchWorkerTest {
                 assertDoesNotThrow(() -> java.time.Instant.parse(started.get("startedAt").getAsString()));
                 JsonObject tileReceipt = read(cold.resolve(coldResult.getAsJsonObject("tile").get("path").getAsString()));
                 JsonObject warmResult = read(warmed.resolve("worker-result.json"));
+                assertEquals(32, warmResult.getAsJsonObject("execution").get("workers").getAsInt());
+                JsonObject phases = read(warmed.resolve("worker-timings.json")).getAsJsonObject("timings").getAsJsonObject("phases");
+                for (String phase : new String[] {"sampling", "biomes", "sourceInventoryArchive", "numericEncodeWrite", "cachePrune", "inputMetadata", "resultPublication"})
+                    assertTrue(phases.getAsJsonObject(phase).get("elapsedSeconds").getAsDouble() >= 0, phase);
                 JsonObject warmReceipt = read(warmed.resolve(warmResult.getAsJsonObject("tile").get("path").getAsString()));
                 assertEquals(-5, tileReceipt.getAsJsonObject("grid").get("anchorX").getAsInt());
                 assertEquals(-3, tileReceipt.getAsJsonObject("grid").get("anchorZ").getAsInt());
@@ -73,7 +183,7 @@ class PreviewBatchWorkerTest {
         HttpServer server = fixtureServer(new AtomicInteger());
         try {
             Path source = scenario(server);
-            Path batch = batch("failure", source, temporary.resolve("shared-data"), 2);
+            Path batch = batch("failure", source, temporary.resolve("runtime-data"), 2);
             Path first = temporary.resolve("failure-tile-0");
             Path broken = temporary.resolve("failure-tile-1/inputs");
             Files.createDirectories(broken);
@@ -97,7 +207,7 @@ class PreviewBatchWorkerTest {
         HttpServer server = fixtureServer(new AtomicInteger());
         try {
             Path source = scenario(server);
-            Path runtime = Files.createDirectory(temporary.resolve("shared-data"));
+            Path runtime = Files.createDirectory(temporary.resolve("runtime-data"));
             Path batch = batch("locked", source, runtime, 1);
             try (FileChannel channel = FileChannel.open(runtime.resolve("worker.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                  var lock = channel.lock()) {
@@ -115,7 +225,7 @@ class PreviewBatchWorkerTest {
         HttpServer server = fixtureServer(new AtomicInteger());
         try {
             Path source = scenario(server);
-            Path batch = batch("fenced", source, temporary.resolve("shared-data"), 1);
+            Path batch = batch("fenced", source, temporary.resolve("runtime-data"), 1);
             JsonObject request = read(batch.resolve("request.json"));
             Path ownershipPath = Path.of(request.getAsJsonObject("ownership").get("path").getAsString());
             JsonObject replacement = read(ownershipPath);
@@ -124,7 +234,7 @@ class PreviewBatchWorkerTest {
             assertEquals(1, PreviewWorker.run(batch.resolve("request.json")));
             assertFalse(Files.exists(temporary.resolve("fenced-tile-0/worker-result.json")));
             assertFalse(Files.exists(temporary.resolve("fenced-tile-0/task-started.json")));
-            assertFalse(Files.exists(temporary.resolve("shared-data/config")));
+            assertFalse(Files.exists(temporary.resolve("runtime-data/config")));
             assertTrue(read(batch.resolve("batch-result.json")).get("error").getAsString().contains("ownership changed"));
         } finally { server.stop(0); reset(); }
     }
@@ -143,34 +253,49 @@ class PreviewBatchWorkerTest {
     }
 
     private Path batch(String name, Path scenario, Path runtime, int workers) throws Exception {
+        return batch(name, scenario, runtime, workers, 4);
+    }
+
+    private Path batch(String name, Path scenario, Path runtime, int workers, int ioWorkers) throws Exception {
+        return batch(name, scenario, runtime, workers, ioWorkers, false);
+    }
+
+    private Path batch(String name, Path scenario, Path runtime, int workers, int ioWorkers, boolean dense) throws Exception {
+        int spacing = dense ? 1 : 4;
         Path output = Files.createDirectory(temporary.resolve(name + "-batch"));
         JsonObject batch = PreviewBundleWriter.record("preview-batch-request", name);
         batch.addProperty("output", output.toString()); batch.addProperty("scenario", scenario.toString());
         batch.addProperty("scenarioSha256", PreviewBundleWriter.sha256(scenario)); batch.addProperty("projectRoot", project().toString());
         batch.addProperty("dataDirectory", runtime.toString()); batch.addProperty("workers", workers);
+        batch.addProperty("ioWorkers", ioWorkers); batch.addProperty("keepSourceCache", true);
         batch.add("layers", new JsonArray()); batch.add("codeIdentity", new JsonObject());
-        Path fence = output.resolve("controller.lock");
+        if (dense) batch.addProperty("generationMode", PreviewGrid.DENSE_MODE);
+        Path fence = output.resolve(".run.lock");
+        Path controllerLease = output.resolve(".controller.lock");
+        controllerLeases.add(PreviewTestLeaseProcess.start("file", controllerLease));
         JsonObject owner = new JsonObject();
         owner.addProperty("token", name + "-token"); owner.addProperty("processId", ProcessHandle.current().pid());
         PreviewBundleWriter.writeJson(fence, owner);
         JsonObject ownership = new JsonObject();
         ownership.addProperty("path", fence.toString()); ownership.addProperty("token", name + "-token");
+        ownership.addProperty("lockPath", controllerLease.toString());
         batch.add("ownership", ownership);
         JsonObject global = new JsonObject();
         global.add("blockBounds", new PreviewPlanes.Bounds(-5, -3, 27, 29).toJson());
-        global.addProperty("width", 8); global.addProperty("height", 8); global.addProperty("blocksPerPixel", 4);
+        global.addProperty("width", 32 / spacing); global.addProperty("height", 32 / spacing); global.addProperty("blocksPerPixel", spacing);
+        if (dense) global.addProperty("storagePolicy", PreviewGrid.DENSE_STORAGE);
         JsonArray tasks = new JsonArray();
         for (int tile = 0; tile < 4; tile++) {
             Path taskOutput = Files.createDirectory(temporary.resolve(name + "-tile-" + tile));
             JsonObject request = batch.deepCopy();
             request.addProperty("kind", "preview-request"); request.addProperty("id", name + "-tile-" + tile);
-            request.addProperty("output", taskOutput.toString()); request.addProperty("blocksPerPixel", 4);
+            request.addProperty("output", taskOutput.toString()); request.addProperty("blocksPerPixel", spacing);
             int tx = tile % 2, tz = tile / 2;
             request.add("blockBounds", new PreviewPlanes.Bounds(-5 + tx * 16, -3 + tz * 16, 11 + tx * 16, 13 + tz * 16).toJson());
             request.add("globalGrid", global.deepCopy());
             JsonObject window = new JsonObject();
-            window.addProperty("minColumn", tx * 4); window.addProperty("maxColumnExclusive", tx * 4 + 4);
-            window.addProperty("minRow", tz * 4); window.addProperty("maxRowExclusive", tz * 4 + 4);
+            window.addProperty("minColumn", tx * 16 / spacing); window.addProperty("maxColumnExclusive", (tx + 1) * 16 / spacing);
+            window.addProperty("minRow", tz * 16 / spacing); window.addProperty("maxRowExclusive", (tz + 1) * 16 / spacing);
             request.add("sampleWindow", window);
             Path path = taskOutput.resolve("request.json");
             PreviewBundleWriter.writeJson(path, request);

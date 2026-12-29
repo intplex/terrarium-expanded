@@ -7,13 +7,16 @@ import java.net.URISyntaxException;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.LongAdder;
 
 /** Opt-in tool observation. This is not enabled by ordinary terrain generation. */
 public final class SourceInputInventory implements AutoCloseable, SourceInputObservation.Observer {
     private final String phase;
-    private final Map<Key, Entry> entries = new TreeMap<>();
-    private final Map<String, String> normalizedProviders = new TreeMap<>();
-    private boolean closed;
+    private final Map<Observation, LongAdder> observations = new ConcurrentHashMap<>();
+    private final Map<String, String> normalizedProviders = new ConcurrentHashMap<>();
+    private final Map<String, IoTotals> ioTimings = new ConcurrentHashMap<>();
+    private volatile boolean closed;
 
     private SourceInputInventory(String phase) { this.phase = phase; }
 
@@ -45,18 +48,30 @@ public final class SourceInputInventory implements AutoCloseable, SourceInputObs
         } catch (IllegalArgumentException | URISyntaxException exception) { return "unavailable"; }
     }
 
-    @Override public synchronized void observe(SourceInputObservation.Descriptor source, String resource, String hash, long bytes, String outcome, String origin) {
+    @Override public void observe(SourceInputObservation.Descriptor source, String resource, String hash, long bytes, String outcome, String origin) {
         if (closed) return;
         String provider = source.provider().equals("local-file:") || source.provider().equals("classpath:")
             ? source.provider() : normalizedProviders.computeIfAbsent(source.provider(), SourceInputInventory::normalizeProvider);
-        Key key = new Key(source.dataset(), provider, source.zoom(), resource);
-        Entry entry = entries.computeIfAbsent(key, ignored -> new Entry());
-        entry.observations++;
-        entry.outcomes.add(outcome); entry.origins.add(origin);
-        if (hash != null) entry.versions.put(hash, bytes);
+        observations.computeIfAbsent(new Observation(new Key(source.dataset(), provider, source.zoom(), resource),
+            hash, bytes, outcome, origin), ignored -> new LongAdder()).increment();
+    }
+
+    @Override public void io(String operation, long elapsedNanos, long bytes, boolean successful) {
+        if (closed) return;
+        IoTotals totals = ioTimings.computeIfAbsent(operation, ignored -> new IoTotals());
+        totals.calls.increment(); totals.nanos.add(Math.max(0, elapsedNanos));
+        totals.bytes.add(Math.max(0, bytes));
+        if (!successful) totals.failures.increment();
     }
 
     public synchronized JsonObject toJson() {
+        Map<Key, Entry> entries = new TreeMap<>();
+        observations.forEach((observation, count) -> {
+            Entry entry = entries.computeIfAbsent(observation.key(), ignored -> new Entry());
+            entry.observations += count.sum();
+            entry.outcomes.add(observation.outcome()); entry.origins.add(observation.origin());
+            if (observation.hash() != null) entry.versions.put(observation.hash(), observation.bytes());
+        });
         JsonObject result = new JsonObject();
         result.addProperty("schemaVersion", 1); result.addProperty("kind", "source-input-inventory");
         result.addProperty("id", phase); result.addProperty("phase", phase);
@@ -91,6 +106,16 @@ public final class SourceInputInventory implements AutoCloseable, SourceInputObs
         result.addProperty("changedKeys", changed); result.addProperty("missingKeys", missing);
         result.addProperty("stableBatchIdentity", comparable && !entries.isEmpty());
         result.addProperty("equalityLimit", "Matching stable inventories identify this observed batch only; matching URLs and unobserved inputs cannot establish equality, and hashes cannot reconstruct bytes.");
+        JsonObject io = new JsonObject(), operations = new JsonObject();
+        new TreeMap<>(ioTimings).forEach((name, totals) -> {
+            JsonObject value = new JsonObject();
+            value.addProperty("calls", totals.calls.sum()); value.addProperty("failures", totals.failures.sum());
+            value.addProperty("totalSeconds", totals.nanos.sum() / 1_000_000_000.0);
+            value.addProperty("bytes", totals.bytes.sum()); operations.add(name, value);
+        });
+        io.add("operations", operations);
+        io.addProperty("policy", "Accumulated operation durations across participating threads, not coordinator wall time. Download, HTTP requests, retry waits, decoder work, cache writes and consumer waits overlap; do not add them. Byte counts describe each named operation, not unique wire totals.");
+        result.add("ioTimings", io);
         return result;
     }
 
@@ -105,6 +130,10 @@ public final class SourceInputInventory implements AutoCloseable, SourceInputObs
             c = provider.compareTo(other.provider); if (c != 0) return c;
             c = Integer.compare(zoom, other.zoom); return c != 0 ? c : resource.compareTo(other.resource);
         }
+    }
+    private record Observation(Key key, String hash, long bytes, String outcome, String origin) { }
+    private static final class IoTotals {
+        final LongAdder calls = new LongAdder(), failures = new LongAdder(), nanos = new LongAdder(), bytes = new LongAdder();
     }
     private static final class Entry {
         long observations;

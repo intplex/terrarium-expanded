@@ -4,6 +4,8 @@ import html
 from pathlib import Path
 from urllib.parse import quote
 
+from visualtest.maps.raster_pyramid import OVERVIEW_NOTE, SEMANTIC_POLICY
+
 MAP_DETAILS = ("none", "json", "html", "all")
 
 
@@ -140,6 +142,8 @@ def map_cards(layers, *, grid=None, window=None):
             else ""
         )
         links = [f'<a href="{image}">PNG</a>']
+        if layer.get("imageLabel"):
+            links = [f'<a href="{image}">{html.escape(layer["imageLabel"])}</a>']
         if overlay:
             native_overlay = _url(image_path.parent / overlay["image"])
             links.append(f'<a href="{native_overlay}">Uncertainty PNG</a>')
@@ -153,7 +157,15 @@ def map_cards(layers, *, grid=None, window=None):
         cards.append(
             f"<section><h2>{html.escape(title)}</h2>{controls}<div>{picture}</div>"
             f"<p>{coverage['validSamples']:,} / {coverage['plannedSamples']:,} valid retained samples. {' · '.join(links)}</p>"
-            f"<p>{_swatches(legend, name)}</p>{warning}</section>"
+            f"<p>{_swatches(legend, name)}</p>{warning}"
+            + (
+                f"<p>{html.escape(OVERVIEW_NOTE)}</p>"
+                if layer.get("overviewPolicy") == SEMANTIC_POLICY
+                else "<p>Topography colors are averaged from the same retained surface at every zoom.</p>"
+                if layer.get("levelPolicy") == "continuous-area"
+                else ""
+            )
+            + "</section>"
         )
     return "".join(cards)
 

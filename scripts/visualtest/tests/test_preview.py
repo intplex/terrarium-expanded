@@ -174,6 +174,24 @@ def quality_fixture(root, request, receipt):
 def make_fixture(root, request=None):
     fixture = bundle.read_json(SCRIPT_ROOT / "tests/fixtures/preview-v1/fixture.json")
     receipt = fixture["receipt"]
+    if (
+        request is not None
+        and request.get("generationMode") == "dense-block-columns-v1"
+    ):
+        bounds = request["blockBounds"]
+        if (
+            bounds["maxXExclusive"] - bounds["minX"],
+            bounds["maxZExclusive"] - bounds["minZ"],
+        ) != (3, 2):
+            raise ValueError("Dense CLI fixture needs its six native block columns")
+        receipt["blockBounds"] = bounds
+        receipt["generationMode"] = request["generationMode"]
+        receipt["grid"].update(
+            blocksPerPixel=1,
+            anchorX=bounds["minX"],
+            anchorZ=bounds["minZ"],
+            storagePolicy="tiled-block-columns-v1",
+        )
     directory = root / "tiles/0000/attempt-1"
     directory.mkdir(parents=True)
     for name, values in fixture["planes"].items():
@@ -407,10 +425,10 @@ class PreviewCliTests(unittest.TestCase):
             "--scenario",
             str(self.scenario),
             "--block-bounds",
-            "-5",
-            "-3",
-            "5",
-            "4",
+            "-1",
+            "-1",
+            "2",
+            "1",
             "--blocks-per-pixel",
             "4",
             "--output",
@@ -428,10 +446,12 @@ class PreviewCliTests(unittest.TestCase):
         self.assertEqual([":common:javaPreview"], tasks)
         self.assertEqual({"previewRequest"}, set(properties))
         request = bundle.read_json(Path(properties["previewRequest"]))
+        self.assertEqual(1, request["blocksPerPixel"])
+        self.assertEqual("dense-block-columns-v1", request["generationMode"])
         make_fixture(self.output, request)
         return 0
 
-    def test_success_publishes_only_after_independent_receipt_verification(self):
+    def test_success_publishes_completed_producer_metadata(self):
         with (
             patch.object(process, "gradle", side_effect=self.complete_worker),
             contextlib.redirect_stdout(io.StringIO()),
@@ -457,6 +477,60 @@ class PreviewCliTests(unittest.TestCase):
         self.assertFalse((self.output / "preview.json").exists())
         self.assertEqual(17, bundle.read_json(self.output / "status.json")["exitCode"])
 
+    def test_worker_and_cache_controls_reach_the_worker_and_closed_worker_cleanup(self):
+        with (
+            patch.object(process, "gradle", side_effect=self.complete_worker),
+            patch.object(
+                preview, "cleanup_source_cache", return_value={"status": "retained"}
+            ) as cleanup,
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(
+                0,
+                cli.main(
+                    [
+                        *self.arguments,
+                        "--workers",
+                        "32",
+                        "--source-cache-mb",
+                        "64",
+                        "--keep-source-cache",
+                    ]
+                ),
+            )
+        for name in ("request.json", "plan.json"):
+            request = bundle.read_json(self.output / name)
+            self.assertEqual(
+                (32, 64, True),
+                (
+                    request["workers"],
+                    request["sourceCacheMb"],
+                    request["keepSourceCache"],
+                ),
+            )
+        cleanup.assert_called_once_with(
+            self.output, keep_source_cache=True, worker_finished=True
+        )
+        self.assertEqual(
+            "retained",
+            bundle.read_json(self.output / "status.json")["sourceCache"]["status"],
+        )
+
+    def test_invalid_io_and_cache_limits_reject_before_any_worker_or_output(self):
+        for flag, value in (
+            ("--workers", "0"),
+            ("--workers", "33"),
+            ("--source-cache-mb", "0"),
+        ):
+            with (
+                self.subTest(flag=flag, value=value),
+                patch.object(process, "gradle") as launch,
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                self.assertEqual(1, cli.main([*self.arguments, flag, value]))
+                launch.assert_not_called()
+                self.assertFalse(self.output.exists())
+
     def test_zero_exit_without_receipts_is_failed_not_complete(self):
         with (
             patch.object(process, "gradle", return_value=0),
@@ -478,7 +552,7 @@ class PreviewCliTests(unittest.TestCase):
             child.assert_not_called()
         self.output.rmdir()
         oversized = self.arguments.copy()
-        oversized[oversized.index("5")] = "600"
+        oversized[oversized.index("--block-bounds") + 3] = "600"
         with (
             patch.object(process, "gradle") as child,
             contextlib.redirect_stderr(io.StringIO()),
@@ -557,7 +631,9 @@ class PreviewCliTests(unittest.TestCase):
                 bundle.read_preview(self.output)
         path.write_bytes(original)
 
-    def test_frozen_request_mutation_prevents_publication(self):
+    def test_production_trusts_completed_metadata_and_explicit_reader_checks_inputs(
+        self,
+    ):
         def mutated_worker(args, tasks, properties):
             self.complete_worker(args, tasks, properties)
             request_path = Path(properties["previewRequest"])
@@ -570,8 +646,9 @@ class PreviewCliTests(unittest.TestCase):
             patch.object(process, "gradle", side_effect=mutated_worker),
             contextlib.redirect_stderr(io.StringIO()),
         ):
-            self.assertEqual(1, cli.main(self.arguments))
-        self.assertFalse((self.output / "preview.json").exists())
+            self.assertEqual(0, cli.main(self.arguments))
+        with self.assertRaises(ValueError):
+            bundle.read_preview(self.output)
 
     def test_missing_effective_default_prevents_publication(self):
         def incomplete_worker(args, tasks, properties):

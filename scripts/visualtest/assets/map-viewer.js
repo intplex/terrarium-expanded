@@ -19,6 +19,7 @@
     (!/^[a-z][a-z0-9+.-]*:/i.test(path) || /^file:\/\//i.test(path));
   const finite = Number.isFinite;
   const positive = (value) => Number.isSafeInteger(value) && value > 0;
+  const maxNumericBytes = 8 * 1024 * 1024;
   let manifest;
   try {
     manifest = JSON.parse(source.textContent);
@@ -28,11 +29,27 @@
         !Array.isArray(manifest.dataTiles) || manifest.layers.length > 32 || manifest.dataTiles.length > 65536) {
       throw Error("Unsupported viewer manifest");
     }
+    if (manifest.samplePercent !== undefined &&
+        (!finite(manifest.samplePercent) || manifest.samplePercent <= 0 || manifest.samplePercent > 100)) {
+      throw Error("Invalid retained sampling percentage");
+    }
     for (const layer of manifest.layers) {
       if (!Array.isArray(layer.levels) || layer.levels.length > 32 ||
           !layer.levels.every((level) => localAsset(level.template) &&
             Number.isInteger(level.level) && level.level >= 0 && positive(level.width) &&
-            positive(level.height) && positive(level.tileSize))) throw Error("Invalid local image inventory");
+            positive(level.height) && positive(level.tileSize) &&
+            (level.presentTiles === undefined || (Array.isArray(level.presentTiles) && level.presentTiles.length <= 65536 &&
+              level.presentTiles.every((tile) => Array.isArray(tile) && tile.length === 2 &&
+                tile.every((value) => Number.isSafeInteger(value) && value >= 0) &&
+                tile[0] < Math.ceil(level.width / level.tileSize) && tile[1] < Math.ceil(level.height / level.tileSize)))))) {
+        throw Error("Invalid local image inventory");
+      }
+    }
+    if (manifest.ownerTiles !== undefined && (!Array.isArray(manifest.ownerTiles) || manifest.ownerTiles.length > 4096 ||
+        manifest.ownerTiles.some((tile) => typeof tile.id !== "string" || !Array.isArray(tile.window) ||
+          tile.window.length !== 4 || !tile.window.every(Number.isSafeInteger) ||
+          tile.window[0] < 0 || tile.window[1] < 0 || !positive(tile.window[2]) || !positive(tile.window[3])))) {
+      throw Error("Invalid numeric owner inventory");
     }
     for (const tile of manifest.dataTiles) {
       if (!localAsset(tile.path) || typeof tile.id !== "string" || !Array.isArray(tile.window) ||
@@ -46,15 +63,19 @@
     mount.append(element("p", "The interactive map is unavailable. Use the static maps and evidence links below.", "tv-warning"));
     return;
   }
+  if (!window.TerrainRasterView) {
+    mount.append(element("p", "The local raster viewer asset is unavailable. Use the static maps below.", "tv-warning"));
+    return;
+  }
   const { grid, blockBounds: bounds } = manifest;
   const spacing = grid.blocksPerPixel;
+  const samplePercent = manifest.samplePercent ?? 100;
   const width = grid.width;
   const height = grid.height;
   const imageLimit = Math.max(8, Math.min(64, manifest.limits?.imageCacheEntries || 64));
   const dataLimit = Math.max(1, Math.min(8, manifest.limits?.dataCacheEntries || 8));
   const maxZoom = Math.max(1, Math.min(64, manifest.limits?.maxZoom || 64));
   const minZoom = Math.max(0.000001, Math.min(1, manifest.limits?.minZoom || 0.000001));
-  const images = new Map();
   const data = new Map();
   const errors = new Map();
   let activeScript = null;
@@ -70,16 +91,33 @@
   let initialized = false;
   let linked = false;
   let fullArea = false;
-  let imageFailures = false;
   let overlayVisible = true;
+  const raster = window.TerrainRasterView.create({ limit: imageLimit, localAsset, changed: scheduleDraw });
   const layerById = new Map(manifest.layers.map((layer) => [layer.id, layer]));
   const tilesById = new Map(manifest.dataTiles.map((tile) => [tile.id, tile]));
+  const ownersById = new Map((manifest.ownerTiles || []).map((tile) => [tile.id, tile]));
+  const dataIndex = new Map();
+  let dataIndexError = null;
+  let indexedWindows = 0;
+  for (const tile of manifest.dataTiles) {
+    const [column, row, tileWidth, tileHeight] = tile.window;
+    for (let y = Math.floor(row / 128); y <= Math.floor((row + tileHeight - 1) / 128); y += 1) {
+      for (let x = Math.floor(column / 128); x <= Math.floor((column + tileWidth - 1) / 128); x += 1) {
+        if (++indexedWindows > 262144) { dataIndexError = "The numeric spatial index exceeds its supported size."; break; }
+        const key = `${x},${y}`;
+        if (!dataIndex.has(key)) dataIndex.set(key, []);
+        dataIndex.get(key).push(tile);
+      }
+      if (dataIndexError) break;
+    }
+    if (dataIndexError) { dataIndex.clear(); break; }
+  }
   const heading = element("h2", "Explore retained terrain");
   const summary = element("p");
   const coverage = manifest.coverage || {};
   const valid = Number.isSafeInteger(coverage.validSamples) ? coverage.validSamples : 0;
   const planned = Number.isSafeInteger(coverage.plannedSamples) ? coverage.plannedSamples : width * height;
-  summary.textContent = `${manifest.title || manifest.id} · Earth zoom ${manifest.zoom ?? "unavailable"} · ${spacing} block${spacing === 1 ? "" : "s"} per sample · ${valid.toLocaleString()} / ${planned.toLocaleString()} valid samples`;
+  summary.textContent = `${manifest.title || manifest.id} · Earth zoom ${manifest.zoom ?? "unavailable"} · ${spacing} block${spacing === 1 ? "" : "s"} per grid cell · ${valid.toLocaleString()} / ${planned.toLocaleString()} valid samples`;
   const toolbar = element("div", null, "tv-toolbar");
   const main = element("div", null, "tv-main");
   const maps = element("div", null, "tv-maps");
@@ -89,8 +127,13 @@
   status.id = "tv-status";
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
-  const help = element("p", "Drag to pan; scroll or use + / − to zoom. Focus a map and use arrow keys to pan, + / − to zoom, Home to reset, Enter to pin the centre, or Escape to unpin. North stays up. Coarse spacing leaves unsampled columns.", "tv-help");
+  const help = element("p", "Drag to pan; scroll or use + / − to zoom. Focus a map and use arrow keys to pan, + / − to zoom, Home to reset, Enter to pin the centre, or Escape to unpin. North stays up. " +
+    (spacing > 1 ? "Coarse spacing leaves unsampled columns." : "Each retained sample is one model block column."), "tv-help");
   mount.append(heading, summary, toolbar, main, legends, status, help);
+  if (samplePercent < 100) mount.insertBefore(element("p",
+    `Sampled estimate — requested ${samplePercent}% selection. Zoom levels reuse one fixed retained mask. ` +
+    "Coarse colors and water majority estimate the observed samples, rather than measured full-block area. Unselected columns remain unobserved.", "tv-warning"), toolbar);
+  if (manifest.conventions?.overview) mount.append(element("p", manifest.conventions.overview, "tv-help"));
   main.append(maps, side);
   function button(label, id, handler) {
     const node = element("button", label);
@@ -306,75 +349,31 @@
     frame = requestAnimationFrame(() => { frame = null; draw(); });
   }
   function touch(cache, key, value) { cache.delete(key); cache.set(key, value); }
-  function evictImages() {
-    while (images.size > imageLimit) {
-      const key = images.keys().next().value; const item = images.get(key);
-      item.image.onload = null; item.image.onerror = null;
-      if (item.state === "loading") item.image.src = "";
-      images.delete(key);
-    }
-  }
-  function imageFor(path) {
-    if (!localAsset(path)) return null;
-    if (images.has(path)) {
-      const item = images.get(path); touch(images, path, item);
-      return item.state === "ready" ? item.image : null;
-    }
-    const image = new Image(); const item = { image, state: "loading" };
-    image.onload = () => { item.state = "ready"; scheduleDraw(); };
-    image.onerror = () => { item.state = "failed"; imageFailures = true; scheduleDraw(); };
-    images.set(path, item); image.src = path; evictImages(); return null;
-  }
-  function drawInventory(context, levels, pane) {
+  function drawInventory(context, levels, pane, continuous = false) {
     if (!levels?.length) return;
-    let desired = Math.max(0, Math.floor(Math.log2(1 / scale)));
-    // Reserve cache slots for both panes and optional overlays. A frame's
-    // working set cannot evict itself while the local images are loading.
-    const inventories = panes.filter((item) => !item.pane.hidden).reduce((count, item) => {
-      const layer = layerById.get(item.select.value);
-      return count + 1 + (overlayVisible && layer?.uncertaintyLevels?.length ? 1 : 0);
-    }, 0);
-    const tileBudget = Math.max(4, Math.floor(imageLimit / Math.max(1, inventories)));
-    const lastLevel = Math.max(...levels.map((item) => item.level));
-    while (desired < lastLevel) {
-      const pixelsPerTile = levels[0].tileSize * 2 ** desired * scale;
-      const count = (Math.ceil(pane.width / pixelsPerTile) + 1) * (Math.ceil(pane.height / pixelsPerTile) + 1);
-      if (count <= tileBudget) break;
-      desired += 1;
-    }
-    const level = levels.reduce((best, value) => Math.abs(value.level - desired) < Math.abs(best.level - desired) ? value : best, levels[0]);
-    const factor = 2 ** level.level; const tileSize = level.tileSize;
-    const left = centre[0] - pane.width / (2 * scale); const top = centre[1] - pane.height / (2 * scale);
-    const minColumn = Math.max(0, Math.floor(left / factor / tileSize));
-    const minRow = Math.max(0, Math.floor(top / factor / tileSize));
-    const maxColumn = Math.min(Math.ceil(level.width / tileSize) - 1, Math.floor((left + pane.width / scale) / factor / tileSize));
-    const maxRow = Math.min(Math.ceil(level.height / tileSize) - 1, Math.floor((top + pane.height / scale) / factor / tileSize));
-    // The pyramid producer includes a single-tile final level, so every viewport fits its budget.
-    context.save(); context.beginPath();
-    context.rect(-left * scale, -top * scale, width * scale, height * scale); context.clip();
-    for (let row = minRow; row <= maxRow; row += 1) {
-      for (let column = minColumn; column <= maxColumn; column += 1) {
-        const path = level.template.replaceAll("{level}", String(level.level)).replaceAll("{column}", String(column)).replaceAll("{row}", String(row));
-        const image = imageFor(path); if (!image) continue;
-        const x = (column * tileSize * factor - left) * scale; const y = (row * tileSize * factor - top) * scale;
-        context.drawImage(image, x, y, image.naturalWidth * factor * scale, image.naturalHeight * factor * scale);
-      }
-    }
-    context.restore();
+    const choices = raster.draw(context, levels, pane, { centre, scale, width, height }, continuous);
+    pane.pyramidLevels.push(...choices.map((item) => item.level));
+    pane.levelBlends.push(choices);
   }
   function draw() {
     if (disposed) return; measure();
     if (!initialized) { fit(); return; }
+    raster.beginFrame();
     for (const pane of panes) {
       if (pane.pane.hidden) continue;
       const context = pane.canvas.getContext("2d");
       if (!context) { status.textContent = "Canvas rendering is unavailable. Use the static maps below."; return; }
       context.setTransform(pane.ratio, 0, 0, pane.ratio, 0, 0);
       context.clearRect(0, 0, pane.width, pane.height); context.imageSmoothingEnabled = false;
+      pane.pyramidLevels = [];
+      pane.levelBlends = [];
       const layer = layerById.get(pane.select.value);
       pane.title.textContent = layer?.title || "Unobserved region";
       pane.canvas.setAttribute("aria-label", `${pane.title.textContent}, north up. Arrow keys pan; plus and minus zoom; Enter pins the centre.`);
-      if (layer) { drawInventory(context, layer.levels, pane); if (overlayVisible) drawInventory(context, layer.uncertaintyLevels, pane); }
+      if (layer) {
+        drawInventory(context, layer.levels, pane, layer.levelPolicy === "continuous-area");
+        if (overlayVisible) drawInventory(context, layer.uncertaintyLevels, pane);
+      }
       const point = selected || hover?.cell;
       if (point) {
         const x = (point[0] + 0.5 - centre[0]) * scale + pane.width / 2;
@@ -390,8 +389,8 @@
       pane.scaleLine.style.width = `${blocks * scale / spacing}px`;
       pane.scaleText.textContent = `${Number(blocks.toPrecision(6))} blocks · ${Number(scale.toPrecision(4))} px/sample`;
     }
-    if (imageFailures) status.textContent = "Some local image tiles could not be loaded. Hatched areas may include unavailable images; use the native image links below.";
-    evictImages();
+    raster.endFrame();
+    if (raster.state().imageFailures) status.textContent = "Some local image tiles could not be loaded. Hatched areas may include unavailable images; use the native image links below.";
   }
   function addMapEvents(pane) {
     let drag = null;
@@ -447,7 +446,7 @@
     cursorText.textContent = hover ? `Cursor: X ${hover.x}, Z ${hover.z} · cell ${hover.cell[0]}, ${hover.cell[1]}.` : "Cursor: outside the planned map.";
   }
   function findTile(column, row) {
-    return manifest.dataTiles.find((tile) => column >= tile.window[0] && row >= tile.window[1] &&
+    return (dataIndex.get(`${Math.floor(column / 128)},${Math.floor(row / 128)}`) || []).find((tile) => column >= tile.window[0] && row >= tile.window[1] &&
       column < tile.window[0] + tile.window[2] && row < tile.window[1] + tile.window[3]);
   }
   const fieldLabels = manifest.fieldLabels || [
@@ -480,12 +479,18 @@
       value.dataset.field = name; row.append(title, value); values.append(row);
     }
   }
-  function showEvidence(tile) {
+  function showEvidence(tile, column, row) {
     evidence.replaceChildren(); if (!tile) return;
+    if (Array.isArray(tile.ownerIds)) {
+      tile = tile.ownerIds.map((id) => ownersById.get(id)).find((owner) => owner &&
+        column >= owner.window[0] && row >= owner.window[1] &&
+        column < owner.window[0] + owner.window[2] && row < owner.window[1] + owner.window[3]);
+      if (!tile) return;
+    }
     evidence.append(element("h3", "Source evidence"));
     for (const item of (tile.evidence || [])) {
       if (!localEvidence(item.href)) continue;
-      const link = element("a", item.label || "Verified receipt"); link.href = item.href; evidence.append(link);
+      const link = element("a", item.label || "Retained receipt"); link.href = item.href; evidence.append(link);
     }
     if (tile.sourceSummary) {
       const details = element("details");
@@ -505,41 +510,56 @@
     sampleText.textContent = `${selected ? "Pinned" : "Hover"} sample: X ${x}, Z ${z} · global cell ${column}, ${row}.`;
     const geo = geographic(x, z);
     geographicText.textContent = geo ? `Sample longitude ${geo[0].toFixed(7)}°, latitude ${geo[1].toFixed(7)}°.` : "Sample longitude / latitude: unavailable.";
-    const tile = findTile(column, row); showEvidence(tile);
+    if (dataIndexError) {
+      inspectedKey = null; showEvidence(null); renderValues();
+      sampleStatus.textContent = `${dataIndexError} Images remain available; use the offline inspect command for numeric values.`;
+      return;
+    }
+    const tile = findTile(column, row); showEvidence(tile, column, row);
     if (!tile) {
       inspectedKey = null;
-      sampleStatus.textContent = "Unobserved: no verified numeric tile covers this sample. Missing coverage does not establish ocean or dry land.";
+      sampleStatus.textContent = "Unobserved: no retained numeric tile covers this sample. Missing coverage does not establish ocean or dry land.";
       renderValues(); return;
     }
     inspectedKey = `${tile.id}:${column}:${row}`;
     if (data.has(tile.id)) {
       const payload = data.get(tile.id); touch(data, tile.id, payload);
       const index = (row - tile.window[1]) * tile.window[2] + column - tile.window[0];
-      renderValues(payload, index); sampleStatus.textContent = `Verified retained values · ${tile.id}.`; return;
+      renderValues(payload, index);
+      const validity = payload.fields.terrainY?.validity?.[index];
+      sampleStatus.textContent = `${validity === 0 ? "Unobserved model column" : validity === 2 ? "Inapplicable model column" : "Retained model values"} · ${tile.id}.`;
+      return;
     }
     renderValues();
     if (errors.has(tile.id)) {
-      sampleStatus.textContent = "Numeric data could not be loaded. Use the linked verified receipt; unavailable values remain unobserved."; return;
+      sampleStatus.textContent = errors.get(tile.id) + " Images remain available; use the offline inspect command or linked receipt."; return;
     }
     sampleStatus.textContent = "Loading local numeric tile…"; requestData(tile);
   }
   function requestData(tile) {
     if (disposed || data.has(tile.id)) return;
     if (activeScript) { if (activeScript.id !== tile.id) nextData = tile; return; }
-    const script = element("script"); activeScript = { id: tile.id, script, received: false };
+    const script = element("script");
+    const item = { id: tile.id, script, received: false, loaded: false, decoding: false, failure: null, reader: null };
+    activeScript = item;
     script.async = true; script.src = tile.path;
-    const finish = (failed) => {
-      if (!activeScript || activeScript.script !== script) return;
-      if (failed || !activeScript.received) {
-        touch(errors, tile.id, true);
-        while (errors.size > dataLimit) errors.delete(errors.keys().next().value);
-      }
-      script.onload = null; script.onerror = null; script.remove(); activeScript = null;
-      const next = nextData; nextData = null;
-      inspect();
-      if (next && !activeScript && !data.has(next.id) && !errors.has(next.id)) requestData(next);
+    script.onload = () => { item.loaded = true; finishData(item); };
+    script.onerror = () => {
+      item.loaded = true; item.failure = "The local numeric script could not be loaded.";
+      item.reader?.cancel().catch(() => {}); finishData(item);
     };
-    script.onload = () => finish(false); script.onerror = () => finish(true); mount.append(script);
+    mount.append(script);
+  }
+  function finishData(item) {
+    if (disposed || activeScript !== item || !item.loaded || item.decoding) return;
+    if (item.failure || !item.received) {
+      touch(errors, item.id, item.failure || "The numeric script did not contain valid retained values.");
+      while (errors.size > dataLimit) errors.delete(errors.keys().next().value);
+    }
+    item.script.onload = null; item.script.onerror = null; item.script.remove(); activeScript = null;
+    const next = nextData; nextData = null;
+    inspect();
+    if (next && !activeScript && !data.has(next.id) && !errors.has(next.id)) requestData(next);
   }
   function validPayload(id, payload) {
     const tile = tilesById.get(id);
@@ -554,9 +574,47 @@
         field.dictionary.every((value) => typeof value === "string" && value.length <= 2048))));
   }
   window.TerrainViewerData = (id, payload) => {
-    if (disposed || !activeScript || activeScript.id !== id || !validPayload(id, payload)) return;
+    if (disposed || !activeScript || activeScript.id !== id || activeScript.decoding || activeScript.received || !validPayload(id, payload)) return;
     activeScript.received = true; touch(data, id, payload);
     while (data.size > dataLimit) data.delete(data.keys().next().value);
+  };
+  window.TerrainViewerPackedData = async (id, encoded) => {
+    const item = activeScript;
+    if (disposed || !item || item.id !== id || item.decoding || item.received) return;
+    item.decoding = true;
+    try {
+      if (typeof DecompressionStream !== "function") {
+        throw Error("This browser does not support local gzip numeric inspection (DecompressionStream is unavailable).");
+      }
+      if (typeof encoded !== "string" || encoded.length > Math.ceil(maxNumericBytes / 3) * 4 ||
+          !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) throw Error("The packed numeric script exceeds its compressed-byte limit or has invalid base64.");
+      const binary = atob(encoded);
+      if (binary.length > maxNumericBytes) throw Error("The packed numeric script exceeds its compressed-byte limit.");
+      const compressed = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+      const reader = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip")).getReader();
+      item.reader = reader;
+      const chunks = []; let length = 0;
+      while (true) {
+        const part = await reader.read();
+        if (part.done) break;
+        length += part.value.byteLength;
+        if (length > maxNumericBytes) {
+          await reader.cancel(); throw Error("The packed numeric script exceeds its inflated-byte limit.");
+        }
+        chunks.push(part.value);
+      }
+      if (disposed || activeScript !== item) return;
+      const decoded = new Uint8Array(length); let offset = 0;
+      for (const chunk of chunks) { decoded.set(chunk, offset); offset += chunk.byteLength; }
+      const payload = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(decoded));
+      if (!validPayload(id, payload)) throw Error("The packed numeric script contains invalid retained values.");
+      touch(data, id, payload); item.received = true;
+      while (data.size > dataLimit) data.delete(data.keys().next().value);
+    } catch (error) {
+      item.failure = error?.message || "The packed numeric script could not be decoded.";
+    } finally {
+      item.reader = null; item.decoding = false; finishData(item);
+    }
   };
   function swatchGroup(container, title, stops, unit = "") {
     if (!Array.isArray(stops) || !stops.length) return;
@@ -603,7 +661,7 @@
       if (layer.coverage) box.append(element("p", `${layer.coverage.validSamples ?? 0} / ${layer.coverage.plannedSamples ?? planned} valid retained samples.`));
       const details = element("details");
       details.append(element("summary", "Exact legend and conventions"), element("pre", JSON.stringify(legend, null, 2))); box.append(details);
-      for (const [path, label] of [[layer.image, "Native PNG"], [layer.metadata, "Map metadata and legend"]]) {
+      for (const [path, label] of [[layer.image, layer.imageLabel || "Native PNG"], [layer.metadata, "Map metadata and legend"]]) {
         if (!localAsset(path)) continue;
         const link = element("a", label); link.href = path; const paragraph = element("p"); paragraph.append(link); box.append(paragraph);
       }
@@ -649,11 +707,16 @@
   const resized = () => scheduleDraw(); window.addEventListener("resize", resized);
   renderLegends(); scheduleDraw();
   window.TerrainMapViewer = Object.freeze({
-    getState: () => ({ centre: centre.slice(), scale, selected: selected?.slice() || null,
+    getState: () => ({ centre: centre.slice(), scale, samplePercent, samplingSeed: manifest.samplingSeed ?? null,
+      selected: selected?.slice() || null,
       sampledPosition: selected ? sampleAt(...selected) : null,
       cursor: hover ? { x: hover.x, z: hover.z, cell: hover.cell.slice() } : null,
       layers: panes.filter((pane) => !pane.pane.hidden).map((pane) => pane.select.value), linked, fullArea,
-      dataCacheEntries: data.size, imageCacheEntries: images.size, activeDataScripts: activeScript ? 1 : 0,
+      dataCacheEntries: data.size, ...raster.state(), activeDataScripts: activeScript ? 1 : 0,
+      activeDataDecompressions: activeScript?.decoding ? 1 : 0,
+      spatialIndexBuckets: dataIndex.size,
+      pyramidLevels: panes.filter((pane) => !pane.pane.hidden).map((pane) => (pane.pyramidLevels || []).slice()),
+      levelBlends: panes.filter((pane) => !pane.pane.hidden).map((pane) => pane.levelBlends || []),
       queuedDataScripts: nextData ? 1 : 0, inspectedKey,
       limits: { imageCacheEntries: imageLimit, dataCacheEntries: dataLimit, minZoom, maxZoom } }),
     navigate, pinCell, sampleAt, geographic, inspectArguments,
@@ -665,9 +728,11 @@
     destroy: () => {
       disposed = true; if (frame !== null) cancelAnimationFrame(frame);
       clearTimeout(inspectTimer); observer?.disconnect(); window.removeEventListener("resize", resized);
-      for (const item of images.values()) { item.image.onload = null; item.image.onerror = null; item.image.src = ""; }
-      images.clear(); data.clear(); errors.clear();
-      if (activeScript) { activeScript.script.onload = null; activeScript.script.onerror = null; activeScript.script.remove(); }
+      raster.destroy(); data.clear(); errors.clear();
+      if (activeScript) {
+        activeScript.reader?.cancel().catch(() => {});
+        activeScript.script.onload = null; activeScript.script.onerror = null; activeScript.script.remove();
+      }
       activeScript = null; nextData = null; mount.replaceChildren();
     },
   });

@@ -189,6 +189,12 @@ public final class EarthSamplingFacade {
         TerrainService.RuntimeState runtimeState = context.terrainRuntimeState();
         long generation = TerrainServices.runtimeGeneration();
         long nowNanos = System.nanoTime();
+        SourceInputObservation.Observer observer = SourceInputObservation.current();
+        if (state.observer != observer) {
+            // Reused tool threads must demand their decoded tiles again in each inventory scope.
+            state.caches().clear();
+            state.observer = observer;
+        }
         if (state.runtimeGeneration() != generation) {
             state.recreateCaches(runtimeState.chunkLocalCacheEntries());
             state.setRuntimeGeneration(generation);
@@ -787,6 +793,7 @@ public final class EarthSamplingFacade {
         private int maxEntriesPerLayer = TerrariumRuntimeConfig.DEFAULT_SAMPLING_CONFIG.chunkLocalCacheEntries();
         private long runtimeGeneration = Long.MIN_VALUE;
         private long lastAccessNanos = Long.MIN_VALUE;
+        private SourceInputObservation.Observer observer;
 
         private LocalTileCaches caches() {
             return caches;

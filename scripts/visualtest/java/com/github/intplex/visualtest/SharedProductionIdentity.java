@@ -21,13 +21,16 @@ public final class SharedProductionIdentity {
     public static final String POLICY = "common-loaded-class-canonical-v2";
     public static final String RAW_POLICY = "common-loaded-class-bytes-v1";
     private static final String ASM_VERSION = "9.9";
+    private static JsonObject loadedIdentity;
     private SharedProductionIdentity() { }
 
-    public static JsonObject capture() throws IOException {
+    public static synchronized JsonObject capture() throws IOException {
+        if (loadedIdentity != null) return loadedIdentity.deepCopy();
         Path root;
         try { root = Path.of(TerrariumExpanded.class.getProtectionDomain().getCodeSource().getLocation().toURI()); }
         catch (java.net.URISyntaxException failure) { throw new IOException("Cannot identify common production code", failure); }
-        return capture(root);
+        loadedIdentity = capture(root);
+        return loadedIdentity.deepCopy();
     }
 
     static JsonObject capture(Path root) throws IOException {

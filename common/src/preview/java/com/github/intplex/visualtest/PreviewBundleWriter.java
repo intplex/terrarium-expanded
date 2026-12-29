@@ -18,7 +18,7 @@ import java.util.HexFormat;
 import java.util.UUID;
 import java.util.zip.GZIPOutputStream;
 
-/** Lossless, immutable tile attempts; the Python caller independently verifies publication. */
+/** Lossless, immutable tile attempts, published before the Java worker's terminal receipt. */
 final class PreviewBundleWriter {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
     private final Path output;
@@ -41,12 +41,7 @@ final class PreviewBundleWriter {
             Path path = attempt.resolve(name + ".bin.gz");
             atomicStream(path, stream -> {
                 try (var gzip = new GZIPOutputStream(stream)) {
-                    for (int value : plane.getValue()) {
-                        gzip.write(value & 255);
-                        gzip.write((value >>> 8) & 255);
-                        gzip.write((value >>> 16) & 255);
-                        gzip.write((value >>> 24) & 255);
-                    }
+                    writeIntegers(gzip, plane.getValue());
                 }
             });
             boolean biome = name.equals("biomeId");
@@ -89,6 +84,8 @@ final class PreviewBundleWriter {
         }
         JsonObject receipt = record("preview-tile", "0000");
         receipt.addProperty("status", "complete");
+        if (planes.dense) receipt.addProperty("generationMode", PreviewGrid.DENSE_MODE);
+        receipt.add("selection", planes.selection.toJson());
         receipt.add("blockBounds", planes.bounds.toJson());
         JsonObject grid = new JsonObject();
         grid.addProperty("width", planes.width);
@@ -98,6 +95,7 @@ final class PreviewBundleWriter {
         grid.addProperty("anchorZ", planes.anchorZ);
         grid.addProperty("sampleRule", "clamped-cell-centre-v1");
         grid.addProperty("rowOrder", "z-south-x-east");
+        if (planes.dense) grid.addProperty("storagePolicy", PreviewGrid.DENSE_STORAGE);
         receipt.add("grid", grid);
         if (planes.globalGrid != null) {
             receipt.add("globalGrid", planes.globalGrid.deepCopy());
@@ -127,6 +125,22 @@ final class PreviewBundleWriter {
         Path tile = attempt.resolve("tile.json");
         writeJson(tile, receipt);
         return reference(tile);
+    }
+
+    private static void writeIntegers(OutputStream output, int[] values) throws IOException {
+        byte[] buffer = new byte[65_536];
+        for (int first = 0; first < values.length;) {
+            int count = Math.min(values.length - first, buffer.length / Integer.BYTES);
+            for (int index = 0; index < count; index++) {
+                int value = values[first + index], offset = index * Integer.BYTES;
+                buffer[offset] = (byte) value;
+                buffer[offset + 1] = (byte) (value >>> 8);
+                buffer[offset + 2] = (byte) (value >>> 16);
+                buffer[offset + 3] = (byte) (value >>> 24);
+            }
+            output.write(buffer, 0, count * Integer.BYTES);
+            first += count;
+        }
     }
 
     JsonObject reference(Path path) throws IOException {

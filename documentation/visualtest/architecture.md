@@ -67,7 +67,22 @@ division for negative chunks. Projection uses production `EarthProjection`.
 Geographic bounds are west, south, east, north; requested/scored and outward
 chunk-aligned working bounds are separate.
 
-At spacing S, global sample column u is
+New requests use `generationMode: dense-block-columns-v1`; regional native grids
+use spacing one and `storagePolicy: tiled-block-columns-v1`. Sampling consumes
+production 16×16 snapshots without creating Minecraft chunks or a world.
+`overviewGrid` and `overviewMinimumSpacing` describe only the bounded static
+presentation, capped at 1,048,576 pixels. Native planes and pyramid levels stream
+through bounded tiles, using NumPy for array processing. Large regions do not
+allocate a full native raster. Older sampled bundles retain their mode and gaps.
+
+`samplePercent` defaults to 100; `samplingSeed` retains the signed world seed as a
+decimal string. Lower percentages select block columns deterministically within
+each virtual chunk, with the same mask on retry and at every zoom. Grid spacing
+stays one; unselected entries retain validity zero. Coarse partially sampled
+products normalize observed support and report an estimate rather than measured
+block-area coverage. An observed chunk still needs its whole snapshot.
+
+For historical spacing S, global sample column u is
 `min(maxXExclusive - 1, minX + u*S + floor(S/2))`; rows use the same Z rule.
 Width/height use ceiling division. A regional `globalGrid` anchors all tile
 `sampleWindow` offsets once. Physical boundary owners are clipped, empty owners
@@ -80,7 +95,7 @@ inputs/                             scenario, preset, effective settings and inv
 tiles/<id>/<attempt>/tile.json      complete numeric receipt
 tiles/<id>/<attempt>/*.bin.gz       lossless fields and validity masks
 worker-result.json                  worker outcome (single scene)
-preview.json                       independently verified published index
+preview.json                       published coverage index
 status.json                        controller outcome
 images/, report.html               derived maps and viewer
 ```
@@ -92,12 +107,21 @@ requests and clocks; `renders/<id>/` holds derived generations. Index updates
 and overview publication are atomic. Completed numeric attempts are immutable;
 downstream analyses pin the exact index digest and referenced receipts.
 
+Generation trusts Java producer receipts rather than running full Python
+payload validation. Python ingests completion metadata, checkpoints progress and
+reads numeric data needed for presentation; it does not hash/decode all planes
+as an integrity audit. Java correctness remains covered by tests. Explicit
+offline readers retain strict receipt/payload verification. Neither producer
+completion nor an integrity audit establishes geographic truth; the separate
+`verify` command launches Minecraft only for selected block observations.
+
 References use contained relative POSIX paths and compressed-file SHA-256.
-Readers reject escapes/aliases, duplicate JSON keys, invalid enums, nonfinite
+Explicit offline readers reject escapes/aliases, duplicate JSON keys, invalid enums, nonfinite
 numbers, mismatched lengths and malformed numeric values. One gzip stream per
 plane stores image row-major `v*width+u` values. `VerifiedPlane.iter_values()`
-checks bounded decompression, length, CRC and digest. Effective settings are
-verified before a renderer chooses scales.
+checks bounded decompression, length, CRC and digest. Offline renderers verify
+effective settings before choosing scales; generation uses the Java producer's
+retained settings directly.
 
 | Field | Encoding/meaning |
 | --- | --- |
@@ -116,6 +140,23 @@ contain unique namespaced registry IDs; compare decoded names, not dictionary
 order. Surface sampling policy, registry and resolved mapping/resource identities
 are explicit. Model validity and degraded input support remain separate.
 
+Viewer pyramids use fixed native block positions. Dense topography accumulates
+original premultiplied colors and areas before any threshold, then blends
+adjacent levels at fractional zoom. Native magnification uses nearest pixels.
+Categorical water remains strict majority above 50%, ties land, with physical
+clipped-edge weights. The denominator is actual block area at full sampling or
+observed sample support for a partial estimate. Missing observations stay
+explicit. Neither product uses recursive class votes or chooses another model
+column. Historical coarse data cannot establish within-cell water area.
+
+Numeric assets stitch native owner windows into aligned 128×128 chunks, encoded
+as deterministic gzip JSON/base64 callbacks for local `file://` loading. One
+script/decompression runs at a time, bounded to 8 MiB compressed and inflated;
+the original uncompressed callback remains readable. Spatial buckets locate
+chunks, and owner IDs select the exact retained evidence for a block. Sparse PNG
+inventories preserve missing coverage. A 64-image cache and bounded viewport
+surfaces permit deterministic zoom levels without cache-driven coarsening.
+
 New producers retain `sourceQuality` references to generation and optional replay
 inventories. Scope is `conservative-batch`; `perTileEqualitySupported` and
 `reconstructsBytes` are false. Code identity includes actual source changes;
@@ -125,6 +166,14 @@ package and viewer assets, datapacks, Gradle inputs/wrapper and `pyproject.toml`
 excluding documentation and tests. A source edit during execution prevents
 publication. Older receipts retain their recorded policies; readers do not
 silently upgrade their identity scope.
+
+
+Preview timing uses monotonic clocks and is emitted for every invocation in
+`timings.json`, with a compact CLI summary and phase table in map reports. Python
+and nested Java measurements remain separate. Elapsed phases may overlap. Python
+phase CPU measures the calling thread; Java phase CPU measures the whole JVM,
+including its worker threads. Process totals remain separate. Neither
+measurement is a correctness check or an estimate of geographic coverage.
 
 Comparison bundles pin both parents and store signed int64 `after-before` deltas,
 uint32 directional transition dictionaries and uint8 validity. Int64 avoids
@@ -163,6 +212,29 @@ to newly owned runtimes after verified publication and normal closure. Existing
 evidence, failed attempts and unverifiable publications stay intact. Publication
 budgets, ownership and schema checks are part of correctness, not optional
 presentation. Keep missing observations explicit throughout readers and reports.
+
+Regional controllers hold the `<output>/.controller.lock` OS lease for their
+whole invocation. Single-scene and regional Java workers hold
+`<runtime-data>/worker.lock` through shutdown and terminal publication.
+Batch tokens bind requests to the held controller lease;
+PIDs are diagnostic only. The OS releases leases on exit or crash, while their
+files persist. Leave these files in place. Abandoned `.run.lock` JSON is archived
+after acquiring the controller lease; incomplete attempts still require an
+explicit retry.
+
+Preview execution settings are independent of the terrain model. One `workers`
+count (1–32, default one) sets both snapshot and geographic I/O pools. New plans
+record `workers`, `sourceCacheMb` and `keepSourceCache`. Historical `ioWorkers`
+values are a fallback only when `workers` is absent; explicit execution settings
+win without rewriting stored plans or receipts. Missing cache settings default
+to 256 MiB and cleanup enabled. Worker overrides remain in memory rather than
+changing retained production configuration bytes. The worker bounds its isolated download cache after completed tiles.
+After launcher exit, Python holds the runtime lease while checking the owner
+marker and removing known downloads, unless retention was requested. A held lease
+or a missing legacy lease file defers cleanup. Foreign owners, redirects,
+unknown files and shared caches are preserved. Numeric planes,
+configuration, receipts and source identities are retained independently; source
+hashes do not recreate removed downloads.
 
 Keep commands thin, readers responsible for schema/receipt validation, algorithms
 focused on validated values and presentation independent of producers. Lifecycle

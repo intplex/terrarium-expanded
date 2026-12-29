@@ -19,8 +19,17 @@ public final class TerrainServices {
     }
 
     public static synchronized void bootstrap(Path gameDir) {
+        bootstrap(gameDir, TerrariumRuntimeConfig.load(gameDir));
+    }
+
+    /** Tool execution may tune download concurrency without changing retained configuration bytes. */
+    public static synchronized void bootstrap(Path gameDir, int sharedTileThreads) {
+        bootstrap(gameDir, TerrariumRuntimeConfig.load(gameDir).withSharedTileThreads(sharedTileThreads));
+    }
+
+    private static void bootstrap(Path gameDir, TerrariumRuntimeConfig config) {
         TerrainServices.gameDir = gameDir;
-        TerrainServices.runtimeConfig = TerrariumRuntimeConfig.load(gameDir);
+        TerrainServices.runtimeConfig = config;
         BadTerrainTileRegistry.initialize(gameDir);
         syncEarthProfile(EarthGenerationProfile.defaults());
         EcoregionBiomeMappings.validateStartupBiomeMapping();
