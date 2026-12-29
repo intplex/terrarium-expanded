@@ -1,10 +1,13 @@
 package com.github.intplex.earth.terrain;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.locks.Condition;
+import java.util.concurrent.locks.ReentrantLock;
 
 /** Finds bounded lake-like source components without using chunk snapshot locks. */
 final class InlandLakeResolver {
@@ -14,19 +17,64 @@ final class InlandLakeResolver {
     private static final int[] DZ = {0, 0, 1, -1};
     private static final Decision RIVER = new Decision(WaterBodyKind.RIVER, 0, 0, 0);
     private final WeightedAccessCache<Long, Decision> decisions;
+    private final ReentrantLock scanLock = new ReentrantLock();
+    private final Condition scansChanged = scanLock.newCondition();
+    private final LongOpenHashSet activeSeeds = new LongOpenHashSet();
+    private int pendingClears;
 
     InlandLakeResolver(long maxWeightBytes, int ttlSeconds) {
         decisions = new WeightedAccessCache<>(maxWeightBytes, ttlSeconds);
     }
 
-    // Coalesce scans, but never acquire chunk snapshot locks from the sampler.
-    synchronized Decision resolve(int blockX, int blockZ, SourceSampler sampler) {
+    Decision resolve(int blockX, int blockZ, SourceSampler sampler) {
         Objects.requireNonNull(sampler, "sampler");
         long start = key(blockX, blockZ);
         Decision cached = decisions.getIfPresent(start);
         if (cached != null) {
             return cached;
         }
+        // Reserve a whole search window before sampling. No scan holds a lock
+        // across source I/O or waits for another scan once it has started.
+        scanLock.lock();
+        try {
+            while (pendingClears > 0 || overlapsScan(blockX, blockZ)) {
+                scansChanged.awaitUninterruptibly();
+            }
+            cached = decisions.getIfPresent(start);
+            if (cached != null) {
+                return cached;
+            }
+            activeSeeds.add(start);
+        } finally {
+            scanLock.unlock();
+        }
+        try {
+            return scan(blockX, blockZ, sampler);
+        } finally {
+            scanLock.lock();
+            try {
+                activeSeeds.remove(start);
+                scansChanged.signalAll();
+            } finally {
+                scanLock.unlock();
+            }
+        }
+    }
+
+    private boolean overlapsScan(int blockX, int blockZ) {
+        // A queued member is at most MAX_SPAN - 1 from the seed along each
+        // axis. The next probe can be one further, even when it ends the scan.
+        for (long seed : activeSeeds) {
+            if (Math.abs((long) blockX - x(seed)) <= 2 * MAX_SPAN
+                && Math.abs((long) blockZ - z(seed)) <= 2 * MAX_SPAN) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private Decision scan(int blockX, int blockZ, SourceSampler sampler) {
+        long start = key(blockX, blockZ);
         Map<Long, EarthSamplingResult.TerrainProbe> samples = new Long2ObjectOpenHashMap<>();
         EarthSamplingResult.TerrainProbe first = sample(samples, sampler, blockX, blockZ);
         if (!isInland(first)) {
@@ -129,8 +177,12 @@ final class InlandLakeResolver {
     }
 
     private Decision retain(Map<Long, EarthSamplingResult.TerrainProbe> wet, Decision decision) {
-        for (long member : wet.keySet()) {
-            decisions.put(member, decision);
+        // Publish one component at a time, preserving its LRU insertion order
+        // and preventing cache hits midway through a partial eviction.
+        synchronized (decisions) {
+            for (long member : wet.keySet()) {
+                decisions.put(member, decision);
+            }
         }
         return decision;
     }
@@ -145,8 +197,19 @@ final class InlandLakeResolver {
         return probe.inBounds() && probe.surfaceWaterDataAvailable() && !probe.ocean() && probe.rawSurfaceWater();
     }
 
-    synchronized void clear() {
-        decisions.clear();
+    void clear() {
+        scanLock.lock();
+        try {
+            pendingClears++;
+            while (!activeSeeds.isEmpty()) {
+                scansChanged.awaitUninterruptibly();
+            }
+            decisions.clear();
+        } finally {
+            pendingClears--;
+            scansChanged.signalAll();
+            scanLock.unlock();
+        }
     }
 
     long maxWeightBytes() {
@@ -196,6 +259,7 @@ final class InlandLakeResolver {
 
     @FunctionalInterface
     interface SourceSampler {
+        /** Raw source only. Never acquire chunk snapshots or reenter the resolver here. */
         EarthSamplingResult.TerrainProbe sample(int blockX, int blockZ);
     }
 }

@@ -57,6 +57,48 @@ def _source_pixel(root, layer, level_number, column, row):
     return pixels[offset : offset + 4]
 
 
+def check_image_navigation(page, manifest):
+    _settled(page)
+    page.locator("#tv-reset").click()
+    initial = _state(page)
+    canvas = page.locator("#tv-map-0")
+    canvas.hover()
+    page.mouse.wheel(0, 120)
+    page.wait_for_function(
+        "s => TerrainMapViewer.getState().scale < s", arg=initial["scale"]
+    )
+    page.locator("#tv-zoom-in").click()
+    canvas.hover()
+    box = canvas.bounding_box()
+    page.mouse.down()
+    page.mouse.move(
+        box["x"] + box["width"] * 0.65, box["y"] + box["height"] / 2, steps=4
+    )
+    page.mouse.up()
+    moved = _state(page)
+    _require(moved["centre"] != initial["centre"], "Drag did not pan the export")
+    page.locator("#tv-reset").click()
+    _require(_state(page)["centre"] == initial["centre"], "Reset failed")
+    grid = manifest["grid"]
+    last = [grid["width"] - 1, grid["height"] - 1]
+    bounds = manifest["blockBounds"]
+    page.evaluate(
+        "([x,z])=>TerrainMapViewer.navigate(x,z)",
+        [bounds["maxXExclusive"] - 1, bounds["maxZExclusive"] - 1],
+    )
+    for layer in manifest["layers"]:
+        page.locator("#tv-layer-primary").select_option(layer["id"])
+        _settled(page)
+        state = _state(page)
+        _require(state["selected"] == last, "Layer change lost the clipped edge cell")
+        _require(
+            not state["imageFailures"] and not state["activeDataScripts"],
+            "Image load failed",
+        )
+    _require(not page.locator(".tv-values tr").count(), "PNG supplied numeric values")
+    return ["image-wheel-zoom-drag-reset", "image-cell-and-layer-navigation"]
+
+
 def check_raster_contract(page, report, manifest):
     continuous = next(
         (

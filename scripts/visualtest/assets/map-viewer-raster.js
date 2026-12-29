@@ -104,8 +104,10 @@
             touch(path, item);
             const x = edge((column * tileSize * factor - left) * view.scale);
             const y = edge((row * tileSize * factor - top) * view.scale);
-            const right = edge(((column * tileSize + item.image.naturalWidth) * factor - left) * view.scale);
-            const bottom = edge(((row * tileSize + item.image.naturalHeight) * factor - top) * view.scale);
+            // A magnified image export repeats each logical cell in both axes.
+            const pixels = level.pixelScale ?? 1;
+            const right = edge(((column * tileSize + item.image.naturalWidth / pixels) * factor - left) * view.scale);
+            const bottom = edge(((row * tileSize + item.image.naturalHeight / pixels) * factor - top) * view.scale);
             context.drawImage(item.image, x, y, right - x, bottom - y);
             surface.painted.add(path);
           } else if (item?.state === "failed") surface.painted.add(path);

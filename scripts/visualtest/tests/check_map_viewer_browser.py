@@ -17,8 +17,12 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from visualtest.tests.browser_viewer_data import local_file, numeric_pack
-from visualtest.tests.browser_viewer_fixtures import build_dense_zoom_fixture
+from visualtest.tests.browser_viewer_fixtures import (
+    build_dense_zoom_fixture,
+    build_image_fixtures,
+)
 from visualtest.tests.browser_viewer_raster import (
+    check_image_navigation,
     check_packed_failures,
     check_raster_contract,
     check_sampled_contract,
@@ -48,11 +52,14 @@ class ManifestParser(HTMLParser):
 def sample_position(manifest, column, row):
     bounds, grid = manifest["blockBounds"], manifest["grid"]
     spacing = grid["blocksPerPixel"]
+    x = min(
+        bounds["maxXExclusive"] - 1, bounds["minX"] + column * spacing + spacing // 2
+    )
+    if manifest.get("wrapX"):
+        span = 256 * 2 ** manifest["zoom"]
+        x = (x + span // 2) % span - span // 2
     return (
-        min(
-            bounds["maxXExclusive"] - 1,
-            bounds["minX"] + column * spacing + spacing // 2,
-        ),
+        x,
         min(bounds["maxZExclusive"] - 1, bounds["minZ"] + row * spacing + spacing // 2),
     )
 
@@ -172,6 +179,7 @@ def build_fixtures(directory):
                 directory / "sampled zoom report", sample_percent=25
             )
         )
+        reports.extend(build_image_fixtures(directory))
         fixtures.write_json(
             directory / "fixtures.json",
             {
@@ -201,9 +209,11 @@ def check_edge_pixels(page, report, manifest):
     from visualtest.maps.survey_png import _decode
 
     records = manifest["dataTiles"]
-    if not records or not manifest["layers"]:
+    if not manifest["layers"] or not (records or manifest.get("imageOnly")):
         return 0
     width = manifest["grid"]["width"]
+    if manifest.get("imageOnly"):
+        records = [{"window": [0, 0, width, manifest["grid"]["height"]]}]
     first = min(
         records, key=lambda record: record["window"][1] * width + record["window"][0]
     )
@@ -239,17 +249,26 @@ def check_edge_pixels(page, report, manifest):
         relative = level["template"].format(
             level=0, column=column // size, row=row // size
         )
-        tile_width, _, pixels = _decode(
-            local_file(report.parent, relative).read_bytes()
-        )
-        offset = ((row % size) * tile_width + column % size) * 4
+        path = local_file(report.parent, relative)
+        repeat = level.get("pixelScale", 1)
+        if "pixelScale" in level:
+            from visualtest.maps.map_viewer import _read_rgba
+            from visualtest.previews.regional.layout import MAX_OVERVIEW_PIXELS
+
+            tile_width = width * repeat
+            height = manifest["grid"]["height"] * repeat
+            require(0 < tile_width * height <= MAX_OVERVIEW_PIXELS, "Oversize export")
+            pixels = _read_rgba(path, tile_width, height)
+        else:
+            tile_width, _, pixels = _decode(path.read_bytes())
+        offset = ((row % size) * tile_width + column % size) * repeat * 4
         expected = pixels[offset : offset + 4]
         if expected[3] != 255:
             continue
         x, z = sample_position(manifest, column, row)
         page.evaluate("([x,z]) => window.TerrainMapViewer.navigate(x,z)", [x, z])
         page.evaluate(
-            "s => window.TerrainMapViewer.setZoom(s)", manifest["limits"]["maxZoom"]
+            "s => window.TerrainMapViewer.setZoom(s)", state(page)["limits"]["maxZoom"]
         )
         page.wait_for_load_state("networkidle")
         canvas = page.locator("#tv-map-0")
@@ -333,7 +352,13 @@ def check_report(report, *, screenshot=None, browser_executable=None):
             )
             checks.append("minified-view-uses-aggregated-overview")
 
-        if known:
+        if manifest.get("imageOnly"):
+            checks.extend(check_image_navigation(page, manifest))
+            checks.append(
+                f"exact-high-zoom-edge-pixels:{check_edge_pixels(page, report, manifest)}"
+            )
+            current = state(page)
+        elif known:
             column, row, terrain_y = known
             x, z = sample_position(manifest, column, row)
             page.locator("#tv-x").fill(str(x))

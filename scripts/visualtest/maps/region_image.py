@@ -1,4 +1,4 @@
-"""Publish bounded, crop-aligned PNGs from verified block columns without a viewer."""
+"""Publish bounded, crop-aligned PNGs and a local viewer from verified columns."""
 
 import uuid
 from pathlib import Path
@@ -8,6 +8,7 @@ from visualtest.previews.bundle import SPACINGS, digest, filesystem_path, intege
 from visualtest.previews.regional.layout import MAX_OVERVIEW_PIXELS, overview_grid
 from visualtest.runtime.publication import atomic_json
 
+from .image_report import image_manifest, write_image_report
 from .preview_layers import select_layers
 from .raster_png import rgba_png, write_new
 from .tiled.pyramid import tile_rgba
@@ -107,10 +108,12 @@ def export_images(
         coverage=coverage,
     )
     source.assert_unchanged()
+    report = write_image_report(output, image_manifest(summary, images))
     atomic_json(
         output / "image.json",
         dict(
             **summary,
+            report=report.name,
             geographicBounds=geographic_bounds,
             layers=images,
             tileReceipts=references,
@@ -121,5 +124,6 @@ def export_images(
     return dict(
         **summary,
         manifest=str(output / "image.json"),
+        report=str(report),
         images={name: str(output / item["path"]) for name, item in images.items()},
     )

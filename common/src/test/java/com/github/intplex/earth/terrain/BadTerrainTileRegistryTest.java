@@ -237,10 +237,17 @@ class BadTerrainTileRegistryTest {
     @Test
     void arcticEnvelopeKeepsExplicitOuterLimitsAndOtherBathymetryRules(@TempDir Path tempDir) throws IOException {
         BadTerrainTileRegistry.initialize(prepareGameDir(tempDir));
-        double[][] inside = {{75, -144.9}, {75, -45.1}, {65.1, -90}, {85, -90}, {73, -98},
+        double[][] inside = {{75, -144.9}, {75, -45.1}, {75, -44.9}, {65.1, -90}, {85, -90}, {73, -98},
+            {59.8, -43.9}, {64, -51.7}, {70.5, -22}, {75, -11.3}, {83.6, -32},
             {83.10, -74.23}, {80.638, -66.823}}; // Ward Hunt and Franklin islands remain mask-controlled.
-        double[][] outside = {{75, -145.1}, {75, -44.9}, {64.9, -90}, {85.051, -90}, {45, -62}};
+        double[][] outside = {{75, -145.1}, {75, -11.2}, {64.9, -90}, {85.051, -90}, {45, -62},
+            {58.9, -44}, {65.5, -24.5}, {66.5, -22}, {62, -61}};
         for (int zoom = 8; zoom <= 12; zoom++) {
+            // The old 45°W boundary split two adjacent ice-sheet columns at zoom 8.
+            int scale = 1 << (zoom - 8);
+            for (int x : new int[]{-8192 * scale - 1, -8192 * scale}) {
+                assertEquals(6, BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, x, -22784 * scale).orElseThrow());
+            }
             for (double[] coordinates : inside) {
                 var point = EarthGenConfig.geoToBlock(coordinates[0], coordinates[1], zoom).orElseThrow();
                 assertEquals(6, BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, point.x(), point.z()).orElseThrow());

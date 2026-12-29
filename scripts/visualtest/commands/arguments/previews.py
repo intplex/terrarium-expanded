@@ -131,7 +131,7 @@ def register_image(commands):
 
     command = commands.add_parser(
         "image",
-        help="Export a region of a saved block preview as PNGs and JSON offline",
+        help="Export a region of a saved block preview as PNGs, JSON and a local pan/zoom report",
         description="Inspect any rectangle of a native preview without Java or a browser. "
         "Omit bounds for the whole preview. Images are north up, with X east and Z south.",
     )
@@ -177,7 +177,7 @@ def register_image(commands):
         "--output",
         type=paths.input_path,
         required=True,
-        help="New separate directory for aligned PNGs and image.json",
+        help="New separate directory for aligned PNGs, image.json and report.html",
     )
     command.set_defaults(handler=image)
 

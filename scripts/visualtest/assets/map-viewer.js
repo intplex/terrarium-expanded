@@ -38,6 +38,7 @@
           !layer.levels.every((level) => localAsset(level.template) &&
             Number.isInteger(level.level) && level.level >= 0 && positive(level.width) &&
             positive(level.height) && positive(level.tileSize) &&
+            (level.pixelScale === undefined || (positive(level.pixelScale) && level.pixelScale <= 16)) &&
             (level.presentTiles === undefined || (Array.isArray(level.presentTiles) && level.presentTiles.length <= 65536 &&
               level.presentTiles.every((tile) => Array.isArray(tile) && tile.length === 2 &&
                 tile.every((value) => Number.isSafeInteger(value) && value >= 0) &&
@@ -69,6 +70,11 @@
   }
   const { grid, blockBounds: bounds } = manifest;
   const spacing = grid.blocksPerPixel;
+  const imageOnly = manifest.imageOnly === true;
+  // A joined date-line map uses one continuous grid beginning west of -180°.
+  // Display and accept the corresponding canonical Minecraft coordinates.
+  const wrap = manifest.wrapX === true ? 256 * 2 ** manifest.zoom : 0;
+  const worldX = (x) => wrap && x < -wrap / 2 ? x + wrap : x;
   const samplePercent = manifest.samplePercent ?? 100;
   const width = grid.width;
   const height = grid.height;
@@ -112,7 +118,7 @@
     }
     if (dataIndexError) { dataIndex.clear(); break; }
   }
-  const heading = element("h2", "Explore retained terrain");
+  const heading = element("h2", imageOnly ? "Explore exported terrain" : "Explore retained terrain");
   const summary = element("p");
   const coverage = manifest.coverage || {};
   const valid = Number.isSafeInteger(coverage.validSamples) ? coverage.validSamples : 0;
@@ -128,7 +134,8 @@
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
   const help = element("p", "Drag to pan; scroll or use + / − to zoom. Focus a map and use arrow keys to pan, + / − to zoom, Home to reset, Enter to pin the centre, or Escape to unpin. North stays up. " +
-    (spacing > 1 ? "Coarse spacing leaves unsampled columns." : "Each retained sample is one model block column."), "tv-help");
+    (imageOnly ? "Zoom magnifies the exported pixels. Use the parent preview for numeric values." :
+      spacing > 1 ? "Coarse spacing leaves unsampled columns." : "Each retained sample is one model block column."), "tv-help");
   mount.append(heading, summary, toolbar, main, legends, status, help);
   if (samplePercent < 100) mount.insertBefore(element("p",
     `Sampled estimate — requested ${samplePercent}% selection. Zoom levels reuse one fixed retained mask. ` +
@@ -205,12 +212,14 @@
     overlayVisible = checked; scheduleDraw();
   });
   overlayLabel.hidden = !manifest.layers.some((layer) => layer.uncertaintyLevels?.length);
+  plannedLabel.hidden = imageOnly;
+  linkedLabel.hidden = imageOnly && manifest.layers.length < 2;
   toolbar.append(linkedLabel, button("+", "tv-zoom-in", () => zoom(scale * 2)),
     button("−", "tv-zoom-out", () => zoom(scale / 2)),
     button("Reset view", "tv-reset", () => fit()), plannedLabel, overlayLabel);
   toolbar.querySelector("#tv-zoom-in").setAttribute("aria-label", "Zoom in");
   toolbar.querySelector("#tv-zoom-out").setAttribute("aria-label", "Zoom out");
-  side.append(element("h3", "Selected sample"));
+  side.append(element("h3", imageOnly ? "Image cell" : "Selected sample"));
   const form = element("form", null, "tv-navigation");
   form.id = "tv-navigation";
   const xInput = element("input");
@@ -256,7 +265,7 @@
   side.append(form, cursorText, sampleText, geographicText, sampleStatus, values, sampleToolbar, copyArea,
     element("p", "Water values describe mapped candidates and eligible bands, rather than measured Minecraft blocks.", "tv-help"), evidence);
   function sampleAt(column, row) {
-    return [Math.min(bounds.maxXExclusive - 1, bounds.minX + column * spacing + Math.floor(spacing / 2)),
+    return [worldX(Math.min(bounds.maxXExclusive - 1, bounds.minX + column * spacing + Math.floor(spacing / 2))),
       Math.min(bounds.maxZExclusive - 1, bounds.minZ + row * spacing + Math.floor(spacing / 2))];
   }
   function geographic(x, z) {
@@ -266,6 +275,8 @@
     return [x / span * 360, Math.atan(Math.sinh(-z / span * 2 * Math.PI)) * 180 / Math.PI];
   }
   function cellAt(x, z) {
+    if (wrap && (x < -wrap / 2 || x >= wrap / 2)) return null;
+    if (wrap && x >= bounds.maxXExclusive) x -= wrap;
     if (!Number.isSafeInteger(x) || !Number.isSafeInteger(z) || x < bounds.minX || x >= bounds.maxXExclusive || z < bounds.minZ || z >= bounds.maxZExclusive) return null;
     return [Math.floor((x - bounds.minX) / spacing), Math.floor((z - bounds.minZ) / spacing)];
   }
@@ -281,7 +292,7 @@
     const cellMinZ = bounds.minZ + cell[1] * spacing;
     const cellWidth = Math.min(spacing, bounds.maxXExclusive - cellMinX);
     const cellHeight = Math.min(spacing, bounds.maxZExclusive - cellMinZ);
-    return { cell, x: cellMinX + Math.floor((column - cell[0]) * cellWidth),
+    return { cell, x: worldX(cellMinX + Math.floor((column - cell[0]) * cellWidth)),
       z: cellMinZ + Math.floor((row - cell[1]) * cellHeight) };
   }
   function pinCell(column, row) {
@@ -295,7 +306,9 @@
   function navigate(x, z) {
     const cell = cellAt(x, z);
     if (!cell) {
-      status.textContent = `Enter integer coordinates inside X [${bounds.minX}, ${bounds.maxXExclusive}) and Z [${bounds.minZ}, ${bounds.maxZExclusive}).`;
+      const xRange = wrap ? `[${worldX(bounds.minX)}, ${wrap / 2}) or [${-wrap / 2}, ${bounds.maxXExclusive})` :
+        `[${bounds.minX}, ${bounds.maxXExclusive})`;
+      status.textContent = `Enter integer coordinates inside X ${xRange} and Z [${bounds.minZ}, ${bounds.maxZExclusive}).`;
       return false;
     }
     centre = [cell[0] + 0.5, cell[1] + 0.5];
@@ -510,6 +523,13 @@
     sampleText.textContent = `${selected ? "Pinned" : "Hover"} sample: X ${x}, Z ${z} · global cell ${column}, ${row}.`;
     const geo = geographic(x, z);
     geographicText.textContent = geo ? `Sample longitude ${geo[0].toFixed(7)}°, latitude ${geo[1].toFixed(7)}°.` : "Sample longitude / latitude: unavailable.";
+    if (imageOnly) {
+      const left = bounds.minX + column * spacing, top = bounds.minZ + row * spacing;
+      sampleText.textContent = `${selected ? "Pinned" : "Hover"} cell ${column}, ${row} · centre X ${x}, Z ${z}.`;
+      sampleStatus.textContent = `X [${left}, ${Math.min(left + spacing, bounds.maxXExclusive)}) · Z [${top}, ${Math.min(top + spacing, bounds.maxZExclusive)}).` +
+        (spacing > 1 ? " Colors summarize the observed columns in this area." : "");
+      return;
+    }
     if (dataIndexError) {
       inspectedKey = null; showEvidence(null); renderValues();
       sampleStatus.textContent = `${dataIndexError} Images remain available; use the offline inspect command for numeric values.`;
@@ -682,7 +702,8 @@
   async function copyCoordinates() {
     if (!selected) return;
     const [x, z] = sampleAt(...selected);
-    await copyText(`Preview ${manifest.id}\nX ${x} Z ${z}\nGlobal cell ${selected[0]} ${selected[1]}\nRetained spacing ${spacing} blocks per sample`,
+    const resolution = imageOnly ? `Image cell spacing ${spacing} blocks` : `Retained spacing ${spacing} blocks per sample`;
+    await copyText(`Preview ${manifest.id}\nX ${x} Z ${z}\nGlobal cell ${selected[0]} ${selected[1]}\n${resolution}`,
       "Sample coordinates copied.", "Coordinates are selected below. Use your browser’s Copy command.");
   }
   function inspectArguments() {

@@ -64,14 +64,14 @@ class OsmCoastlineResolverTest {
             case "/coastline/6/19/3.bin.gz" -> new TileKey(19, 3);
             case "/coastline/6/19/7.bin.gz" -> new TileKey(19, 7);
             case "/coastline/6/20/5.bin.gz" -> new TileKey(20, 5);
-            case "/coastline/6/23/11.bin.gz" -> new TileKey(23, 11);
+            case "/coastline/6/29/11.bin.gz" -> new TileKey(29, 11);
             default -> null;
         };
         if (region == null) return null;
         // Synthetic masks exercise the reported ocean coordinates without provider downloads.
         // One recorded Greenland shore column is land; geographic comparisons stay in local evidence.
         byte[] flags = new byte[256 * 256];
-        if (region.equals(new TileKey(23, 11))) Arrays.fill(flags, (byte) 1);
+        if (region.equals(new TileKey(29, 11))) Arrays.fill(flags, (byte) 1);
         byte[] landPatch = new byte[64 * 64 / 8];
         if (region.equals(new TileKey(20, 5))) {
             int x = ((-11610 + 32768) * 16) & 16383;
@@ -264,7 +264,7 @@ class OsmCoastlineResolverTest {
     @Test
     void landBoundarySearchDoesNotDemandMasksOutsideTheRegisteredRegionalMirror() {
         BadTerrainTileRegistry.initialize(tempDir);
-        var edge = EarthGenConfig.geoToBlock(75, -45, 8).orElseThrow();
+        var edge = EarthGenConfig.geoToBlock(75, -11.25, 8).orElseThrow();
         int x = edge.x() - 1, z = edge.z();
         assertTrue(BadTerrainTileRegistry.coastlineSourceZoomFor(8, x, z).isPresent());
         assertTrue(BadTerrainTileRegistry.coastlineSourceZoomFor(8, x + 1, z).isEmpty());
@@ -276,8 +276,8 @@ class OsmCoastlineResolverTest {
             }, null);
         assertFalse(land.ocean());
         assertEquals(1000.0, land.meters());
-        assertEquals(List.of("/osm-coastlines/v1/6/23/11.bin.gz"), requests,
-            "The neighboring 6/24/11 mask is outside the regional mirror and must never be fetched");
+        assertEquals(List.of("/osm-coastlines/v1/6/29/11.bin.gz"), requests,
+            "The neighboring 6/30/11 mask is outside the regional mirror and must never be fetched");
     }
 
     @Test

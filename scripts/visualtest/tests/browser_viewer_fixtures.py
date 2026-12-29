@@ -9,6 +9,29 @@ from visualtest.maps.raster_png import rgba_png
 from visualtest.tests.browser_viewer_data import packed_script
 
 
+def build_image_fixtures(directory):
+    from visualtest.maps.region_image import export_images
+    from visualtest.tests.test_preview_compare import BEFORE, PreviewCompareTests
+
+    fixture = PreviewCompareTests()
+    fixture.setUp()
+    try:
+        source = fixture.produce("scene", BEFORE)
+        reports = []
+        for folder, scale, spacing in (("magnified", 3, 1), ("clipped", 1, 2)):
+            result = export_images(
+                source,
+                directory / folder,
+                "topography,water",
+                scale=scale,
+                minimum_spacing=spacing,
+            )
+            reports.append(Path(result["report"]))
+        return reports
+    finally:
+        fixture.doCleanups()
+
+
 def _water(column, row):
     return (column - 112) ** 2 * 64**2 + (row - 304) ** 2 * 48**2 < (48 * 64) ** 2 or (
         328 <= column < 408 and 80 <= row < 144

@@ -1,6 +1,6 @@
 # OSM coastline masks
 
-The `osm_coastline` resolver downloads one regional land mask at a time from a configured HTTP(S) origin. The JAR contains the rule, the decoder and the attribution. AWS Terrarium supplies elevation. The default dataset covers the entire Web Mercator grid. The Canadian Arctic rule in [bad_tile_recovery.geojson](../../common/src/main/resources/data/terrarium_expanded/terrain/bad_tile_recovery.geojson) enables this resolver within 145°W–45°W and 65°N–85.05°N, including Nares Strait and adjacent Greenland waters. The mask determines the actual coastline within that envelope.
+The `osm_coastline` resolver downloads one regional land mask at a time from a configured HTTP(S) origin. The JAR contains the rule, the decoder and the attribution. AWS Terrarium supplies elevation. The default dataset covers the entire Web Mercator grid. The [bundled polygon](../../common/src/main/resources/data/terrarium_expanded/terrain/bad_tile_recovery.geojson) covers the Canadian Arctic, Nares Strait and Greenland. Regional mirrors built for the former 45°W cutoff must include the additional regions east and south of that footprint. The mask determines the actual coastline within the polygon.
 
 The source is the [full-resolution split Web Mercator land polygons](https://osmdata.openstreetmap.de/data/land-polygons.html) assembled from OpenStreetMap coastlines. Ocean is the complement of these polygons. Rivers and lakes remain the responsibility of the inland-water system.
 

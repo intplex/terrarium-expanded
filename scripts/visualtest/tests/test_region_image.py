@@ -14,6 +14,7 @@ from visualtest.maps.region_image import export_images
 from visualtest.maps.water_policy import TYPE_COLORS
 from visualtest.previews.bundle import digest, read_json
 from visualtest.tests import test_preview_compare as comparison
+from visualtest.tests.check_map_viewer_browser import ManifestParser
 from visualtest.tests.support.regional import RegionalCase, bounds
 from visualtest.tests.test_inspect_cli import retained_preview
 
@@ -61,6 +62,19 @@ class RegionImageTests(RegionalCase):
         self.assertEqual((81, 96), (result["width"], result["height"]))
         self.assertEqual(27 * 32, result["coverage"]["validColumns"])
         document = read_json(Path(result["manifest"]))
+        report = Path(result["report"])
+        self.assertEqual(document["report"], report.name)
+        viewer = json.loads(ManifestParser(report.read_text("utf-8")).text)
+        self.assertTrue(viewer["imageOnly"])
+        self.assertEqual([], viewer["dataTiles"])
+        self.assertEqual(document["blockBounds"], viewer["blockBounds"])
+        self.assertEqual(dict(width=27, height=32, blocksPerPixel=1), viewer["grid"])
+        self.assertEqual(list(names), [item["id"] for item in viewer["layers"]])
+        for layer in viewer["layers"]:
+            level = layer["levels"][0]
+            self.assertEqual(3, level["pixelScale"])
+            self.assertEqual(layer["image"], level["template"])
+            self.assertTrue((report.parent / level["template"]).is_file())
         for name in names:
             path = self.output / f"tiled/images/{name}/level-0/0-0.png"
             expected = pixels(path, 48, 48)[:32, 9:36].repeat(3, 0).repeat(3, 1)
@@ -81,6 +95,11 @@ class RegionImageTests(RegionalCase):
         )
         full = pixels(native["images"]["topography"], 31, 33)
         small = pixels(smaller["images"]["topography"], 4, 5)
+        viewer = json.loads(
+            ManifestParser(Path(smaller["report"]).read_text("utf-8")).text
+        )
+        self.assertEqual(dict(width=4, height=5, blocksPerPixel=8), viewer["grid"])
+        self.assertEqual(31 * 33, viewer["coverage"]["plannedSamples"])
         for z in range(5):
             for x in range(4):
                 cell = full[z * 8 : z * 8 + 8, x * 8 : x * 8 + 8]

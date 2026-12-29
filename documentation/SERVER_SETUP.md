@@ -19,7 +19,8 @@ defaults with your settings when creating a new world. The level type stays the 
   `storage.googleapis.com`. Initial generation and uncached exploration can be slow.
 - The server downloads [OSM masks](../tools/coastline/README.md) on demand over the same
   CloudFront domain as ecoregions. The dataset covers the world. The bundled rules only
-  request masks in the Canadian Arctic. To use a mirror, set `coastline_base_url` in the
+  request masks in the Canadian Arctic and Greenland. Regional mirrors need the
+  expanded Greenland coverage. To use a mirror, set `coastline_base_url` in the
   world preset. For all worlds, `tiles.coastline.base_url` in `config/terrarium-expanded.properties`
   overrides `TERRARIUM_COASTLINE_BASE_URL`, which overrides the saved URL.
   An explicit blank override (`tiles.coastline.base_url=`) selects ordinary bathymetry.

@@ -60,6 +60,10 @@ final class TerrainChunkSnapshotBuilder {
                 sampleTerrainY[sampleIndex] = sampleProbe.terrainY();
                 sampleOceanMask[sampleIndex] = sampleProbe.ocean();
                 sampleRawWaterMask[sampleIndex] = sampleProbe.rawSurfaceWater();
+                if (refineColumns) {
+                    // Terrain repair uses the original seasonality gate, including faint shore pixels.
+                    scratch.sampleSeasonalWater[sampleIndex] = sampleProbe.seasonalWater();
+                }
                 sampleWaterDataAvailable[sampleIndex] = sampleProbe.surfaceWaterDataAvailable();
                 sampleWaterPixelKnown[sampleIndex] = sampleProbe.surfaceWaterPixelKnown();
                 boolean sampleNeedsWaterData = sampleProbe.inBounds() && runtimeState.inlandWaterSettings().enabled();
@@ -98,7 +102,7 @@ final class TerrainChunkSnapshotBuilder {
                         legacyTerrainY[index], rawOceanMask[index]
                     );
                     TerrainColumnRefinement.Column refined = TerrainColumnRefinement.refine(
-                        sampleInBounds, legacyTerrainY, rawOceanMask, sampleWaterPixelKnown, sampleRawWaterMask,
+                        sampleInBounds, legacyTerrainY, rawOceanMask, sampleWaterPixelKnown, scratch.sampleSeasonalWater,
                         stride, sampleX, sampleZ, current, true, context.profile().seaLevel(),
                         EarthGenConfig.MIN_Y, EarthGenConfig.ABSOLUTE_MAX_TERRAIN_Y + 1
                     ).column();
@@ -289,6 +293,7 @@ final class TerrainChunkSnapshotBuilder {
         private final int[] sampleTerrainY;
         private final boolean[] sampleOceanMask;
         private final boolean[] sampleRawWaterMask;
+        private final boolean[] sampleSeasonalWater;
         private final boolean[] sampleWaterDataAvailable;
         private final boolean[] sampleWaterPixelKnown;
         private final boolean[] noInlandMask;
@@ -305,6 +310,7 @@ final class TerrainChunkSnapshotBuilder {
             sampleTerrainY = new int[size];
             sampleOceanMask = new boolean[size];
             sampleRawWaterMask = new boolean[size];
+            sampleSeasonalWater = margin == REFINED_MARGIN ? new boolean[size] : null;
             sampleWaterDataAvailable = new boolean[size];
             sampleWaterPixelKnown = new boolean[size];
             noInlandMask = new boolean[size];

@@ -73,7 +73,8 @@ hashes cannot reconstruct removed bytes.
 
 For quick visual inspection by an agent or a person, select any rectangle in a
 saved single-scene or regional preview. These examples use the Gibraltar scene
-above. Each export writes one aligned PNG per layer plus `image.json`.
+above. Each export writes one aligned PNG per layer, `image.json` and a
+local `report.html` with the same pan and zoom controls as the preview.
 
 ```console
 python scripts/visualtest/cli.py image documentation/visualtest/evidence/preview-a --block-bounds -4000 -28224 -3904 -28128 --scale 6 --layers topography,water,quality --output documentation/visualtest/evidence/coast-a
@@ -81,8 +82,13 @@ python scripts/visualtest/cli.py image documentation/visualtest/evidence/preview
 python scripts/visualtest/cli.py inspect documentation/visualtest/evidence/preview-a --at -3968 -28192
 ```
 
-Read the JSON printed to stdout and open the absolute paths under `images`.
-No Java, web browser, downloads, existing PNGs or viewer assets are required.
+Read the JSON printed to stdout. Agents can open the absolute paths under
+`images` directly. For interactive exploration open the `report` path in a
+browser and keep the PNGs alongside it. Drag to pan, scroll to zoom, click to
+pin a cell, or switch layers without losing your position. Zooming magnifies
+the existing image. For finer detail, export a smaller rectangle from the
+parent preview and use `inspect` there for numeric values.
+Export runs offline without starting Java or a browser.
 For new areas, run `preview` first. Use `--layers none` there to skip report
 building when you only need these images. Request `biomes` during sampling if
 you will need biome IDs. All other [layers](#map-layers) can be drawn later.

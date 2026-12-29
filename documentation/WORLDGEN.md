@@ -14,7 +14,7 @@ Terrarium Expanded uses five data layers to generate Earth terrain and biomes.
 2. Reduced WWF ecoregion PNG tiles (color -> biome lookup)
 3. Global surface-water seasonality PNG tiles (inland-water and bathymetry gating)
 4. WOA23 mean annual SST grid (ocean biome temperature tiering)
-5. Regional OpenStreetMap coastline masks (Canadian Arctic and adjacent Greenland land and ocean classification)
+5. Regional OpenStreetMap coastline masks (Canadian Arctic and Greenland land and ocean classification)
 
 The Earth preset (`data/terrarium_expanded/worldgen/world_preset/earth.json`) uses:
 
@@ -89,7 +89,7 @@ For example, the Canadian Arctic feature uses the following properties.
 
 ```json
 {
-  "name": "Canadian Arctic",
+  "name": "Canadian Arctic and Greenland",
   "resolver": "osm_coastline",
   "settings": {
     "source_zoom": 6,
@@ -121,9 +121,11 @@ the recovered area's edge, a bounded transition matches neighboring positive
 primary land elevations without changing those primary samples or ocean columns.
 If every finer sample is nonpositive, the land stays dry at 0 m. These requests use the shared
 source cache and recovery budget; unavailable required elevation fails sampling.
-The rule covers a continuous envelope from 145°W to 45°W and 65°N to 85.05°N,
-including Nares Strait and the adjacent Greenland shelf. Its boundary stays clear of
-the affected channels; the OSM mask determines coastlines and preserves islands inside it.
+The rule covers the Canadian Arctic, Nares Strait and Greenland. The eastern
+boundary lies offshore at 11.25°W north of 72°N. It turns southwest before
+Iceland and reaches 59°N south of Greenland. The previous 45°W cutoff crossed
+the ice sheet, where some Terrarium zooms report negative heights. Applying
+the same land recovery across the island avoids a straight ocean edge there.
 Inland-water processing still runs. An ocean floor that already leaves two or more blocks of
 water retains its primary depth. For other ocean columns the resolver samples the configured
 source, limiting each of the four bilinear inputs to at most 0 m. If the result is zero, it keeps
@@ -150,7 +152,7 @@ compressed bytes on disk by endpoint, and keep decoded regions in one third of t
 budget, capped at 8 MiB, with the tile idle TTL. Missing or invalid required masks and
 unavailable depth tiles fail sampling. Later requests can retry.
 The default dataset covers the entire Web Mercator grid. The bundled rules enable OSM recovery
-only in the Canadian Arctic and adjacent Greenland envelope. Changes affect newly generated chunks.
+only in the Canadian Arctic and Greenland envelope. Changes affect newly generated chunks.
 
 ### Cache lifecycle
 
@@ -188,6 +190,30 @@ Terrain/runtime caches are cleared on:
 
 Note: if any in-bounds sample in a snapshot lacks an available surface-water tile, inland-water fill is disabled for that snapshot.
 
+The production sampler builds the same inland mask for Minecraft, lake searches
+and the terrain preview. A blue pixel must first meet `min_water_months`.
+At world zooms 8–10, downsampled tiles can carry that color far into a faint
+fringe. The sampler uses PNG opacity as a coverage heuristic, in bands of 16
+on the 0–255 scale. It accepts values from 128 up and rejects values below 64.
+For values 64–127 it checks the eight adjacent source pixels:
+
+- A narrow channel needs two opposite neighbors with opacity at least 32 and
+  two weaker banks on the perpendicular axis. If both neighbors reach 64,
+  one bank may tie the center. Both diagonal axes count.
+- A small pool can have a peak stronger than all its neighbors. At 96 or above,
+  a peak can tie with its neighbors, preserving flat cores and wider channels.
+
+Neighbors below the month threshold or without recognized water contribute
+zero support. Unknown pixels retain their unknown status. A missing neighboring
+tile cannot establish a peak or channel. The check crosses tile seams at the
+same zoom and never requests higher-resolution imagery. At zooms 11–12 the
+month threshold alone determines source water. The direct seasonality probe,
+bathymetry gate and terrain repair use the original seasonality reading at
+every zoom. In replay, `sampledSurfaceWater` reports that reading and
+`rawSurfaceWater` reports the candidate before inland refinement.
+This changes newly generated terrain and previews. Existing saved chunks keep
+their blocks.
+
 Unresolved source-water interiors require all 41 cells in a Manhattan-radius-4 neighborhood to be known in-bounds inland water at the configured `min_water_months`, with no ocean-mask cells and at most two blocks of raw mapped-height spread. This uses the existing snapshot margin before terrain/lake smoothing and performs no extra source I/O. The fallback `RIVER` label does not establish geographic river identity.
 
 For a complete `LAKE`, `water_infill` can enable a stronger width-connected flat-water certificate before lighting. Each traversable column needs all 41 raw wet cells in its radius-four diamond to equal the resolved lake head exactly. Its four-connected interior lobe must contain a radius-eight diamond of 145 raw wet cells at that same head. The resolver computes this immutable membership from its already complete bounded source component, without more source queries. Narrow lobes without such a core, shore columns, mixed heads and inferred water stay excluded. Disabling `water_infill` restores cave-first behavior for all complete lakes. This changes submersion eligibility without changing their mapped beds or levels. Deferring the new infill past neighboring feature generation preserves earlier terrain/material decisions. Normal fluid mixing and gravity remain ordinary Minecraft behavior.
@@ -196,7 +222,11 @@ The stored `inlandWaterInterior` flag records the applicable source certificate 
 
 Lake decisions use complete four-neighbor water components, capped at 4,096 wet cells and 128 blocks per axis. Conservative geometry, elevation-spread and bank-height checks prevent narrow rivers or water with an unobserved shoreline from being flattened. A chosen lake level cannot exceed the lowest observed dry bank. Existing lower beds are retained, while beds above the new water level are cut enough to hold water. These are source-derived lake candidates, not authoritative geographic lake IDs. This policy does not infer a level for an arbitrarily large lake or a connected river network.
 
-The lake-decision cache reserves at most 1 MiB, or one sixteenth of the configured snapshot budget, within the existing snapshot memory domain. It follows runtime clearing and snapshot TTL expiry. Component decisions do not depend on chunk request order or the subset visible inside a chunk's `40 x 40` or `54 x 54` sample window. Source data failures still propagate; unavailable component boundaries remain unresolved.
+The lake-decision cache reserves at most 1 MiB, or one sixteenth of the configured snapshot budget, within the existing snapshot memory domain. It follows runtime clearing and snapshot TTL expiry. Component decisions do not depend on chunk request order or the subset visible inside a chunk's `40 x 40` or `54 x 54` sample window. Source data failures still propagate. Unavailable component boundaries remain unresolved.
+
+Lake searches with disjoint search windows can read sources concurrently.
+Overlapping searches wait and recheck the shared decision cache. Clearing
+the cache waits for active searches to finish.
 
 ## Isolated terrain and water corrections
 
@@ -270,8 +300,8 @@ when center terrain is no higher than their level and the existing bed is strict
 below it. A dry block already occupying that water level is retained. These rules require all nine
 pixels to be available, recognized and non-ocean under the original source mask.
 Transparent, gray no-data and unrecognized pixels remain unknown. Recognized
-nonzero-alpha pixels, including partial alpha in actual tiles, retain their
-seasonality interpretation; a downloaded tile alone does not establish pixel knowledge.
+pixels retain their seasonality reading and known status even when the coarse
+coverage check excludes them from inland water.
 
 A separate source-head pass uses accepted terrain and ocean classification with
 the unchanged raw water observations. It considers only known raw-wet `RIVER`

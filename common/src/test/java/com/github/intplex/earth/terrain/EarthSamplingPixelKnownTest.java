@@ -67,11 +67,32 @@ class EarthSamplingPixelKnownTest {
         assertTrue(water.surfaceWaterPixelKnown());
         assertTrue(water.rawSurfaceWater());
         assertTrue(partial.surfaceWaterPixelKnown());
-        assertTrue(partial.rawSurfaceWater(), "The existing nonzero-alpha water classification is retained");
+        assertTrue(partial.rawSurfaceWater(), "Half-opacity water needs no neighborhood lookup");
         assertFalse(unsupportedColor.surfaceWaterPixelKnown());
         assertFalse(unsupportedColor.rawSurfaceWater());
         assertEquals(1, terrainFetches.get());
         assertEquals(1, waterFetches.get(), "The known-pixel bit must use the already decoded tile");
+    }
+
+    @Test
+    void faintWaterKeepsItsSourceReadingButDoesNotBecomeInlandWater() throws Exception {
+        AtomicInteger waterFetches = new AtomicInteger();
+        installServices(new AtomicInteger(), waterFetches);
+        var caches = EarthSamplingFacade.LocalTileCaches.hotPathCaches();
+        var out = new EarthSamplingFacade.MutableTerrainProbe();
+        var context = TerrainServices.requireContext();
+        assertTrue(EarthSamplingFacade.sampleSurfaceWater(5, 0, caches).isWater());
+        EarthSamplingFacade.sampleTerrainInto(context, 5, 0, caches, out);
+        assertTrue(out.seasonalWater());
+        assertTrue(out.surfaceWaterDataAvailable());
+        assertTrue(out.surfaceWaterPixelKnown());
+        assertFalse(out.rawSurfaceWater());
+        var replay = EarthSamplingFacade.replayPreviewTerrainSample(5, 0, caches);
+        assertEquals(Boolean.TRUE, replay.sampledSurfaceWater());
+        assertEquals(Boolean.FALSE, replay.rawSurfaceWater());
+        assertEquals(1, waterFetches.get());
+        EarthSamplingFacade.sampleTerrainInto(context, EarthGenConfig.halfSpan(), 0, caches, out);
+        assertFalse(out.seasonalWater());
     }
 
     @Test
@@ -135,6 +156,7 @@ class EarthSamplingPixelKnownTest {
             image.setRGB(2, 0, 0xFF0000AA);
             image.setRGB(3, 0, 0x800000AA);
             image.setRGB(4, 0, 0xFFFF0000);
+            image.setRGB(5, 0, 0x010000AA);
         } else {
             for (int z = 0; z < size; z++) {
                 for (int x = 0; x < size; x++) {
