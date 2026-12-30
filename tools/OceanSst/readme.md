@@ -2,6 +2,9 @@
 
 This folder builds the compact sea-surface-temperature runtime asset used by ocean biome fallback.
 
+Use the repository `.venv` with the optional geospatial requirements from
+[data builder setup](../README.md).
+
 ## Source dataset
 
 - NOAA WOA23 temperature climatology

@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class TerrainServicesRuntimeContextTest {
     @TempDir
@@ -36,6 +37,24 @@ class TerrainServicesRuntimeContextTest {
 
         EarthRuntimeContext switched = TerrainServices.requireContext();
         assertNotSame(initial, switched);
+    }
+
+    @Test
+    void lakeDecisionsAreBoundedClearedAndIsolatedBetweenProfiles() {
+        TerrainServices.bootstrap(tempDir);
+        EarthRuntimeContext initial = TerrainServices.requireContext();
+        InlandLakeResolver resolver = initial.terrainRuntimeState().inlandLakeResolver();
+        resolver.resolve(1, 1, (x, z) -> new EarthSamplingResult.TerrainProbe(
+            true, 90, false, x >= 0 && x < 10 && z >= 0 && z < 10, true
+        ));
+        assertTrue(resolver.currentWeightBytes() > 0);
+        assertTrue(resolver.currentWeightBytes() <= resolver.maxWeightBytes());
+        initial.clearCaches();
+        assertEquals(0, resolver.currentWeightBytes());
+        TerrainServices.syncEarthSettings(
+            EarthGenConfig.DEFAULT_ZOOM + 1, EarthGenConfig.DEFAULT_MAX_MOUNTAIN_Y, EarthGenConfig.DEFAULT_OCEAN_FLOOR_Y
+        );
+        assertNotSame(resolver, TerrainServices.requireContext().terrainRuntimeState().inlandLakeResolver());
     }
 
     @Test
@@ -74,12 +93,38 @@ class TerrainServicesRuntimeContextTest {
     }
 
     @Test
-    void noUnneededSupplementalSourceServiceAtDefaultZoomEight() {
+    void noUnneededSupplementalSourceServiceAtDefaultZoomEight() throws IOException {
+        Files.createDirectories(tempDir.resolve("config"));
+        Files.writeString(tempDir.resolve("config").resolve(TerrariumRuntimeConfig.FILE_NAME), "tiles.coastline.base_url=\n");
         TerrainServices.bootstrap(tempDir);
 
         EarthRuntimeContext context = TerrainServices.requireContext();
 
         assertNull(context.services().terrainSourceTileService(10));
+        assertNull(context.services().terrainSourceTileService(6));
+        assertNull(context.services().coastline());
+        assertNotNull(context.services().terrainSourceTileService(7));
+        assertEquals(7, context.services().terrainSourceTileService(7).zoom());
+    }
+
+    @Test
+    void coastlineLandRecoverySourcesShareTheBudgetAndPerformNoStartupDownloads() throws IOException {
+        TerrainServices.bootstrap(tempDir);
+        EarthRuntimeServices services = TerrainServices.requireContext().services();
+        long recoveryBytes = TerrainServices.runtimeConfig().tileBudgetBytes() / 9L * 2L;
+        long allocated = services.coastline().maxWeightBytes();
+        for (int zoom = 6; zoom <= EarthGenConfig.MAX_ZOOM; zoom++) {
+            if (zoom == 8) continue;
+            TerrariumTileService source = services.terrainSourceTileService(zoom);
+            assertNotNull(source);
+            allocated += source.configuredMemoryCacheMaxWeightBytes();
+            assertEquals(0, source.currentMemoryCacheWeightBytes());
+        }
+        assertEquals(recoveryBytes, allocated);
+        assertNull(services.recoveryTileService(), "Provisioning finer land data must not enable automatic ocean recovery");
+        try (var files = Files.walk(tempDir)) {
+            assertTrue(files.noneMatch(path -> path.getFileName().toString().endsWith(".png")));
+        }
     }
 
     @Test
@@ -269,6 +314,7 @@ class TerrainServicesRuntimeContextTest {
                 + "tiles.recovery.prefetch_radius=2\n"
                 + "tiles.surface_water.prefetch_radius=3\n"
                 + "tiles.ecoregion.prefetch_radius=0\n"
+                + "tiles.coastline.base_url=https://example.com/coastline/\n"
                 + "inland_water.enabled=false\n"
                 + "inland_water.min_water_months=4\n"
         );
@@ -284,7 +330,8 @@ class TerrainServicesRuntimeContextTest {
         long surfaceBudget = unit * 3L;
         long ecoregionBudget = unit;
 
-        assertEquals(config.snapshotBudgetBytes(), context.terrainRuntimeState().snapshotCacheMaxWeightBytes());
+        assertEquals(config.snapshotBudgetBytes(), context.terrainRuntimeState().snapshotCacheMaxWeightBytes()
+            + context.terrainRuntimeState().inlandLakeResolver().maxWeightBytes());
         assertEquals(90, context.terrainRuntimeState().snapshotCacheTtlSeconds());
         assertEquals(18, context.terrainRuntimeState().chunkLocalCacheEntries());
         assertEquals(5, context.terrainRuntimeState().biomeLocalCacheEntries());
@@ -299,11 +346,19 @@ class TerrainServicesRuntimeContextTest {
 
         TerrariumTileService sourceZoomTen = context.services().recoveryTileService();
         TerrariumTileService sourceZoomEight = context.services().terrainSourceTileService(8);
+        TerrariumTileService sourceZoomSeven = context.services().terrainSourceTileService(7);
+        TerrariumTileService sourceZoomSix = context.services().terrainSourceTileService(6);
+        assertEquals("https://example.com/coastline", config.coastlineBaseUrl(context.profile()));
+        assertEquals(0, context.services().coastline().weightBytes());
         assertNotNull(sourceZoomTen);
         assertNotNull(sourceZoomEight);
+        assertNotNull(sourceZoomSeven);
         assertEquals(
             recoveryBudget,
             sourceZoomTen.configuredMemoryCacheMaxWeightBytes() + sourceZoomEight.configuredMemoryCacheMaxWeightBytes()
+                + sourceZoomSeven.configuredMemoryCacheMaxWeightBytes() + sourceZoomSix.configuredMemoryCacheMaxWeightBytes()
+                + context.services().terrainSourceTileService(12).configuredMemoryCacheMaxWeightBytes()
+                + context.services().coastline().maxWeightBytes()
         );
         assertEquals(31, sourceZoomTen.configuredMemoryCacheTtlSeconds());
         assertEquals(2, sourceZoomTen.configuredPrefetchRadius());

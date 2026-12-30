@@ -1,75 +1,118 @@
-# Visual testing
+# Visual terrain testing
 
-Use this framework to generate real Terrarium Earth worlds and inspect north-up Squaremap images. Regional surveys retain compact map evidence by default. Enable detailed block measurements for a specific investigation, and request Minecraft screenshots only when a camera view answers a question. Runs use the actual Earth preset with vanilla biomes, blocks, features and structures.
+Start with a **standalone preview** to inspect Terrarium's production surface
+model. It runs the generators directly in Java, loading Minecraft libraries and
+registries without a client, server, game loop or saved world. Use a **headless
+Minecraft server** when the question needs actual blocks, decoration, structures
+or fluid simulation. On Minecraft 1.21.1 only the dedicated server can generate
+worlds through this framework. Camera capture and live review require the
+separate Minecraft 1.21.11 client backend.
 
-The implemented backend targets **Minecraft 1.21.11 on Fabric**. Read [compatibility](compatibility.md) before running it on another branch or Minecraft version. A compatibility flag does not port the framework or the mod to 1.21.1.
+| Task | Command | Guide |
+| --- | --- | --- |
+| Sample terrain and make maps without a world | `preview` | [Previews and maps](previews.md) |
+| Plan a large area and resume bounded sampling | `preview --plan-only`, `preview --resume` | [Regional previews](previews.md#regional-previews) |
+| Inspect a rectangle as aligned PNGs, no browser required | `image` | [Region images](previews.md#region-images) |
+| Redraw stored numbers offline | `render` | [Map layers and viewer](previews.md#map-layers) |
+| Query samples, find changes or check model parity | `inspect`, `compare`, `parity` | [Offline analysis](analysis.md) |
+| Measure selected generated blocks | `verify` | [Minecraft verification](verification.md) |
+| Generate real regional Squaremap images | `survey` | [Squaremap surveys](surveys.md) |
+| Generate a diagnostic world | `run` | [Worlds and evidence](worlds.md) |
+| Maintain the framework and its contracts | `check` | [Architecture](architecture.md) |
 
-The `main` integration retains Minecraft **1.21.1**. Its world-generation and capture backend is automatically disabled; use `mc-1.21.11` for supported live runs. Offline analysis and script checks remain available on `main`. A successful run of the 1.21.11 branch validates that branch's code, not the 1.21.1 generator.
+Agents should also read the short [investigation workflow](agent-workflow.md).
+All commands below run from the repository root. Discover options through the
+installed command: `visualtest --help`. `python -m visualtest` and the retained
+`python scripts/visualtest/cli.py` wrapper accept the same commands.
 
-## Start here
+## Set up once
 
-| Task | Guide |
+Use Python **3.11+** in the repository's ignored `.venv`. Runtime dependencies,
+including NumPy for bounded array processing, are pinned in
+[requirements.txt](../../scripts/visualtest/requirements.txt).
+[Development requirements](../../scripts/visualtest/requirements-dev.txt) install
+the local package in editable mode and pin Ruff, Pyright and schema validation
+tools. Edits take effect without reinstalling. Optional
+[browser requirements](../../scripts/visualtest/requirements-browser.txt) also
+install the package and add Playwright.
+
+Windows PowerShell:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r scripts/visualtest/requirements-dev.txt
+```
+
+Linux/macOS:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r scripts/visualtest/requirements-dev.txt
+```
+
+| Requirement | Needed for |
 | --- | --- |
-| Generate a world or select a region | [Scenarios and commands](scenarios.md) |
-| Generate overhead images for a region, with bounded storage | [Regional Squaremap surveys](surveys.md) |
-| Move the camera inside an active world | [Live review](live-review.md) |
-| Read maps, measurements and results | [Artifacts and evidence](artifacts.md) |
-| Enable focused diagnostics and explicit terrain checks | [Optional diagnostics](diagnostics.md) |
-| Delegate an investigation to an AI agent | [Agent workflow](agent-workflow.md) |
-| Check or disable the version-specific backend | [Compatibility](compatibility.md) |
+| Python 3.11+ | Every command; planning and offline readers need no Java |
+| Java 21+ and Gradle dependencies | Executing previews, generating worlds, backend `status` and Java checks |
+| Geographic source access or valid cached bytes | Production sampling and world generation |
+| Existing accepted Minecraft EULA | World generation only |
+| PowerShell 7 (`pwsh`) | `capture`, `finish`, `export`, run/session `status` and PowerShell checks |
 
-Use the single public entry point, [scripts/visualtest/cli.py](../../scripts/visualtest/cli.py), from the repository root:
+The server needs no display, GPU or Xvfb. Preview needs neither PowerShell nor
+an EULA. `--offline` controls **Gradle dependencies** and does not disable
+geographic requests. `--java-home` and `--gradle-user-home` select the build
+environment.
+
+## Make and inspect a preview
 
 ```console
-python scripts/visualtest/cli.py --help
-python scripts/visualtest/cli.py run --help
-python scripts/visualtest/cli.py survey plan --help
+visualtest status
+visualtest preview --scenario gibraltar-z10-vanilla --blocks-per-pixel 4 --layers topography,water,biomes,quality --output documentation/visualtest/evidence/preview-a
+visualtest image documentation/visualtest/evidence/preview-a --block-bounds -4000 -28224 -3904 -28128 --scale 6 --layers topography,water,quality --output documentation/visualtest/evidence/coast-a
+visualtest inspect documentation/visualtest/evidence/preview-a
+visualtest inspect documentation/visualtest/evidence/preview-a --rank height-step --limit 3
 ```
 
-For a regional map, plan the geographic bounds and output resolution, execute a bounded batch, then open its report. See the [survey guide](surveys.md) for complete examples, resume behavior and storage policies. New surveys use map evidence; `--evidence diagnostics` opts into full block diagnostics. `run` and diagnostic surveys take no initial in-game screenshots unless `--screenshots` is supplied.
+Open the new bundle's `report.html` locally. Switch layers, click a retained
+sample, or copy a coordinate query from the viewer. The scenario supplies the
+seed, Earth preset and geographic region. Explicit `--block-bounds X0 Z0 X1 Z1`
+instead selects a half-open projected rectangle. Every independent output needs
+a **new directory**; resume is the explicit exception.
 
-Use `--structures on` or `--structures off` with `run` or `survey plan` to choose structure generation. The default, `--structures scenario`, keeps the scenario's setting. Survey plans record this choice for every tile.
+New previews sample every model block column by default, using virtual 16×16
+terrain chunks. `--blocks-per-pixel` controls the bounded static overview;
+interactive zooms and numeric queries share the native block grid. Optional
+`--sample-percent P` retains one deterministic random selection for every zoom
+and labels partial sampling as an estimate. Older coarse bundles keep their
+recorded spacing and can miss narrow features.
+The preview models refined elevation, mapped water and optional surface biome
+IDs. Caves, vegetation, structures, placed water and subsequent fluid changes
+require [verification](verification.md). Matching model values does not certify
+geographic truth or identical external source bytes.
 
-Console output defaults to `--output-level normal`: outcomes, evidence locations, warnings and crash details. Use `--output-level debug` on any command for full command diagnostics and capture receipts. Full launcher logs are retained under `build/visual-test-config/command-logs/` at either level; failures print their log path. Reports keep the surface map visible and place additional diagnostic layers in expandable sections.
+## Check support and keep evidence
 
-| Requirement | Commands that need it |
-| --- | --- |
-| Python 3.11+ and its standard library | Every CLI command |
-| Java 21+ and normal Gradle dependencies | `run`, backend `status`, and the Gradle check group |
-| PowerShell 7 (`pwsh`) | `capture`, `finish`, `export`, run/session `status`, PowerShell checks and probes |
-| A graphical desktop capable of rendering Minecraft | `run` |
+The supported profile is **Minecraft 1.21.1 / Fabric Loader 0.18.5**, Fabric API
+`0.116.9+1.21.1` and Architectury `13.0.8`. The server test runtime pins
+[Squaremap 1.3.2](https://modrinth.com/plugin/squaremap/version/RerxbGKf) and
+checks its hash and bundled modules. The starter datapack uses format 48. `status` reports supported/enabled state without
+starting Minecraft. `visualTests=auto` enables only that profile; `false`
+disables it. Selecting `true` fails on mismatches. Check for `preview.enabled`
+and `backends: ["server"]`. The 1.21.1 Fabric API lacks client GameTests,
+so `--screenshots`, `--live` and `--backend client` cannot launch here. Disabled or unsupported tests have not
+passed, and changing the flag cannot port a backend. Details are in
+[compatibility and checks](architecture.md#compatibility-and-checks).
 
-Normal geographic tile access uses online services and valid cached bytes. The [script map](../../scripts/visualtest/README.md) identifies private backends and maintenance checks when changing the framework; routine use goes through the CLI.
+Retain investigations under **`documentation/visualtest/evidence/`**, which is
+gitignored. `build/visual-tests/` contains disposable runtime worlds; Gradle
+`clean` can remove them, their caches and screenshots. Preserve failed attempts
+and player saves. World generation copies an already accepted EULA from root
+`eula.txt`, otherwise `build/visual-test-config/eula.txt`, or an explicit
+`--eula FILE`; it never accepts it for you.
 
-Provide an **already accepted** Minecraft EULA file. The launcher defaults to `build/visual-test-config/eula.txt`; use `--eula` to supply another existing file. The framework copies acceptance state and does not accept the EULA for you.
-
-```powershell
-python scripts/visualtest/cli.py status
-python scripts/visualtest/cli.py run bundled-defaults
-```
-
-Check the status output before launching: `visualTests=auto` enables only the supported backend. The launcher prints a new run ID and creates `build/visual-tests/<run-id>/`. Open its `report.html` after completion. A normal successful region run requires both `results.json` with `status: "passed"` and `launch-status.json` with `status: "success"`. A screenshot alone does not establish success.
-
-For interactive inspection:
-
-```powershell
-python scripts/visualtest/cli.py run bundled-defaults --live
-```
-
-Keep that terminal running and use a second terminal for [capture and finish commands](live-review.md). Each invocation creates a fresh owned world. A retained save is evidence; the launcher does not reopen it.
-
-Use `analyze --run <run-directory> --finding-id <new-id>` for a concise component-by-component finding. Its default `terrain` case retains measurements without declaring terrain correct. Enable `--geography`, a supplied shoreline or explicit checks only when they answer the investigation question. `run --source-provenance` enables additional bounded production-sampling replay evidence in a fresh world. See [optional diagnostics](diagnostics.md) for flags, interpretation and exit codes.
-
-## Keep evidence locally
-
-`build/visual-tests/` holds active and diagnostic runtime bundles. Successful map surveys publish verified compact evidence and release their newly owned temporary runtime directories; failed runs remain available for inspection. `build/visual-test-cache/` holds reusable source snapshots. Gradle `clean` removes build outputs, including diagnostic worlds, tile bytes, screenshots and acceptance files.
-
-Place evidence worth retaining in **`documentation/visualtest/evidence/`**, which is ignored by Git. Keep each investigation in its own directory, retain original run IDs and hashes, and finish active reviews before copying them. See [retention](artifacts.md#retain-an-investigation) for what to preserve. Usage docs belong outside that evidence directory.
-
-## Instruct a future agent
-
-Use a prompt such as:
-
-> Read `documentation/visualtest/README.md` and `documentation/visualtest/agent-workflow.md`. Use the public CLI and check backend compatibility. Investigate [symptom] at [known location/zoom/settings] using a regional Squaremap survey first. Retain compact images and coordinate metadata; keep gaps explicit. Select detailed block diagnostics or coordinate-linked in-game screenshots only when needed to answer a stated question or when requested. Preserve evidence under `documentation/visualtest/evidence/<investigation>/`. Explain each component's outcome and distinguish measured behavior, hypotheses and missing reproduction inputs.
-
-Specify the original seed, zoom, complete preset, game/loader version and reported bounds when known. An unknown historical setup remains unknown; current discovery evidence must not be presented as an exact reproduction.
+Read [world outcomes and retention](worlds.md#outcomes-and-retention) before
+claiming a successful run. Windows pilots and synthetic CI checks are separate
+from still-pending Linux generated-world acceptance; see the
+[validation scope](architecture.md#validation-scope).

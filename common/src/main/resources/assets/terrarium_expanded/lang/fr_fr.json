@@ -19,6 +19,8 @@
   "terrarium_expanded.customize.earth.terrain_base_url": "URL de base du relief",
   "terrarium_expanded.customize.earth.biomes_base_url": "URL de base des biomes",
   "terrarium_expanded.customize.earth.surface_water_base_url": "URL de base des eaux de surface",
+  "terrarium_expanded.customize.earth.coastline_base_url": "URL des côtes OSM",
+  "terrarium_expanded.customize.earth.coastline_base_url.description": "Serveur des côtes OpenStreetMap pour les régions où le littoral est corrigé.",
   "terrarium_expanded.customize.earth.terrain_fixes": "Correctifs du relief",
   "terrarium_expanded.customize.earth.biome_integration": "Intégration des biomes",
   "terrarium_expanded.customize.earth.biome_integration.auto": "Auto",
@@ -45,5 +47,5 @@
   "terrarium_expanded.customize.earth.block_ratio": "Échelle approx. : 1 bloc ~= %1$s",
   "terrarium_expanded.customize.earth.invalid_height_input": "Le Y max des montagnes doit être %1$s-%2$s, le Y min du fond océanique doit être %3$s-%4$s et le niveau de la mer doit rester entre les deux.",
   "terrarium_expanded.customize.earth.invalid_geo_input": "La latitude d'apparition doit être %1$s-%2$s et la longitude d'apparition doit être %3$s-%4$s.",
-  "terrarium_expanded.customize.earth.invalid_url_input": "Veuillez saisir des URL valides pour le relief, les biomes et les eaux de surface."
+  "terrarium_expanded.customize.earth.invalid_url_input": "Veuillez saisir une URL valide pour chaque source de données."
 }

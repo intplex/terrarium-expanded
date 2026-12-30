@@ -174,9 +174,11 @@ class BadTerrainTileRegistryTest {
         BadTerrainTileRegistry.validateStartupRegistry();
 
         assertEquals(0, BadTerrainTileRegistry.memoizedTargetTileCountForTesting());
-        assertEquals(Set.of(8), BadTerrainTileRegistry.sourceZoomsForTargetZoom(9));
-        assertEquals(Set.of(8), BadTerrainTileRegistry.sourceZoomsForTargetZoom(10));
-        assertEquals(Set.of(8), BadTerrainTileRegistry.sourceZoomsForTargetZoom(11));
+        assertEquals(Set.of(6, 7), BadTerrainTileRegistry.sourceZoomsForTargetZoom(8));
+        assertEquals(Set.of(6, 7, 8), BadTerrainTileRegistry.sourceZoomsForTargetZoom(9));
+        assertEquals(Set.of(6, 7, 8), BadTerrainTileRegistry.sourceZoomsForTargetZoom(10));
+        assertEquals(Set.of(6, 7, 8), BadTerrainTileRegistry.sourceZoomsForTargetZoom(11));
+        assertEquals(Set.of(6, 7), BadTerrainTileRegistry.sourceZoomsForTargetZoom(12));
 
         OptionalInt sourceZoom = BadTerrainTileRegistry.sourceZoomFor(9, new TileKey(306, 200));
         assertTrue(sourceZoom.isPresent());
@@ -194,6 +196,136 @@ class BadTerrainTileRegistryTest {
         assertEquals(1, BadTerrainTileRegistry.memoizedTargetTileCountForTesting());
         assertTrue(BadTerrainTileRegistry.sourceZoomFor(9, new TileKey(0, 0)).isEmpty());
         assertEquals(1, BadTerrainTileRegistry.memoizedTargetTileCountForTesting());
+    }
+
+    @Test
+    void arcticOverrideSupportsAllWorldScalesAndSurvivesCacheReload(@TempDir Path tempDir) throws IOException {
+        BadTerrainTileRegistry.initialize(prepareGameDir(tempDir));
+        for (int zoom = 8; zoom <= 12; zoom++) {
+            var point = EarthGenConfig.geoToBlock(73.0, -98.0, zoom).orElseThrow();
+            TileKey tile = EarthGenConfig.projectBlockToTerrainTile(point.x(), point.z(), zoom).orElseThrow().tileKey();
+            assertEquals(7, BadTerrainTileRegistry.sourceZoomFor(zoom, tile).orElseThrow());
+            assertEquals(6, BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, point.x(), point.z()).orElseThrow());
+        }
+        BadTerrainTileRegistry.flushCacheForTesting();
+        BadTerrainTileRegistry.resetForTesting();
+        BadTerrainTileRegistry.initialize(prepareGameDir(tempDir));
+        BadTerrainTileRegistry.validateStartupRegistry();
+        assertEquals(5, BadTerrainTileRegistry.memoizedTargetTileCountForTesting());
+        var point = EarthGenConfig.geoToBlock(73.0, -98.0, 8).orElseThrow();
+        TileKey tile = EarthGenConfig.projectBlockToTerrainTile(point.x(), point.z(), 8).orElseThrow().tileKey();
+        assertEquals(7, BadTerrainTileRegistry.sourceZoomFor(8, tile).orElseThrow());
+        assertEquals(6, BadTerrainTileRegistry.coastlineSourceZoomFor(8, point.x(), point.z()).orElseThrow());
+    }
+
+    @Test
+    void arcticOffshoreCoverageIncludesPlateausAndBothSidesOfFormerClipEdges(@TempDir Path tempDir) throws IOException {
+        BadTerrainTileRegistry.initialize(prepareGameDir(tempDir));
+        int[][] centers = {{-13308, -29503}, {-11787, -26759}, {-12459, -25504}};
+        for (int zoom = 8; zoom <= 12; zoom++) {
+            int scale = 1 << (zoom - 8);
+            for (int[] center : centers) for (int dz = -256; dz <= 256; dz += 64) {
+                for (int dx = -256; dx <= 256; dx += 64) {
+                    int x = (center[0] + dx) * scale, z = (center[1] + dz) * scale;
+                    assertEquals(6, BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, x, z).orElseThrow(),
+                        "Offshore coverage must not stop at a former hand-traced edge: zoom=" + zoom + " x=" + x + " z=" + z);
+                }
+            }
+        }
+    }
+
+    @Test
+    void arcticEnvelopeKeepsExplicitOuterLimitsAndOtherBathymetryRules(@TempDir Path tempDir) throws IOException {
+        BadTerrainTileRegistry.initialize(prepareGameDir(tempDir));
+        double[][] inside = {{75, -144.9}, {75, -45.1}, {75, -44.9}, {65.1, -90}, {85, -90}, {73, -98},
+            {59.8, -43.9}, {64, -51.7}, {70.5, -22}, {75, -11.3}, {83.6, -32},
+            {83.10, -74.23}, {80.638, -66.823}}; // Ward Hunt and Franklin islands remain mask-controlled.
+        double[][] outside = {{75, -145.1}, {75, -11.2}, {64.9, -90}, {85.051, -90}, {45, -62},
+            {58.9, -44}, {65.5, -24.5}, {66.5, -22}, {62, -61}};
+        for (int zoom = 8; zoom <= 12; zoom++) {
+            // The old 45°W boundary split two adjacent ice-sheet columns at zoom 8.
+            int scale = 1 << (zoom - 8);
+            for (int x : new int[]{-8192 * scale - 1, -8192 * scale}) {
+                assertEquals(6, BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, x, -22784 * scale).orElseThrow());
+            }
+            for (double[] coordinates : inside) {
+                var point = EarthGenConfig.geoToBlock(coordinates[0], coordinates[1], zoom).orElseThrow();
+                assertEquals(6, BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, point.x(), point.z()).orElseThrow());
+            }
+            for (double[] coordinates : outside) {
+                var point = EarthGenConfig.geoToBlock(coordinates[0], coordinates[1], zoom).orElseThrow();
+                assertTrue(BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, point.x(), point.z()).isEmpty());
+            }
+        }
+        assertEquals(8, BadTerrainTileRegistry.sourceZoomFor(9, new TileKey(306, 200)).orElseThrow());
+        var eastCoast = EarthGenConfig.geoToBlock(45.5, -62.0, 8).orElseThrow();
+        TileKey tile = EarthGenConfig.projectBlockToTerrainTile(eastCoast.x(), eastCoast.z(), 8).orElseThrow().tileKey();
+        assertEquals(7, BadTerrainTileRegistry.sourceZoomFor(8, tile).orElseThrow());
+    }
+
+    @Test
+    void externalZoomSevenRuleOverridesBundledZoomEightInRuntimeIndex(@TempDir Path tempDir) throws IOException {
+        Path gameDir = prepareGameDir(tempDir);
+        Files.writeString(
+            gameDir.resolve("config").resolve(BadTerrainTileRegistry.EXTERNAL_CONFIG_FILE_NAME),
+            featureCollection(polygonFeature(7, 9, 9, tilePolygonCoordinates(9, 306, 200))),
+            StandardCharsets.UTF_8
+        );
+        BadTerrainTileRegistry.initialize(gameDir);
+        assertEquals(7, BadTerrainTileRegistry.sourceZoomFor(9, new TileKey(306, 200)).orElseThrow());
+    }
+
+    @Test
+    void sourceZoomSixDoesNotPermitUnsupportedWorldZoomsOrUnverifiedSources() {
+        assertThrows(IllegalStateException.class, () -> BadTerrainTileRegistry.parseMappingsGeoJson(
+            new StringReader(featureCollection(polygonFeature(5, 8, 8, tilePolygonCoordinates(8, 59, 50))))
+        ));
+        assertThrows(IllegalStateException.class, () -> BadTerrainTileRegistry.parseMappingsGeoJson(
+            new StringReader(featureCollection(polygonFeature(7, 7, 8, tilePolygonCoordinates(8, 59, 50))))
+        ));
+        assertThrows(IllegalArgumentException.class, () -> EarthGenConfig.validateZoom(7));
+    }
+
+    @Test
+    void coastlineUsesExactFootprintAndConfiguredZoomWithoutChangingTileDefaults(@TempDir Path tempDir) throws IOException {
+        Path gameDir = prepareGameDir(tempDir);
+        String feature = namedFeature("osm_coastline", "{\"source_zoom\":7,\"min_target_zoom\":9,\"max_target_zoom\":9}");
+        Files.writeString(gameDir.resolve("config").resolve(BadTerrainTileRegistry.EXTERNAL_CONFIG_FILE_NAME),
+            featureCollection(feature));
+        BadTerrainTileRegistry.initialize(gameDir);
+        int x = 306 * 256 - EarthGenConfig.halfSpanForZoom(9);
+        int z = 200 * 256 - EarthGenConfig.halfSpanForZoom(9);
+        assertEquals(7, BadTerrainTileRegistry.coastlineSourceZoomFor(9, x + 128, z + 128).orElseThrow());
+        assertTrue(BadTerrainTileRegistry.coastlineSourceZoomFor(9, x + 5, z + 128).isEmpty());
+        assertEquals(8, BadTerrainTileRegistry.sourceZoomFor(9, new TileKey(306, 200)).orElseThrow());
+        assertTrue(BadTerrainTileRegistry.coastlineSourceZoomFor(10, (x + 128) * 2, (z + 128) * 2).isEmpty());
+        assertThrows(IllegalStateException.class, () -> BadTerrainTileRegistry.parseMappingsGeoJson(
+            new StringReader(featureCollection(feature.replace("osm_coastline", "unrecognized")))));
+    }
+
+    @Test
+    void resolverSettingsAreValidatedWithoutMixingFlatFields() {
+        for (String resolver : new String[] {"bathymetry", "osm_coastline"}) {
+            for (String invalid : new String[] {
+                "null", "[]", "{}", "{\"source_zoom\":7,\"min_target_zoom\":null}",
+                "{\"source_zoom\":6,\"wrong_field\":true}", "{\"source_zoom\":\"6\"}",
+                "{\"source_zoom\":7.5}", "{\"source_zoom\":5}", "{\"source_zoom\":9,\"min_target_zoom\":8}",
+                "{\"source_zoom\":6,\"min_target_zoom\":11,\"max_target_zoom\":9}"
+            }) {
+                String json = featureCollection(namedFeature(resolver, invalid));
+                assertThrows(IllegalStateException.class, () -> BadTerrainTileRegistry.parseMappingsGeoJson(new StringReader(json)), json);
+            }
+            String mixed = featureCollection(namedFeature(resolver, "{\"source_zoom\":7},\"source_zoom\":8"));
+            assertThrows(IllegalStateException.class, () -> BadTerrainTileRegistry.parseMappingsGeoJson(new StringReader(mixed)));
+        }
+        String valid = featureCollection(namedFeature("bathymetry", "{\"source_zoom\":6}"));
+        assertEquals(6, BadTerrainTileRegistry.parseMappingsGeoJson(new StringReader(valid))
+            .get(new BadTerrainTileRegistry.TargetTile(9, new TileKey(306, 200))));
+    }
+
+    private static String namedFeature(String resolver, String settings) {
+        return polygonFeature(7, 9, 9, tilePolygonCoordinates(9, 306, 200)).replace(
+            propertiesJson(7, 9, 9), "\"resolver\":\"" + resolver + "\",\"settings\":" + settings);
     }
 
     @Test

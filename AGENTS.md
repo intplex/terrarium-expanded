@@ -1,21 +1,19 @@
 # Visual terrain testing
 
-When a task involves generating Earth worlds, squaremap views, Minecraft screenshots,
-terrain investigations, or visual regressions, read
-[the visual-testing guide](documentation/visualtest/README.md) and
-[the agent workflow](documentation/visualtest/agent-workflow.md) before running tools.
+When generating Earth worlds, maps, Minecraft screenshots or investigating
+terrain, first read [the usage guide](documentation/visualtest/README.md) and
+[agent workflow](documentation/visualtest/agent-workflow.md).
 
-Use `python scripts/visualtest/cli.py --help` to discover the public commands:
-`run`, `status`, `capture`, `finish`, `analyze`, `survey`, `export`, `check` and `probe`.
-For large areas, read [the survey guide](documentation/visualtest/surveys.md).
-Plan coverage and workload before executing a bounded resumable tile batch.
-Prefer compact Squaremap surveys for regional visual inspection. Initial in-game
-screenshots are opt-in; request them only for a stated investigation need or an
-explicit user request. Use full diagnostics for selected suspicious locations.
-The [script map](scripts/visualtest/README.md) describes private backends for
-framework maintenance; routine investigation should not depend on their filenames.
+Use the repository `.venv` and `python scripts/visualtest/cli.py --help` for the
+public interface. Start terrain discovery with production previews; use
+[Squaremap surveys](documentation/visualtest/surveys.md) for actual generated
+regional appearance. Plan coverage and cost before a bounded resumable batch.
+Select small verification probes for block questions. This Minecraft 1.21.1
+branch supports the dedicated server only. It cannot capture in-game views.
 
-Check the framework's compatibility status for the current checkout. A disabled or
-unsupported framework is not a passing test and must not be forced onto another
-Minecraft version. Keep player saves and existing evidence intact. Put local evidence
-under `documentation/visualtest/evidence/`; its contents are gitignored.
+Check backend compatibility before runtime work. Disabled/unsupported checks
+have not passed and must not be forced onto another Minecraft version. Preserve
+player saves and existing evidence. Keep local results under gitignored
+`documentation/visualtest/evidence/`. Consult
+[architecture and maintenance](documentation/visualtest/architecture.md) for
+sampling contracts, ownership, runtime isolation and checks.

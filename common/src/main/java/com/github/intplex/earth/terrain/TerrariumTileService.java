@@ -32,11 +32,13 @@ public final class TerrariumTileService extends AbstractRasterTileService<Terrar
                     config.executor(),
                     config.downloader()::fetch,
                     TerrariumTileService::decodeTile,
-                    key -> RemotePngTileStore.isValidEarthTile(key, config.zoom()),
+                    key -> key.x() >= 0 && key.x() < TerrainSourceZoom.tileCount(config.zoom())
+                        && key.y() >= 0 && key.y() < TerrainSourceZoom.tileCount(config.zoom()),
                     config.memoryCacheMaxWeightBytes(),
                     config.memoryCacheTtlSeconds(),
                     config.prefetchRadius()
-                )
+                ),
+                SourceInputObservation.descriptor("terrarium", config.downloader().providerIdentity(), config.zoom())
             ),
             config.ownsExecutor()
         );
@@ -79,7 +81,7 @@ public final class TerrariumTileService extends AbstractRasterTileService<Terrar
         ExecutorService executor,
         boolean ownsExecutor
     ) {
-        int validatedZoom = EarthGenConfig.validateZoom(zoom);
+        int validatedZoom = TerrainSourceZoom.validate(zoom);
         return new TerrariumTileService(
             new Config(
                 gameDir.resolve(Path.of("cache", "terrarium_expanded", "terrarium", Integer.toString(validatedZoom))),
@@ -121,7 +123,7 @@ public final class TerrariumTileService extends AbstractRasterTileService<Terrar
                 throw new IllegalStateException("Terrarium tile " + key + " was not a valid PNG image");
             }
             String sourceHash = null;
-            if (TerrainSampleProvenance.enabled()) {
+            if (TerrainSampleProvenance.enabled() || SourceInputObservation.enabled()) {
                 sourceHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
             }
             return new TerrariumTile(key, image, sourceHash);
@@ -137,7 +139,7 @@ public final class TerrariumTileService extends AbstractRasterTileService<Terrar
     }
 
     static URI buildTileUri(String baseUrl, TileKey key, int zoom) {
-        int validatedZoom = EarthGenConfig.validateZoom(zoom);
+        int validatedZoom = TerrainSourceZoom.validate(zoom);
         String normalizedBaseUrl = normalizeBaseUrl(baseUrl);
         return URI.create(normalizedBaseUrl + "/" + validatedZoom + "/" + key.x() + "/" + key.y() + ".png");
     }
@@ -170,7 +172,7 @@ public final class TerrariumTileService extends AbstractRasterTileService<Terrar
             memoryCacheMaxWeightBytes = Math.max(1L, memoryCacheMaxWeightBytes);
             memoryCacheTtlSeconds = Math.max(0, memoryCacheTtlSeconds);
             prefetchRadius = Math.max(0, prefetchRadius);
-            zoom = EarthGenConfig.validateZoom(zoom);
+            zoom = TerrainSourceZoom.validate(zoom);
         }
 
         Config(
@@ -217,18 +219,21 @@ public final class TerrariumTileService extends AbstractRasterTileService<Terrar
 
     interface TileDownloader {
         byte[] fetch(TileKey key) throws IOException;
+        default String providerIdentity() { return "unavailable"; }
     }
 
     static final class HttpTileDownloader implements TileDownloader {
         private final RemotePngTileStore.HttpTileFetcher fetcher;
+        private final String provider;
 
         HttpTileDownloader(int zoom) {
             this(DEFAULT_BASE_URL, zoom);
         }
 
         HttpTileDownloader(String baseUrl, int zoom) {
-            int validatedZoom = EarthGenConfig.validateZoom(zoom);
+            int validatedZoom = TerrainSourceZoom.validate(zoom);
             String normalizedBaseUrl = normalizeBaseUrl(baseUrl);
+            this.provider = normalizedBaseUrl;
             this.fetcher = new RemotePngTileStore.HttpTileFetcher(
                 key -> buildTileUri(normalizedBaseUrl, key, validatedZoom),
                 RemotePngTileStore.HttpFetchConfig.defaults()
@@ -239,5 +244,7 @@ public final class TerrariumTileService extends AbstractRasterTileService<Terrar
         public byte[] fetch(TileKey key) throws IOException {
             return fetcher.fetch(key);
         }
+
+        @Override public String providerIdentity() { return provider; }
     }
 }

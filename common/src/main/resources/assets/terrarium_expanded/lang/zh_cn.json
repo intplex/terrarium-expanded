@@ -19,6 +19,8 @@
   "terrarium_expanded.customize.earth.terrain_base_url": "地形基础 URL",
   "terrarium_expanded.customize.earth.biomes_base_url": "生物群系基础 URL",
   "terrarium_expanded.customize.earth.surface_water_base_url": "地表水基础 URL",
+  "terrarium_expanded.customize.earth.coastline_base_url": "OSM 海岸线基础 URL",
+  "terrarium_expanded.customize.earth.coastline_base_url.description": "在启用海岸线修复的区域使用的 OpenStreetMap 海岸线数据服务器。",
   "terrarium_expanded.customize.earth.terrain_fixes": "地形修正",
   "terrarium_expanded.customize.earth.biome_integration": "生物群系集成",
   "terrarium_expanded.customize.earth.biome_integration.auto": "自动",
@@ -45,5 +47,5 @@
   "terrarium_expanded.customize.earth.block_ratio": "大致比例：1 方块 ~= %1$s",
   "terrarium_expanded.customize.earth.invalid_height_input": "山地最高 Y 必须为 %1$s-%2$s，海底最低 Y 必须为 %3$s-%4$s，海平面必须位于两者之间。",
   "terrarium_expanded.customize.earth.invalid_geo_input": "出生纬度必须为 %1$s-%2$s，出生经度必须为 %3$s-%4$s。",
-  "terrarium_expanded.customize.earth.invalid_url_input": "请输入有效的地形、生物群系和地表水 URL。"
+  "terrarium_expanded.customize.earth.invalid_url_input": "请为每个数据源输入有效的 URL。"
 }

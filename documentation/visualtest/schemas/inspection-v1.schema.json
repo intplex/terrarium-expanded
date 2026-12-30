@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:terrarium-expanded:visualtest:inspection:v1",
+  "title": "Visualtest offline inspection response v1",
+  "description": "Preserve integer coordinates and decimal-string seeds. Runtime receipt, grid, comparator and support validation also applies.",
+  "oneOf": [{ "$ref": "#/$defs/error" }, { "$ref": "#/$defs/finding" }],
+  "$defs": {
+    "coordinate": { "type": "integer", "minimum": -9223372036854775808, "maximum": 9223372036854775807 },
+    "point": {
+      "type": "object", "required": ["x", "z"], "additionalProperties": false,
+      "properties": { "x": { "$ref": "#/$defs/coordinate" }, "z": { "$ref": "#/$defs/coordinate" } }
+    },
+    "bounds": {
+      "type": "object", "required": ["minX", "minZ", "maxXExclusive", "maxZExclusive"], "additionalProperties": false,
+      "description": "Increasing half-open block bounds, X east and Z south.",
+      "properties": {
+        "minX": { "$ref": "#/$defs/coordinate" }, "minZ": { "$ref": "#/$defs/coordinate" },
+        "maxXExclusive": { "$ref": "#/$defs/coordinate" }, "maxZExclusive": { "$ref": "#/$defs/coordinate" }
+      }
+    },
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "reference": {
+      "type": "object", "required": ["path", "sha256"],
+      "properties": { "path": { "type": "string", "minLength": 1 }, "sha256": { "$ref": "#/$defs/sha256" } }
+    },
+    "parent": {
+      "type": "object", "required": ["id", "kind", "path", "indexSha256"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 }, "kind": { "type": "string", "minLength": 1 },
+        "path": { "type": "string", "minLength": 1 }, "indexSha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "fields": { "type": "object", "additionalProperties": { "type": ["number", "string", "boolean", "null"] } },
+    "validity": { "type": "object", "additionalProperties": { "enum": ["valid", "unobserved", "inapplicable", "unavailable"] } },
+    "reasons": { "type": "object", "additionalProperties": { "type": "string" } },
+    "cell": {
+      "type": "object", "required": ["column", "row", "blockBounds"],
+      "properties": {
+        "column": { "type": "integer", "minimum": 0 }, "row": { "type": "integer", "minimum": 0 },
+        "blockBounds": { "$ref": "#/$defs/bounds" }
+      }
+    },
+    "sampleRecord": {
+      "type": "object", "required": ["cell", "sampled", "fields", "validity", "missingReasons", "status", "evidence"],
+      "properties": {
+        "cell": { "$ref": "#/$defs/cell" },
+        "sampled": { "oneOf": [{ "$ref": "#/$defs/point" }, { "type": "null" }] },
+        "requested": { "$ref": "#/$defs/point" }, "exact": { "type": "boolean" },
+        "fields": { "$ref": "#/$defs/fields" }, "validity": { "$ref": "#/$defs/validity" },
+        "missingReasons": { "$ref": "#/$defs/reasons" }, "status": { "enum": ["observed", "missing"] },
+        "evidence": { "type": "array", "items": { "$ref": "#/$defs/reference" } },
+        "worldId": { "type": ["string", "null"] }, "phase": { "type": "string" },
+        "recordType": { "enum": ["cave-path", "structure-start", "fluid-interval", "water-placement", "aquifer-observation", "vegetation-observation", "model-parity", "placement-difference"] },
+        "clock": { "type": "object", "description": "An explicitly unknown parity clock is null; verification observations require measured integer clocks.", "additionalProperties": { "type": ["integer", "null"], "minimum": 0 } }, "details": { "type": "object" }
+      }
+    },
+    "followup": {
+      "type": "object", "required": ["blockBounds", "sample", "queryArgv", "executesAutomatically", "nextStep"],
+      "properties": {
+        "blockBounds": { "$ref": "#/$defs/bounds" }, "sample": { "$ref": "#/$defs/point" },
+        "queryArgv": { "type": "array", "items": { "type": "string" } }, "executesAutomatically": { "const": false },
+        "nextStep": { "enum": ["finer-sampling-first", "explicit-verification"] },
+        "blocksPerPixel": { "const": 1 }, "integrationStatus": { "const": "available" },
+        "verificationArguments": { "type": "array", "items": { "type": "string" } }, "explanation": { "type": "string" }
+      }
+    },
+    "rankRecord": {
+      "type": "object", "required": ["id", "rankKind", "rank", "sampled", "blockBounds", "score", "units", "sampleCount", "blocksPerPixel", "observations", "evidence", "suggestedFollowup"],
+      "properties": {
+        "id": { "type": "string" }, "rank": { "type": "integer", "minimum": 1 },
+        "rankKind": { "enum": ["height-step", "water-plateau", "ocean-boundary", "bed-shift", "ocean-flip", "water-gain", "water-loss", "biome-transition"] },
+        "sampled": { "$ref": "#/$defs/point" }, "blockBounds": { "$ref": "#/$defs/bounds" },
+        "score": { "type": "number", "minimum": 0 }, "units": { "enum": ["samples", "block Y"] },
+        "sampleCount": { "type": "integer", "minimum": 1 }, "blocksPerPixel": { "enum": [1, 2, 4, 8, 16, 32, 64] },
+        "denominatorSamples": { "type": "integer", "minimum": 0 }, "denominatorPairs": { "type": "integer", "minimum": 0 },
+        "observations": { "type": "object" }, "evidence": { "type": "array", "maxItems": 16, "items": { "$ref": "#/$defs/reference" } },
+        "suggestedFollowup": { "$ref": "#/$defs/followup" }
+      },
+      "oneOf": [{ "required": ["denominatorSamples"] }, { "required": ["denominatorPairs"] }]
+    },
+    "metric": {
+      "type": "object", "required": ["value", "units", "supportSamples", "minimumSamples"],
+      "properties": {
+        "value": { "type": ["number", "null"] }, "units": { "type": "string" },
+        "supportSamples": { "type": "integer", "minimum": 0 }, "minimumSamples": { "type": "integer", "minimum": 1 }, "supported": { "type": "boolean" }
+      }
+    },
+    "query": {
+      "type": "object", "required": ["kind", "requested", "fields", "limit", "probe", "clippedBlockBounds", "metricScope", "arguments"],
+      "properties": {
+        "kind": { "enum": ["summary", "point", "transect", "rectangle", "ranked"] }, "requested": { "type": "object" },
+        "fields": { "type": ["array", "null"], "maxItems": 32, "uniqueItems": true, "items": { "type": "string" } },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 1000 }, "probe": { "type": ["string", "null"] },
+        "clippedBlockBounds": { "oneOf": [{ "$ref": "#/$defs/bounds" }, { "type": "null" }] },
+        "metricScope": { "enum": ["returned-page", "selected-rank-population"] }, "arguments": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "evaluation": {
+      "type": "object", "required": ["status", "description", "checks"],
+      "properties": {
+        "status": { "enum": ["not_requested", "passed", "incomplete", "failed"] }, "description": { "type": "string" },
+        "checks": {
+          "type": "array", "maxItems": 64,
+          "items": {
+            "type": "object", "required": ["id", "metric", "explanation", "observed", "status", "reason", "supportSamples"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,79}$" }, "metric": { "type": "string" },
+              "units": { "type": "string" }, "minSamples": { "type": "integer", "minimum": 1, "maximum": 16777216 },
+              "min": { "type": "number" }, "max": { "type": "number" }, "explanation": { "type": "string", "minLength": 1 },
+              "observed": { "type": ["number", "null"] }, "status": { "enum": ["passed", "failed", "unavailable"] },
+              "reason": { "type": "string" }, "supportSamples": { "type": "integer", "minimum": 0 }
+            },
+            "anyOf": [{ "required": ["min"] }, { "required": ["max"] }]
+          }
+        }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["schemaVersion", "kind", "status", "phase", "parent", "inputHashes", "parentOutcomes", "query", "requested", "clippedBlockBounds", "grid", "blocksPerPixel", "coverage", "availableFields", "units", "records", "returnedRecords", "availableMetrics", "expectationEvaluation", "continuation", "worldCreated", "networkAccessed", "exitCode"],
+      "properties": {
+        "schemaVersion": { "const": 1 }, "kind": { "enum": ["summary", "point", "transect", "rectangle", "ranked"] },
+        "status": { "enum": ["observed", "passed", "failed", "incomplete"] },
+        "phase": { "type": "string", "minLength": 1, "maxLength": 128, "description": "Preview/comparison or result-family phase on a summary; an observed point preserves its supporting record's precise evidence phase." },
+        "parent": { "$ref": "#/$defs/parent" },
+        "inputHashes": { "type": "object", "properties": { "seed": { "type": "string", "pattern": "^-?[0-9]+$" } } },
+        "parentOutcomes": { "type": "object" }, "query": { "$ref": "#/$defs/query" }, "requested": { "type": "object" },
+        "clippedBlockBounds": { "oneOf": [{ "$ref": "#/$defs/bounds" }, { "type": "null" }] },
+        "grid": {
+          "type": "object", "required": ["blockBounds", "width", "height", "blocksPerPixel", "anchorX", "anchorZ", "sampleRule", "rowOrder"],
+          "properties": {
+            "blockBounds": { "$ref": "#/$defs/bounds" }, "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 },
+            "blocksPerPixel": { "enum": [1, 2, 4, 8, 16, 32, 64] }, "anchorX": { "$ref": "#/$defs/coordinate" }, "anchorZ": { "$ref": "#/$defs/coordinate" },
+            "sampleRule": { "const": "clamped-cell-centre-v1" }, "rowOrder": { "const": "z-south-x-east" }
+          }
+        },
+        "blocksPerPixel": { "enum": [1, 2, 4, 8, 16, 32, 64] }, "coverage": { "type": "object" },
+        "availableFields": { "type": "object", "additionalProperties": { "type": "object" } }, "units": { "type": "object", "additionalProperties": { "type": "string" } },
+        "records": { "type": "array", "maxItems": 1000, "items": { "oneOf": [{ "$ref": "#/$defs/sampleRecord" }, { "$ref": "#/$defs/rankRecord" }] } },
+        "returnedRecords": { "type": "integer", "minimum": 0, "maximum": 1000 },
+        "availableMetrics": { "type": "object", "additionalProperties": { "$ref": "#/$defs/metric" } }, "expectationEvaluation": { "$ref": "#/$defs/evaluation" },
+        "continuation": { "type": ["string", "null"], "maxLength": 4096 },
+        "availableRanks": { "type": "array", "uniqueItems": true, "items": { "type": "string" } }, "queryCoverage": { "type": "object" },
+        "sampled": { "oneOf": [{ "$ref": "#/$defs/point" }, { "type": "null" }] }, "exact": { "type": "boolean" },
+        "fields": { "$ref": "#/$defs/fields" }, "validity": { "$ref": "#/$defs/validity" }, "missingReasons": { "$ref": "#/$defs/reasons" },
+        "probe": { "type": "object" }, "artifacts": { "type": "object", "additionalProperties": { "type": "string" } },
+        "worldCreated": { "const": false }, "networkAccessed": { "const": false }, "exitCode": { "enum": [0, 2, 3] }
+      }
+    },
+    "error": {
+      "type": "object", "required": ["schemaVersion", "kind", "status", "error", "exitCode"], "additionalProperties": false,
+      "properties": { "schemaVersion": { "const": 1 }, "kind": { "const": "error" }, "status": { "const": "invalid" }, "error": { "type": "string" }, "exitCode": { "const": 1 } }
+    }
+  }
+}

@@ -7,6 +7,7 @@ import com.mojang.serialization.codecs.RecordCodecBuilder;
 import java.net.URI;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 
 public record EarthGenerationProfile(
     int zoom,
@@ -18,6 +19,7 @@ public record EarthGenerationProfile(
     String terrainBaseUrl,
     String biomesBaseUrl,
     String surfaceWaterBaseUrl,
+    String coastlineBaseUrl,
     String terrainFixes,
     EarthWorldgenToggles worldgenToggles,
     boolean worldBorder,
@@ -28,9 +30,12 @@ public record EarthGenerationProfile(
     public static final String DEFAULT_TERRAIN_BASE_URL = "https://elevation-tiles-prod.s3.amazonaws.com/terrarium";
     public static final String DEFAULT_BIOMES_BASE_URL = "https://d127t6piqu53ls.cloudfront.net/tiles-reduced";
     public static final String DEFAULT_SURFACE_WATER_BASE_URL = "https://storage.googleapis.com/global-surface-water/tiles2021/seasonality";
+    public static final String DEFAULT_COASTLINE_BASE_URL = "https://d127t6piqu53ls.cloudfront.net/osm-coastlines/v1";
     public static final double DEFAULT_SPAWN_LATITUDE = 0.442221;
     public static final double DEFAULT_SPAWN_LONGITUDE = 33.150150;
     public static final String TERRAIN_FIXES_NONE = "none";
+    public static final String TERRAIN_FIXES_ISOLATED_COLUMNS = "isolated_columns";
+    public static final String DEFAULT_TERRAIN_FIXES = TERRAIN_FIXES_ISOLATED_COLUMNS;
     private static final EarthGenerationProfile DEFAULT = new EarthGenerationProfile(
         EarthGenConfig.DEFAULT_ZOOM,
         EarthGenConfig.DEFAULT_MAX_MOUNTAIN_Y,
@@ -41,7 +46,7 @@ public record EarthGenerationProfile(
         DEFAULT_TERRAIN_BASE_URL,
         DEFAULT_BIOMES_BASE_URL,
         DEFAULT_SURFACE_WATER_BASE_URL,
-        TERRAIN_FIXES_NONE,
+        DEFAULT_TERRAIN_FIXES,
         EarthWorldgenToggles.defaults(),
         false,
         DEFAULT_SPAWN_LATITUDE,
@@ -62,7 +67,11 @@ public record EarthGenerationProfile(
         Codec.STRING.optionalFieldOf("terrain_base_url", DEFAULT_TERRAIN_BASE_URL).forGetter(EarthGenerationProfile::terrainBaseUrl),
         Codec.STRING.optionalFieldOf("biomes_base_url", DEFAULT_BIOMES_BASE_URL).forGetter(EarthGenerationProfile::biomesBaseUrl),
         Codec.STRING.optionalFieldOf("surface_water_base_url", DEFAULT_SURFACE_WATER_BASE_URL).forGetter(EarthGenerationProfile::surfaceWaterBaseUrl),
-        Codec.STRING.optionalFieldOf("terrain_fixes", TERRAIN_FIXES_NONE).forGetter(EarthGenerationProfile::terrainFixes),
+        // Older worlds have no coastline URL. Save the resolved source with the world.
+        Codec.STRING.optionalFieldOf("coastline_base_url")
+            .xmap(value -> value.orElse(DEFAULT_COASTLINE_BASE_URL), Optional::of)
+            .forGetter(EarthGenerationProfile::coastlineBaseUrl),
+        Codec.STRING.optionalFieldOf("terrain_fixes", DEFAULT_TERRAIN_FIXES).forGetter(EarthGenerationProfile::terrainFixes),
         Codec.BOOL.optionalFieldOf("world_border", false).forGetter(EarthGenerationProfile::worldBorder),
         Codec.doubleRange(-EarthGenConfig.MAX_MERCATOR_LATITUDE, EarthGenConfig.MAX_MERCATOR_LATITUDE)
             .optionalFieldOf("spawn_latitude", DEFAULT_SPAWN_LATITUDE).forGetter(EarthGenerationProfile::spawnLatitude),
@@ -71,9 +80,21 @@ public record EarthGenerationProfile(
         EarthWorldgenToggles.CODEC.codec().optionalFieldOf("generation", EarthWorldgenToggles.defaults())
             .forGetter(EarthGenerationProfile::worldgenToggles),
         InlandWaterSettings.WORLDGEN_CODEC.forGetter(EarthGenerationProfile::inlandWater)
-    ).apply(instance, (zoom, mountain, floor, sea, modes, terrainUrl, biomesUrl, waterUrl, fixes, border, latitude, longitude, generation, water) ->
+    ).apply(instance, (zoom, mountain, floor, sea, modes, terrainUrl, biomesUrl, waterUrl, coastlineUrl, fixes, border, latitude, longitude, generation, water) ->
         new EarthGenerationProfile(zoom, mountain, floor, sea, modes.belowSea(), modes.aboveSea(), terrainUrl, biomesUrl,
-            waterUrl, fixes, generation, border, latitude, longitude, water)));
+            waterUrl, coastlineUrl, fixes, generation, border, latitude, longitude, water)));
+
+    public EarthGenerationProfile(
+        int zoom, int maxMountainY, int oceanFloorY, int seaLevel,
+        TerrainHeightMode belowSeaHeightMode, TerrainHeightMode aboveSeaHeightMode,
+        String terrainBaseUrl, String biomesBaseUrl, String surfaceWaterBaseUrl,
+        String terrainFixes, EarthWorldgenToggles worldgenToggles, boolean worldBorder,
+        double spawnLatitude, double spawnLongitude, InlandWaterSettings inlandWater
+    ) {
+        this(zoom, maxMountainY, oceanFloorY, seaLevel, belowSeaHeightMode, aboveSeaHeightMode,
+            terrainBaseUrl, biomesBaseUrl, surfaceWaterBaseUrl, DEFAULT_COASTLINE_BASE_URL, terrainFixes,
+            worldgenToggles, worldBorder, spawnLatitude, spawnLongitude, inlandWater);
+    }
 
     public EarthGenerationProfile(
         int zoom, int maxMountainY, int oceanFloorY, int seaLevel,
@@ -102,7 +123,7 @@ public record EarthGenerationProfile(
             DEFAULT_TERRAIN_BASE_URL,
             DEFAULT_BIOMES_BASE_URL,
             DEFAULT_SURFACE_WATER_BASE_URL,
-            TERRAIN_FIXES_NONE,
+            DEFAULT_TERRAIN_FIXES,
             EarthWorldgenToggles.defaults(),
             false,
             DEFAULT_SPAWN_LATITUDE,
@@ -212,6 +233,7 @@ public record EarthGenerationProfile(
         terrainBaseUrl = normalizeUrl(terrainBaseUrl, "terrain_base_url");
         biomesBaseUrl = normalizeUrl(biomesBaseUrl, "biomes_base_url");
         surfaceWaterBaseUrl = normalizeUrl(surfaceWaterBaseUrl, "surface_water_base_url");
+        coastlineBaseUrl = OsmCoastlineResolver.normalizeBaseUrl(coastlineBaseUrl);
         terrainFixes = normalizeTerrainFixes(terrainFixes);
         worldgenToggles = worldgenToggles == null ? EarthWorldgenToggles.defaults() : worldgenToggles;
         inlandWater = Objects.requireNonNull(inlandWater, "inlandWater");
@@ -245,6 +267,7 @@ public record EarthGenerationProfile(
             terrainBaseUrl,
             biomesBaseUrl,
             surfaceWaterBaseUrl,
+            coastlineBaseUrl,
             terrainFixes,
             worldgenToggles,
             worldBorder,
@@ -274,7 +297,10 @@ public record EarthGenerationProfile(
         if (raw == null || raw.isBlank()) {
             return TERRAIN_FIXES_NONE;
         }
-        return raw.trim().toLowerCase(Locale.ROOT);
+        String normalized = raw.trim().toLowerCase(Locale.ROOT);
+        // Older presets accepted arbitrary reserved selections without applying
+        // a fix. Keep those presets loadable and preserve their no-fix behavior.
+        return TERRAIN_FIXES_ISOLATED_COLUMNS.equals(normalized) ? TERRAIN_FIXES_ISOLATED_COLUMNS : TERRAIN_FIXES_NONE;
     }
 
     private static double validateSpawnLatitude(double latitude) {

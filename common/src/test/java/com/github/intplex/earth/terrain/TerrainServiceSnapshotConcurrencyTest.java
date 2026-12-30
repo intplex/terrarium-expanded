@@ -30,7 +30,8 @@ class TerrainServiceSnapshotConcurrencyTest {
         IllegalStateException failure = new IllegalStateException("temporary elevation outage");
         TerrainChunkSnapshot snapshot = new TerrainChunkSnapshot(
             0, 0, new long[4], new short[256], new short[256], new short[256],
-            new long[4], new long[4], new byte[256], new float[256], new float[256], new float[256]
+            new long[4], new long[4], new long[4], new byte[256], new float[256], new float[256], new float[256],
+            true, true, new long[4], new long[4]
         );
         TerrainService.ChunkSnapshotBuilder retryBuilder = (x, z) -> {
             retryBuilds.incrementAndGet();

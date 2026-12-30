@@ -2,6 +2,8 @@ package com.github.intplex.earth.biome;
 
 import dev.architectury.platform.Platform;
 import dev.architectury.platform.Mod;
+import com.github.intplex.earth.terrain.SourceInputObservation;
+import java.io.ByteArrayInputStream;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -37,6 +39,8 @@ public final class EcoregionBiomeMappings {
         List.of(BiomeProvider.REGIONS_UNEXPLORED, BiomeProvider.BIOMES_O_PLENTY, BiomeProvider.NATURES_SPIRIT);
     private static final Logger LOGGER = LoggerFactory.getLogger("terrarium_expanded.worldgen");
     private static volatile MappingCatalogue cachedCatalogue;
+    private static volatile String sourceHash;
+    private static volatile long sourceBytes = -1;
     private static volatile boolean loggedProviderState;
 
     private EcoregionBiomeMappings() {
@@ -47,8 +51,12 @@ public final class EcoregionBiomeMappings {
     }
 
     public static ResolvedBiomeMapping resolveForBiomeLookup(HolderGetter<Biome> biomeLookup, BiomeIntegrationMode integrationMode) {
-        Set<BiomeProvider> loadedProviders = loadedProviders();
-        logProviderStateOnce(loadedProviders);
+        // Explicit vanilla mappings do not depend on a loader or installed add-on providers.
+        // This also allows the production resolver to run in standalone mapped Java tooling.
+        Set<BiomeProvider> loadedProviders = integrationMode == BiomeIntegrationMode.VANILLA ? Set.of() : loadedProviders();
+        if (integrationMode != BiomeIntegrationMode.VANILLA) {
+            logProviderStateOnce(loadedProviders);
+        }
         return resolveMappings(requireColorToBiomeIds(), integrationMode, loadedProviders, biomeLookup);
     }
 
@@ -70,6 +78,7 @@ public final class EcoregionBiomeMappings {
     private static MappingCatalogue requireCatalogue() {
         MappingCatalogue local = cachedCatalogue;
         if (local != null) {
+            SourceInputObservation.resourceIdentity("ecoregion-mapping", RESOURCE_PATH, sourceHash, sourceBytes);
             return local;
         }
         synchronized (EcoregionBiomeMappings.class) {
@@ -190,12 +199,21 @@ public final class EcoregionBiomeMappings {
     private static MappingCatalogue loadCatalogue() {
         InputStream stream = EcoregionBiomeMappings.class.getResourceAsStream(RESOURCE_PATH);
         if (stream == null) {
+            SourceInputObservation.resource("ecoregion-mapping", RESOURCE_PATH, null);
             throw new IllegalStateException("Missing ecoregion biome mapping resource: " + RESOURCE_PATH);
         }
 
         MappingCatalogue catalogue;
-        try (InputStream input = stream;
-             InputStreamReader reader = new InputStreamReader(input, StandardCharsets.UTF_8)) {
+        try (InputStream input = stream) {
+            // Retain exact decoder bytes only for explicit tools; ordinary loading remains streaming.
+            InputStream decoded = input;
+            if (SourceInputObservation.enabled()) {
+                byte[] bytes = input.readAllBytes();
+                sourceHash = SourceInputObservation.resource("ecoregion-mapping", RESOURCE_PATH, bytes);
+                sourceBytes = bytes.length;
+                decoded = new ByteArrayInputStream(bytes);
+            }
+            InputStreamReader reader = new InputStreamReader(decoded, StandardCharsets.UTF_8);
             catalogue = parseCatalogueCsv(reader);
         } catch (IOException exception) {
             throw new IllegalStateException("Failed loading ecoregion biome mapping resource: " + RESOURCE_PATH, exception);

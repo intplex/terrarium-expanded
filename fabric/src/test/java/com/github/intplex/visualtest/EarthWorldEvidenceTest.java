@@ -33,7 +33,7 @@ class EarthWorldEvidenceTest {
         // A byte-valued numeric field and a true boolean can both contain 1.
         // The field's codec supplies the type; a global 0/1-to-boolean rewrite would corrupt these numbers.
         source.putByte("sea_level", (byte) 1);
-        source.getCompoundOrEmpty("inland_water").putByte("min_water_months", (byte) 1);
+        source.getCompound("inland_water").putByte("min_water_months", (byte) 1);
         CompoundTag original = source.copy();
         EarthGenerationProfile decoded = EarthWorldEvidence.decodeSavedProfile(source);
         assertEquals(EarthGenerationProfile.CODEC.codec().parse(JsonOps.INSTANCE, expected).getOrThrow(), decoded);
@@ -63,6 +63,7 @@ class EarthWorldEvidenceTest {
         CompoundTag root = new CompoundTag(); root.put("Data", data); NbtIo.writeCompressed(root, directory.resolve("level.dat"));
 
         JsonObject evidence = EarthWorldEvidence.inspectSavedWorld(directory, seed, preset);
+        assertEquals("water_only", evidence.get("aquifer_mode").getAsString());
         JsonObject options = evidence.getAsJsonObject("profile_options");
         assertTrue(options.get("world_border").getAsJsonPrimitive().isBoolean());
         assertTrue(options.get("world_border").getAsBoolean());
@@ -78,5 +79,16 @@ class EarthWorldEvidenceTest {
         assertEquals(1, rawSource.getAsJsonObject("generation").get("caves").getAsInt());
         assertEquals(0, rawSource.getAsJsonObject("generation").get("canyons").getAsInt());
         assertEquals(1, rawSource.get("sea_level").getAsInt());
+
+        // The 1.21.1 CompoundTag getters return zero/false for missing or mistyped keys.
+        settings.remove("generate_features");
+        NbtIo.writeCompressed(root, directory.resolve("level.dat"));
+        assertTrue(assertThrows(IllegalStateException.class,
+            () -> EarthWorldEvidence.inspectSavedWorld(directory, seed, preset)).getMessage().contains("generate_features"));
+        settings.putBoolean("generate_features", false);
+        settings.putString("seed", "0");
+        NbtIo.writeCompressed(root, directory.resolve("level.dat"));
+        assertTrue(assertThrows(IllegalStateException.class,
+            () -> EarthWorldEvidence.inspectSavedWorld(directory, 0L, preset)).getMessage().contains("seed"));
     }
 }

@@ -1,0 +1,12 @@
+{
+  "version": "northwest-315-altitude-45-v1",
+  "samples": [
+    {"dx": 0, "dz": 0, "shade": 0.7071067811865476, "diagnosticGray": 190},
+    {"dx": 1, "dz": 0, "shade": 0.8535533905932737, "diagnosticGray": 222},
+    {"dx": -1, "dz": 0, "shade": 0.14644660940672627, "diagnosticGray": 65},
+    {"dx": 0, "dz": 1, "shade": 0.8535533905932737, "diagnosticGray": 222},
+    {"dx": 0, "dz": -1, "shade": 0.14644660940672627, "diagnosticGray": 65},
+    {"dx": 1, "dz": 1, "shade": 0.9855985596534889, "diagnosticGray": 252},
+    {"dx": -1, "dz": -1, "shade": 0, "diagnosticGray": 32}
+  ]
+}

@@ -2,18 +2,13 @@
 
 import copy
 import hashlib
-import importlib.util
 import json
 import math
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 
-SPEC = importlib.util.spec_from_file_location(
-    "visualtest_survey_plan", Path(__file__).resolve().parents[1] / "lib/survey_plan.py"
-)
-planner = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(planner)
+import visualtest.surveys.plan as planner
 
 
 def template():
@@ -61,6 +56,21 @@ class SurveyPlanTests(unittest.TestCase):
     def plan(self, name="survey", **options):
         options.setdefault("block_bounds", bounds())
         return planner.plan_survey(self.root / name, scenario=self.scenario, **options)
+
+    def test_backend_is_recorded_and_ignores_unused_template_captures(self):
+        plan = self.plan()
+        self.assertEqual("auto", plan["requestedBackend"])
+        self.assertEqual("server", plan["resolvedBackend"])
+        self.assertEqual(plan["planDigest"], planner.plan_document_digest(plan))
+        plan = self.plan("client", backend="client")
+        self.assertEqual("client", plan["resolvedBackend"])
+        plan = self.plan("screenshots", evidence_mode="diagnostics", captures=True)
+        self.assertEqual("client", plan["resolvedBackend"])
+
+    def test_server_with_screenshots_fails_without_creating_a_plan(self):
+        with self.assertRaisesRegex(ValueError, "server backend"):
+            self.plan(backend="server", evidence_mode="diagnostics", captures=True)
+        self.assertFalse((self.root / "survey").exists())
 
     def test_full_grid_covers_negative_rectangle_exactly_once(self):
         plan = self.plan(tile_blocks=32)

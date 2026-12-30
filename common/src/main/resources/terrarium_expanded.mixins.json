@@ -13,10 +13,13 @@
     "GenerationChunkHolderMixin",
     "ChunkGenerationTaskMixin",
     "ServerChunkCacheMixin",
+    "ServerLevelMixin",
     "MinecraftServerMixin",
     "ChunkGeneratorMixin",
+    "ChunkStatusTasksMixin",
     "NoiseChunkMixin",
-    "NoiseBasedChunkGeneratorMixin"
+    "NoiseBasedChunkGeneratorMixin",
+    "SurfaceSystemMixin"
   ],
   "injectors": {
     "defaultRequire": 1

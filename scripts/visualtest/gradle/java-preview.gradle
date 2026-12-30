@@ -1,0 +1,132 @@
+// Plain Java on common's mapped runtime: no game run or test mod participates.
+import groovy.json.JsonOutput
+
+def evaluateSupport = new GroovyShell(this.class.classLoader).evaluate(
+    rootProject.file('scripts/visualtest/gradle/visual-test-support.groovy'))
+def actualVersions = ['minecraft_version', 'fabric_loader_version', 'fabric_api_version', 'architectury_api_version']
+    .collectEntries { key -> [(key): rootProject.findProperty(key)] }
+Map support = evaluateSupport(actualVersions, providers.gradleProperty('visualTests').getOrElse('auto'))
+ext.javaPreviewSupport = support.asImmutable()
+def unavailable = support.reason + '. Java preview requires the validated 1.21.1 profile and visualTests enabled; ' +
+    'see :common:javaPreviewStatus. No compatibility override is available.'
+if (support.requested == 'true' && !support.supported) {
+    throw new GradleException(unavailable)
+}
+
+tasks.register('javaPreviewStatus') {
+    group = 'verification'
+    description = 'Reports standalone numeric-preview support without launching the worker.'
+    doLast {
+        def status = support + [kind: 'java-preview-support',
+            previewSourceSetPresent: sourceSets.findByName('preview') != null,
+            createsWorld: false, requiresDisplay: false]
+        def target = layout.buildDirectory.file('reports/visualtest/preview-support.json').get().asFile
+        target.parentFile.mkdirs()
+        target.text = JsonOutput.prettyPrint(JsonOutput.toJson(status)) + '\n'
+        logger.lifecycle(JsonOutput.toJson(status))
+    }
+}
+
+if (!support.enabled) {
+    // The Arctic terrain regression records source hashes even without a preview worker.
+    sourceSets.test.java.srcDir 'src/preview/java/com/github/intplex/earth/terrain'
+    sourceSets.test.java.exclude 'com/github/intplex/visualtest/**'
+    tasks.named('test') {
+        exclude 'com/github/intplex/visualtest/**'
+        // This controlled fixture needs production's package-private biome sampling adapters.
+        exclude 'com/github/intplex/earth/biome/PreviewBiomesTest*'
+        // This tool-only collector fixture uses package-private terrain store adapters.
+        exclude 'com/github/intplex/earth/terrain/SourceInputInventoryTest*'
+    }
+    def guarded = ['javaPreview', 'javaPreviewConfigurationTest', 'compilePreviewJava', 'processPreviewResources', 'previewClasses']
+    guarded.each { name ->
+        tasks.register(name) {
+            group = 'verification'
+            description = 'Unavailable: ' + support.reason
+            doFirst { throw new GradleException(unavailable) }
+        }
+    }
+    gradle.taskGraph.whenReady { graph ->
+        if (guarded.any { graph.hasTask(tasks.named(it).get()) }) {
+            throw new GradleException(unavailable)
+        }
+    }
+    return
+}
+
+sourceSets {
+    preview {
+        java.srcDir rootProject.file('scripts/visualtest/java')
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+sourceSets.test {
+    compileClasspath += sourceSets.preview.output
+    runtimeClasspath += sourceSets.preview.output
+}
+
+dependencies {
+    // Tool-only class identity normalization; Fabric's validated runtime uses this ASM version.
+    previewImplementation 'org.ow2.asm:asm:9.9'
+    testImplementation 'org.ow2.asm:asm:9.9'
+}
+
+tasks.register('javaPreview', JavaExec) {
+    group = 'verification'
+    description = 'Samples a bounded Earth scene or regional batch in one JVM without creating a world.'
+    classpath = sourceSets.preview.runtimeClasspath
+    mainClass = 'com.github.intplex.visualtest.PreviewWorker'
+    systemProperty 'java.awt.headless', 'true'
+    maxHeapSize = '1G'
+    workingDir = layout.buildDirectory.dir('preview-worker').get().asFile
+    doFirst {
+        def request = providers.gradleProperty('previewRequest').orNull
+        if (!request || !new File(request).isAbsolute() || !new File(request).isFile()) {
+            throw new GradleException('javaPreview requires -PpreviewRequest=<absolute existing JSON request>; use cli.py preview --help')
+        }
+        workingDir.mkdirs()
+        setArgs(['--request', request])
+    }
+}
+
+def previewConfigurationTest = tasks.register('javaPreviewConfigurationTest') {
+    group = 'verification'
+    description = 'Verifies headless standalone preview launch and production source isolation.'
+    doLast {
+        def worker = tasks.named('javaPreview', JavaExec).get()
+        if (worker.mainClass.get() != 'com.github.intplex.visualtest.PreviewWorker'
+                || worker.systemProperties['java.awt.headless'] != 'true') {
+            throw new GradleException('Java preview must use its standalone headless worker')
+        }
+        def forbidden = ['squaremap', 'gametest', 'servervisualtest']
+        if (worker.classpath.files.any { path ->
+            forbidden.any { path.toString().toLowerCase(Locale.ROOT).contains(it) }
+        }) {
+            throw new GradleException('Java preview classpath contains a game test or Squaremap dependency')
+        }
+        def visited = new HashSet()
+        def inspect
+        inspect = { task ->
+            if (visited.add(task.path)) {
+                if (task.name.startsWith('run') || task.name == 'regionReview'
+                        || forbidden.any { task.name.toLowerCase(Locale.ROOT).contains(it) }) {
+                    throw new GradleException("Game launch/test task in Java preview dependencies: ${task.path}")
+                }
+                task.taskDependencies.getDependencies(task).each { inspect(it) }
+            }
+        }
+        inspect(worker)
+        if (sourceSets.main.java.srcDirs.any {
+            it == rootProject.file('scripts/visualtest/java') || it == file('src/preview/java')
+        }) {
+            throw new GradleException('Preview tools must stay outside production sources')
+        }
+        logger.lifecycle('Java preview configuration: standalone Java, headless AWT, isolated task graph and non-shipping sources verified')
+    }
+}
+tasks.named('test') {
+    dependsOn previewConfigurationTest
+    // Rebuild the isolated-process test classpath from the current Gradle model on every run.
+    doFirst { systemProperty 'terrarium.previewTestClasspath', sourceSets.test.runtimeClasspath.asPath }
+}

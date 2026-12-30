@@ -1,0 +1,52 @@
+/* All viewer styles are scoped so static evidence remains independent. */
+#terrain-viewer{color:#e8eef3;margin:1.5rem 0;background:#17232d;border:1px solid #496071;border-radius:.6rem;padding:1rem;line-height:1.45}
+#terrain-viewer *{box-sizing:border-box}
+#terrain-viewer h2,#terrain-viewer h3{margin:.1rem 0 .6rem}
+#terrain-viewer p{margin:.45rem 0}
+#terrain-viewer button,#terrain-viewer input,#terrain-viewer select{font:inherit;color:inherit;background:#253947;border:1px solid #718898;border-radius:.25rem;padding:.35rem .5rem;max-width:100%}
+#terrain-viewer button{cursor:pointer}
+#terrain-viewer button:hover{background:#345367}
+#terrain-viewer button:disabled{opacity:.5;cursor:default}
+#terrain-viewer :focus-visible{outline:3px solid #ffd87b;outline-offset:3px}
+#terrain-viewer label{margin:0;display:inline-flex;align-items:center;gap:.4rem}
+#terrain-viewer input[type=checkbox]{accent-color:#91d2ff}
+#terrain-viewer .tv-toolbar{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:.8rem 0}
+#terrain-viewer .tv-toolbar select{min-width:9rem;max-width:20rem}
+#terrain-viewer .tv-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(14rem,20rem);gap:1rem}
+#terrain-viewer .tv-maps{display:grid;grid-template-columns:minmax(0,1fr);gap:.7rem;align-content:start;min-width:0}
+#terrain-viewer .tv-maps.tv-linked{grid-template-columns:repeat(2,minmax(0,1fr))}
+#terrain-viewer .tv-pane{min-width:0;position:relative}
+#terrain-viewer .tv-canvas{display:block;width:100%;height:clamp(20rem,58vh,42rem);image-rendering:pixelated;touch-action:none;cursor:crosshair;border:1px solid #73808a;border-radius:.3rem;background:repeating-linear-gradient(45deg,#30353a 0 4px,#485058 4px 8px)}
+#terrain-viewer .tv-pane-heading{display:flex;justify-content:space-between;gap:.5rem;margin-bottom:.3rem;min-height:1.5rem}
+#terrain-viewer .tv-north{white-space:nowrap}
+#terrain-viewer .tv-scale{display:flex;align-items:center;gap:.5rem;margin:.4rem 0;font-variant-numeric:tabular-nums}
+#terrain-viewer .tv-scale-line{display:inline-block;border:solid #d9e8f3;border-width:0 1px 2px;height:.55rem}
+#terrain-viewer .tv-side{min-width:0;padding:.7rem;background:#101c25;border-radius:.3rem;overflow-wrap:anywhere}
+#terrain-viewer .tv-navigation{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-bottom:.7rem}
+#terrain-viewer .tv-navigation label{display:grid;gap:.2rem;min-width:0}
+#terrain-viewer .tv-navigation input{width:100%;min-width:0}
+#terrain-viewer .tv-navigation button{grid-column:1/-1}
+#terrain-viewer .tv-values{border-collapse:collapse;width:100%;font-size:.88rem;margin-top:.7rem}
+#terrain-viewer .tv-values th,#terrain-viewer .tv-values td{padding:.3rem .2rem;border-bottom:1px solid #354753;text-align:left;vertical-align:top}
+#terrain-viewer .tv-values th{font-weight:500;width:48%;color:#b7cbd8}
+#terrain-viewer .tv-coordinates{font-variant-numeric:tabular-nums;font-size:.9rem}
+#terrain-viewer .tv-status{color:#d3e6f3;font-size:.9rem;min-height:1.4em}
+#terrain-viewer .tv-warning{color:#ffcf89}
+#terrain-viewer .tv-copy{width:100%;min-height:5rem;color:#e8eef3;background:#17232d;border:1px solid #718898;resize:vertical;font:inherit;font-size:.85rem}
+#terrain-viewer .tv-legends{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(17rem,100%),1fr));gap:.75rem;margin-top:.8rem}
+#terrain-viewer .tv-legend{padding:.7rem;border:1px solid #415666;border-radius:.3rem;min-width:0}
+#terrain-viewer .tv-swatches{display:flex;gap:.35rem .85rem;flex-wrap:wrap;max-height:12rem;overflow:auto;font-size:.85rem}
+#terrain-viewer .tv-swatch-item{display:inline-flex;gap:.35rem;align-items:baseline;overflow-wrap:anywhere}
+#terrain-viewer .tv-swatch{display:inline-block;width:1rem;height:1rem;border:1px solid #91a3b0;flex-shrink:0;position:relative;top:.1rem}
+#terrain-viewer .tv-missing{background:repeating-linear-gradient(45deg,#30353a 0 4px,#485058 4px 8px)}
+#terrain-viewer pre{white-space:pre-wrap;font-size:.8rem;max-height:12rem;overflow:auto}
+#terrain-viewer a{color:#9ddaff}
+#terrain-viewer .tv-evidence{display:flex;flex-direction:column;gap:.35rem;font-size:.85rem}
+#terrain-viewer .tv-help{color:#b8cedd;font-size:.85rem}
+#terrain-viewer [hidden]{display:none!important}
+@media(max-width:1050px){#terrain-viewer .tv-maps.tv-linked{grid-template-columns:minmax(0,1fr)}#terrain-viewer .tv-maps.tv-linked .tv-canvas{height:22rem}}
+@media(max-width:700px){#terrain-viewer{padding:.6rem}#terrain-viewer .tv-main{grid-template-columns:minmax(0,1fr)}#terrain-viewer .tv-canvas{height:23rem}#terrain-viewer .tv-toolbar label{flex-wrap:wrap}#terrain-viewer .tv-toolbar select{max-width:100%}#terrain-viewer .tv-side{padding:.6rem}}
+/* Labels shrink with their flex container, including native select controls. */
+#terrain-viewer .tv-toolbar label{min-width:0;max-width:100%}
+#terrain-viewer pre{min-width:0;max-width:100%;overflow-wrap:anywhere}
+@media(max-width:700px){#terrain-viewer .tv-toolbar label:has(select){width:100%}#terrain-viewer .tv-toolbar select{min-width:0;width:100%;max-width:100%}}

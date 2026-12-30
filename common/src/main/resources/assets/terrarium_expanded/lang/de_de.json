@@ -19,6 +19,8 @@
   "terrarium_expanded.customize.earth.terrain_base_url": "Terrain-Basis-URL",
   "terrarium_expanded.customize.earth.biomes_base_url": "Biom-Basis-URL",
   "terrarium_expanded.customize.earth.surface_water_base_url": "Oberflächenwasser-Basis-URL",
+  "terrarium_expanded.customize.earth.coastline_base_url": "OSM-Küstenlinien-URL",
+  "terrarium_expanded.customize.earth.coastline_base_url.description": "Server für OpenStreetMap-Küstenlinien in Regionen mit Küstenkorrektur.",
   "terrarium_expanded.customize.earth.terrain_fixes": "Terrain-Korrekturen",
   "terrarium_expanded.customize.earth.biome_integration": "Biom-Integration",
   "terrarium_expanded.customize.earth.biome_integration.auto": "Automatisch",
@@ -45,5 +47,5 @@
   "terrarium_expanded.customize.earth.block_ratio": "Ungefährer Maßstab: 1 Block ~= %1$s",
   "terrarium_expanded.customize.earth.invalid_height_input": "Höchstes Berg-Y muss %1$s-%2$s sein, niedrigstes Ozeanboden-Y muss %3$s-%4$s sein und der Meeresspiegel muss dazwischen liegen.",
   "terrarium_expanded.customize.earth.invalid_geo_input": "Spawn-Breitengrad muss %1$s-%2$s sein und Spawn-Längengrad muss %3$s-%4$s sein.",
-  "terrarium_expanded.customize.earth.invalid_url_input": "Bitte gültige Terrain-, Biom- und Oberflächenwasser-URLs eingeben."
+  "terrarium_expanded.customize.earth.invalid_url_input": "Bitte für jede Datenquelle eine gültige URL eingeben."
 }

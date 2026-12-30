@@ -14,9 +14,17 @@ defaults with your settings when creating a new world. The level type stays the 
 - Install the corresponding mods and their dependencies on connecting clients as required by those mods.
 - Optional biome mods, such as Nature's Spirit, must support your loader and Minecraft version;
   install their dependencies too. They do not change the Earth `level-type`.
-- Outbound internet access for elevation, ecoregion, and surface-water tiles. The default services
+- Outbound internet access for elevation, ecoregion, coastline and surface-water tiles. The default services
   use `elevation-tiles-prod.s3.amazonaws.com`, `d127t6piqu53ls.cloudfront.net`, and
   `storage.googleapis.com`. Initial generation and uncached exploration can be slow.
+- The server downloads [OSM masks](../tools/coastline/README.md) on demand over the same
+  CloudFront domain as ecoregions. The dataset covers the world. The bundled rules only
+  request masks in the Canadian Arctic and Greenland. Regional mirrors need the
+  expanded Greenland coverage. To use a mirror, set `coastline_base_url` in the
+  world preset. For all worlds, `tiles.coastline.base_url` in `config/terrarium-expanded.properties`
+  overrides `TERRARIUM_COASTLINE_BASE_URL`, which overrides the saved URL.
+  An explicit blank override (`tiles.coastline.base_url=`) selects ordinary bathymetry.
+  Use the same coastline dataset on every machine generating a world to avoid seams in fresh chunks.
 
 Use the mod and starter ZIP from the **same release**, matching your Minecraft version. The
 starter's `pack.mcmeta` declares its data pack format compatibility. It requires Terrarium Expanded
@@ -125,6 +133,7 @@ These fields are inside `biome_source`. Defaults below are the starter's explici
 | `terrain_base_url` | `https://elevation-tiles-prod.s3.amazonaws.com/terrarium` | Compatible elevation PNG tile service. Normally leave unchanged. |
 | `biomes_base_url` | `https://d127t6piqu53ls.cloudfront.net/tiles-reduced` | Compatible reduced ecoregion PNG tile service. |
 | `surface_water_base_url` | `https://storage.googleapis.com/global-surface-water/tiles2021/seasonality` | Compatible surface-water seasonality PNG tile service. |
+| `coastline_base_url` | `https://d127t6piqu53ls.cloudfront.net/osm-coastlines/v1` | HTTP(S) directory above `6/` containing the OSM masks required by regional recovery rules. Omit credentials, query strings and fragments. |
 | `terrain_fixes` | `none` | Reserved selection; `none` is the only implemented choice. |
 | `world_border` | `false` | Apply a square Earth map border around `(0,0)`, inset 32 chunks from map edges. |
 | `spawn_latitude` | `0.442221` | Degrees, north positive; `-85.0511287798066` to `85.0511287798066`. |

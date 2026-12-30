@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "source": "datapacks/server-earth/schema/earth-world-preset.schema.json",
-  "sourceSha256": "9fd1e642a4823d2fe87657fad631bf9bb5b8c8aa064c86149d372583b6f2db67",
+  "sourceSha256": "5ad5a007e86a7094ff0ef895c9d9ea64e1e68ed267b57f50eea68aee2190b6de",
   "scope": "Every shipped biome_source option; setup evidence and behavior evidence are independent. Per-run active/saved checks do not complete the value matrix.",
   "entries": [
     {
@@ -116,9 +116,10 @@
       "schema": {
         "type": "string",
         "enum": [
-          "none"
+          "none",
+          "isolated_columns"
         ],
-        "default": "none"
+        "default": "isolated_columns"
       },
       "diagnosticSources": [
         "player-schema",
@@ -255,6 +256,22 @@
       "behaviorStatus": "pending-stage-3"
     },
     {
+      "field": "coastline_base_url",
+      "schema": {
+        "type": "string",
+        "minLength": 1,
+        "format": "uri",
+        "default": "https://d127t6piqu53ls.cloudfront.net/osm-coastlines/v1"
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
       "field": "generation.caves",
       "schema": {
         "type": "boolean",
@@ -359,6 +376,34 @@
         "minimum": 1,
         "maximum": 12,
         "default": 10
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "inland_water.water_suppression",
+      "schema": {
+        "type": "boolean",
+        "default": true
+      },
+      "diagnosticSources": [
+        "player-schema",
+        "minecraft-codec"
+      ],
+      "setupStatus": "per-run-active-and-saved-verification",
+      "valueMatrixStatus": "incomplete",
+      "behaviorStatus": "pending-stage-3"
+    },
+    {
+      "field": "inland_water.water_infill",
+      "schema": {
+        "type": "boolean",
+        "default": true
       },
       "diagnosticSources": [
         "player-schema",

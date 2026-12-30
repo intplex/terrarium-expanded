@@ -77,8 +77,21 @@ public final class EarthSamplingFacade {
         if (!TerrainSampleProvenance.enabled()) {
             throw new IllegalStateException("Source provenance requires -D" + TerrainSampleProvenance.ENABLE_PROPERTY + "=true");
         }
+        return replayTerrainSample(blockX, blockZ, localCaches, TerrainSampleProvenance.PHASE);
+    }
+
+    /** Explicit bounded tool replay; the sampler runs before snapshot-level refinement. */
+    public static TerrainSampleProvenance replayPreviewTerrainSample(
+        int blockX, int blockZ, LocalTileCaches localCaches
+    ) {
+        return replayTerrainSample(blockX, blockZ, localCaches, TerrainSampleProvenance.PREVIEW_PHASE);
+    }
+
+    private static TerrainSampleProvenance replayTerrainSample(
+        int blockX, int blockZ, LocalTileCaches localCaches, String phase
+    ) {
         EarthRuntimeContext context = TerrainServices.requireContext();
-        TerrainSampleProvenance.Builder trace = new TerrainSampleProvenance.Builder(blockX, blockZ, context.profile().zoom());
+        TerrainSampleProvenance.Builder trace = new TerrainSampleProvenance.Builder(blockX, blockZ, context.profile().zoom(), phase);
         MutableTerrainProbe probe = new MutableTerrainProbe();
         // Reuse decoded tiles, but visit recovery pixels for this exact replay
         // rather than inheriting an earlier column's zero-neighborhood memo.
@@ -123,6 +136,7 @@ public final class EarthSamplingFacade {
         );
     }
 
+    /** Direct seasonality reading. The terrain sampler additionally resolves coarse inland coverage. */
     public static EarthSamplingResult.SurfaceWaterProbe sampleSurfaceWater(
         int blockX,
         int blockZ,
@@ -139,23 +153,14 @@ public final class EarthSamplingFacade {
     ) {
         TerrainService.RuntimeState runtimeState = context.terrainRuntimeState();
         int waterZoom = EarthGenConfig.waterSourceZoomForWorldZoom(context.profile().zoom());
-        if (!TileProjection.projectSurfaceWater(blockX, blockZ, waterZoom, localCaches.surfaceWaterPoint())) {
+        SurfaceWaterTileLookup tileLookup = waterTileAt(context, blockX, blockZ, waterZoom, localCaches);
+        if (tileLookup.status() == EarthSamplingResult.SurfaceWaterStatus.OUT_OF_BOUNDS) {
             return EarthSamplingResult.SurfaceWaterProbe.OUT_OF_BOUNDS;
         }
 
         TileKey waterTileKey = localCaches.surfaceWaterPoint().tileKey();
         int pixelX = localCaches.surfaceWaterPoint().pixelX();
         int pixelY = localCaches.surfaceWaterPoint().pixelY();
-        SurfaceWaterTileLookup tileLookup = surfaceWaterTileLookupFromCacheOrLoad(
-            localCaches,
-            context,
-            runtimeState,
-            waterTileKey,
-            waterZoom,
-            blockX,
-            blockZ
-        );
-
         SurfaceWaterTile waterTile = tileLookup.tile();
         boolean isWater = waterTile != null
             && waterTile.isWaterAt(pixelX, pixelY, runtimeState.inlandWaterSettings().minWaterMonths());
@@ -176,6 +181,12 @@ public final class EarthSamplingFacade {
         TerrainService.RuntimeState runtimeState = context.terrainRuntimeState();
         long generation = TerrainServices.runtimeGeneration();
         long nowNanos = System.nanoTime();
+        SourceInputObservation.Observer observer = SourceInputObservation.current();
+        if (state.observer != observer) {
+            // Reused tool threads must demand their decoded tiles again in each inventory scope.
+            state.caches().clear();
+            state.observer = observer;
+        }
         if (state.runtimeGeneration() != generation) {
             state.recreateCaches(runtimeState.chunkLocalCacheEntries());
             state.setRuntimeGeneration(generation);
@@ -216,36 +227,43 @@ public final class EarthSamplingFacade {
         TerrariumTile terrainTile = terrainTileFromCacheOrLoad(localCaches, context, runtimeState, terrainTileKey, blockX, blockZ);
         double meters = terrainTile.sampleMeters(terrainPixelX, terrainPixelY);
         if (trace != null) trace.primary(terrainTile, terrainPixelX, terrainPixelY, meters);
-        OptionalInt sourceZoomOverride = BadTerrainTileRegistry.sourceZoomFor(zoom, terrainTileKey);
-        if (trace != null && sourceZoomOverride.isPresent() && meters > 0.0) {
+        // A point-specific coast rule takes precedence over a tile-wide depth override.
+        OsmCoastlineResolver resolver = context.services().coastline();
+        OptionalInt coastZoom = resolver == null ? OptionalInt.empty()
+            : BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, blockX, blockZ);
+        OptionalInt sourceZoomOverride = coastZoom.isPresent() ? coastZoom : BadTerrainTileRegistry.sourceZoomFor(zoom, terrainTileKey);
+        OsmCoastlineResolver.Resolution coastline = null;
+        if (coastZoom.isPresent()) {
+            int sourceZoom = coastZoom.getAsInt();
+            coastline = resolver.resolve(
+                blockX, blockZ, zoom, sourceZoom, meters,
+                configuredSourceSampler(context, localCaches, blockX, blockZ, trace),
+                meters > 0.0 ? null : primaryLandBoundarySampler(context, localCaches, trace), trace
+            );
+            meters = coastline.meters();
+        } else if (trace != null && sourceZoomOverride.isPresent() && meters > 0.0) {
             trace.configured = new TerrainSampleProvenance.RecoveryDecision("positive-input-preserved", sourceZoomOverride.getAsInt(), meters);
-        }
-        if (sourceZoomOverride.isPresent() && meters <= 0.0) {
+        } else if (sourceZoomOverride.isPresent() && meters <= 0.0) {
             int sourceZoom = sourceZoomOverride.getAsInt();
+            var sourceSampler = configuredSourceSampler(context, localCaches, blockX, blockZ, trace);
             OptionalDouble replacementMeters = OceanBathymetryRecovery.sampleBilinearMeters(
                 blockX,
                 blockZ,
                 zoom,
                 sourceZoom,
-                (sourceTileKey, localX, localY) -> {
-                    TerrariumTile sourceTile = sourceTerrainTileFromCacheOrLoad(
-                        localCaches,
-                        context,
-                        runtimeState,
-                        sourceZoom,
-                        sourceTileKey,
-                        blockX,
-                        blockZ
-                    );
-                    double sampled = sourceTile.sampleMeters(localX, localY);
-                    if (trace != null) trace.fallback("configured-override", sourceZoom, sourceTile, localX, localY, sampled);
-                    return sampled;
-                },
+                (key, x, y) -> sourceSampler.sampleMeters(sourceZoom, key, x, y),
                 OceanBathymetryRecovery.InterpolationClamp.OCEAN_ONLY
             );
             if (replacementMeters.isPresent()) {
-                meters = replacementMeters.getAsDouble();
-                if (trace != null) trace.configured = new TerrainSampleProvenance.RecoveryDecision("applied", sourceZoom, meters);
+                double replacement = replacementMeters.getAsDouble();
+                // A coarse shoreline or missing bathymetry must not turn an
+                // already submerged primary column into exposed sea-level ground.
+                if (meters < 0.0 && replacement >= 0.0) {
+                    if (trace != null) trace.configured = new TerrainSampleProvenance.RecoveryDecision("negative-input-preserved", sourceZoom, meters);
+                } else {
+                    meters = replacement;
+                    if (trace != null) trace.configured = new TerrainSampleProvenance.RecoveryDecision("applied", sourceZoom, meters);
+                }
             } else {
                 BadTerrainTileRegistry.TargetTile targetTile = new BadTerrainTileRegistry.TargetTile(zoom, terrainTileKey);
                 if (runtimeState.loggedBadTerrainReplacementFailures().markIfNew(targetTile)) {
@@ -260,35 +278,38 @@ public final class EarthSamplingFacade {
             }
         }
 
-        boolean needsSurfaceWaterForRecovery = OceanBathymetryRecovery.shouldAttemptRecovery(zoom, meters);
-        if (trace != null && !needsSurfaceWaterForRecovery) {
+        boolean needsSurfaceWaterForRecovery = coastline == null && OceanBathymetryRecovery.shouldAttemptRecovery(zoom, meters);
+        if (trace != null && coastline != null) {
+            trace.automatic = new TerrainSampleProvenance.RecoveryDecision("osm-coastline-resolved", null, null);
+        } else if (trace != null && !needsSurfaceWaterForRecovery) {
             trace.automatic = new TerrainSampleProvenance.RecoveryDecision(
                 OceanBathymetryRecovery.isRecoveryActiveForZoom(zoom) ? "nonzero-input" : "zoom-below-recovery-range", null, null
             );
         }
         boolean needsSurfaceWaterForInlandAnalysis = runtimeState.inlandWaterSettings().enabled();
-        boolean surfaceWaterIsWater = false;
-        boolean surfaceWaterDataAvailable = true;
-
-        if (needsSurfaceWaterForRecovery || needsSurfaceWaterForInlandAnalysis) {
-            SurfaceWaterTerrainState state = sampleSurfaceWaterForTerrain(context, blockX, blockZ, localCaches);
-            surfaceWaterIsWater = state.isWater();
-            surfaceWaterDataAvailable = state.dataAvailable();
-            if (trace != null) {
-                trace.sampledWater = state.isWater();
-                trace.sampledWaterAvailable = state.dataAvailable();
-            }
+        boolean sampleWater = needsSurfaceWaterForRecovery || needsSurfaceWaterForInlandAnalysis;
+        int waterZoom = EarthGenConfig.waterSourceZoomForWorldZoom(zoom);
+        int minMonths = runtimeState.inlandWaterSettings().minWaterMonths();
+        SurfaceWaterTile waterTile = sampleWater
+            ? waterTileAt(context, blockX, blockZ, waterZoom, localCaches).tile() : null;
+        int waterX = localCaches.surfaceWaterPoint().pixelX();
+        int waterY = localCaches.surfaceWaterPoint().pixelY();
+        boolean seasonalWater = waterTile != null && waterTile.isWaterAt(waterX, waterY, minMonths);
+        boolean pixelKnown = waterTile != null && waterTile.isKnownAt(waterX, waterY);
+        if (sampleWater && trace != null) {
+            trace.sampledWater = seasonalWater;
+            trace.sampledWaterAvailable = waterTile != null;
+            trace.sampledWaterPixelKnown = pixelKnown;
         }
 
         if (needsSurfaceWaterForRecovery) {
-            final boolean finalSurfaceWaterIsWater = surfaceWaterIsWater;
             meters = TerrainBathymetryRecovery.applyIfEligible(
                 blockX,
                 blockZ,
                 zoom,
                 meters,
                 () -> resolveEcoregionGate(context, runtimeState, blockX, blockZ, hasEcoregionColorHint, ecoregionColorHint, localCaches),
-                () -> finalSurfaceWaterIsWater,
+                () -> seasonalWater,
                 localCaches.recoverySampleCache(),
                 (sourceZoom, recoveryTileKey, localX, localY) -> {
                     TerrariumTile recoveryTile = sourceTerrainTileFromCacheOrLoad(
@@ -312,51 +333,86 @@ public final class EarthSamplingFacade {
             );
         }
 
-        int terrainY = EarthGenConfig.mapMetersToTerrainY(meters);
+        int terrainY = coastline != null ? coastline.terrainY(context.profile()) : EarthGenConfig.mapMetersToTerrainY(meters);
         if (trace != null) trace.effectiveMeters = meters;
-        boolean ocean = meters <= 0.0;
-        if (runtimeState.inlandWaterSettings().enabled()) {
-            out.set(
-                true,
-                terrainY,
-                ocean,
-                surfaceWaterIsWater,
-                surfaceWaterDataAvailable
-            );
+        boolean ocean = coastline != null ? coastline.ocean() : meters <= 0.0;
+        if (needsSurfaceWaterForInlandAnalysis) {
+            boolean rawWater = seasonalWater && (ocean || acceptsInlandWater(
+                context, localCaches, blockX, blockZ, waterZoom, waterTile, waterX, waterY, minMonths
+            ));
+            out.set(true, terrainY, ocean, rawWater, waterTile != null, pixelKnown);
+            out.seasonalWater = seasonalWater;
             return;
         }
         out.set(true, terrainY, ocean, false, true);
     }
 
-    private static SurfaceWaterTerrainState sampleSurfaceWaterForTerrain(
+    private static OceanBathymetryRecovery.SourceZoomMetersSampler configuredSourceSampler(
+        EarthRuntimeContext context, LocalTileCaches caches, int blockX, int blockZ,
+        TerrainSampleProvenance.Builder trace
+    ) {
+        return (sourceZoom, key, x, y) -> {
+            TerrariumTile tile = sourceTerrainTileFromCacheOrLoad(
+                caches, context, context.terrainRuntimeState(), sourceZoom, key, blockX, blockZ
+            );
+            double sampled = tile.sampleMeters(x, y);
+            if (trace != null) trace.fallback(sourceZoom > context.profile().zoom()
+                ? "land-elevation-recovery" : "configured-override", sourceZoom, tile, x, y, sampled);
+            return sampled;
+        };
+    }
+
+    private static LandElevationBoundary.PrimarySampler primaryLandBoundarySampler(
+        EarthRuntimeContext context, LocalTileCaches caches, TerrainSampleProvenance.Builder trace
+    ) {
+        return (x, z) -> {
+            int zoom = context.profile().zoom();
+            TileProjection.MutablePoint point = caches.landBoundaryPoint;
+            if (!TileProjection.projectTerrain(x, z, zoom, point)) return null;
+            TileKey key = point.tileKey();
+            TerrariumTile tile = terrainTileFromCacheOrLoad(caches, context, context.terrainRuntimeState(), key, x, z);
+            int pixelX = TerrariumSeamPatch.patchedPixelX(zoom, key, point.pixelX());
+            double meters = tile.sampleMeters(pixelX, point.pixelY());
+            if (trace != null && meters > 0.0) {
+                trace.fallback("land-boundary-primary", zoom, tile, pixelX, point.pixelY(), meters);
+            }
+            return meters;
+        };
+    }
+
+    private static boolean acceptsInlandWater(
+        EarthRuntimeContext context, LocalTileCaches caches, int blockX, int blockZ,
+        int zoom, SurfaceWaterTile tile, int pixelX, int pixelY, int minMonths
+    ) {
+        return InlandWaterCoverage.accepts(zoom, tile.opacityBandAt(pixelX, pixelY), (dx, dz) -> {
+            int x = pixelX + dx;
+            int y = pixelY + dz;
+            if (x >= 0 && y >= 0 && x < EarthGenConfig.TILE_SIZE && y < EarthGenConfig.TILE_SIZE) {
+                return tile.waterOpacityAt(x, y, minMonths);
+            }
+            // Only a tile seam requires a new projection. Keep the center
+            // coordinates independent of the reusable scratch point.
+            SurfaceWaterTile adjacent = waterTileAt(context, blockX + dx, blockZ + dz, zoom, caches).tile();
+            TileProjection.MutablePoint point = caches.surfaceWaterPoint();
+            return adjacent == null ? InlandWaterCoverage.UNAVAILABLE
+                : adjacent.waterOpacityAt(point.pixelX(), point.pixelY(), minMonths);
+        });
+    }
+
+    private static SurfaceWaterTileLookup waterTileAt(
         EarthRuntimeContext context,
         int blockX,
         int blockZ,
+        int waterZoom,
         LocalTileCaches localCaches
     ) {
         TerrainService.RuntimeState runtimeState = context.terrainRuntimeState();
-        int waterZoom = EarthGenConfig.waterSourceZoomForWorldZoom(context.profile().zoom());
         if (!TileProjection.projectSurfaceWater(blockX, blockZ, waterZoom, localCaches.surfaceWaterPoint())) {
-            return SurfaceWaterTerrainState.OUT_OF_BOUNDS;
+            return SurfaceWaterTileLookup.OUT_OF_BOUNDS;
         }
-
-        TileKey waterTileKey = localCaches.surfaceWaterPoint().tileKey();
-        int pixelX = localCaches.surfaceWaterPoint().pixelX();
-        int pixelY = localCaches.surfaceWaterPoint().pixelY();
-        SurfaceWaterTileLookup tileLookup = surfaceWaterTileLookupFromCacheOrLoad(
-            localCaches,
-            context,
-            runtimeState,
-            waterTileKey,
-            waterZoom,
-            blockX,
-            blockZ
+        return surfaceWaterTileLookupFromCacheOrLoad(
+            localCaches, context, runtimeState, localCaches.surfaceWaterPoint().tileKey(), waterZoom, blockX, blockZ
         );
-
-        SurfaceWaterTile waterTile = tileLookup.tile();
-        boolean isWater = waterTile != null
-            && waterTile.isWaterAt(pixelX, pixelY, runtimeState.inlandWaterSettings().minWaterMonths());
-        return new SurfaceWaterTerrainState(isWater, tileLookup.dataAvailable());
     }
 
     private static TerrainBathymetryRecovery.EcoregionGate resolveEcoregionGate(
@@ -552,6 +608,10 @@ public final class EarthSamplingFacade {
             return SurfaceWaterTileLookup.OUTSIDE_COVERAGE;
         }
         if (runtimeState.knownMissingSurfaceWaterTiles().contains(tileKey)) {
+            SourceInputObservation.Observer observer = SourceInputObservation.current();
+            if (observer != null) observer.observe(new SourceInputObservation.Descriptor(
+                "surface-water", context.profile().surfaceWaterBaseUrl(), waterZoom), tileKey, null,
+                "missing", "known-missing-memory");
             return SurfaceWaterTileLookup.MISSING;
         }
         try {
@@ -574,6 +634,8 @@ public final class EarthSamplingFacade {
     }
 
     private record SurfaceWaterTileLookup(EarthSamplingResult.SurfaceWaterStatus status, SurfaceWaterTile tile, String error) {
+        private static final SurfaceWaterTileLookup OUT_OF_BOUNDS =
+            new SurfaceWaterTileLookup(EarthSamplingResult.SurfaceWaterStatus.OUT_OF_BOUNDS, null, null);
         private static final SurfaceWaterTileLookup MISSING =
             new SurfaceWaterTileLookup(EarthSamplingResult.SurfaceWaterStatus.MISSING, null, ERROR_SURFACE_WATER_MISSING);
         private static final SurfaceWaterTileLookup OUTSIDE_COVERAGE =
@@ -586,10 +648,6 @@ public final class EarthSamplingFacade {
         private boolean dataAvailable() {
             return status == EarthSamplingResult.SurfaceWaterStatus.AVAILABLE && tile != null;
         }
-    }
-
-    private record SurfaceWaterTerrainState(boolean isWater, boolean dataAvailable) {
-        private static final SurfaceWaterTerrainState OUT_OF_BOUNDS = new SurfaceWaterTerrainState(false, false);
     }
 
     private static String errorLabel(String layer, String reason) {
@@ -606,14 +664,25 @@ public final class EarthSamplingFacade {
         private int terrainY;
         private boolean ocean;
         private boolean rawSurfaceWater;
+        private boolean seasonalWater;
         private boolean surfaceWaterDataAvailable;
+        private boolean surfaceWaterPixelKnown;
 
         void set(boolean inBounds, int terrainY, boolean ocean, boolean rawSurfaceWater, boolean surfaceWaterDataAvailable) {
+            set(inBounds, terrainY, ocean, rawSurfaceWater, surfaceWaterDataAvailable, false);
+        }
+
+        void set(
+            boolean inBounds, int terrainY, boolean ocean, boolean rawSurfaceWater,
+            boolean surfaceWaterDataAvailable, boolean surfaceWaterPixelKnown
+        ) {
             this.inBounds = inBounds;
             this.terrainY = terrainY;
             this.ocean = ocean;
             this.rawSurfaceWater = rawSurfaceWater;
+            this.seasonalWater = rawSurfaceWater;
             this.surfaceWaterDataAvailable = surfaceWaterDataAvailable;
+            this.surfaceWaterPixelKnown = surfaceWaterPixelKnown;
         }
 
         boolean inBounds() {
@@ -632,8 +701,16 @@ public final class EarthSamplingFacade {
             return rawSurfaceWater;
         }
 
+        boolean seasonalWater() {
+            return seasonalWater;
+        }
+
         boolean surfaceWaterDataAvailable() {
             return surfaceWaterDataAvailable;
+        }
+
+        boolean surfaceWaterPixelKnown() {
+            return surfaceWaterPixelKnown;
         }
 
         EarthSamplingResult.TerrainProbe toProbe() {
@@ -642,7 +719,8 @@ public final class EarthSamplingFacade {
                 terrainY,
                 ocean,
                 rawSurfaceWater,
-                surfaceWaterDataAvailable
+                surfaceWaterDataAvailable,
+                surfaceWaterPixelKnown
             );
         }
     }
@@ -655,6 +733,7 @@ public final class EarthSamplingFacade {
         private final OceanBathymetryRecovery.RecoverySampleCache recoverySampleCache;
 
         private final TileProjection.MutablePoint terrainPoint = new TileProjection.MutablePoint();
+        private final TileProjection.MutablePoint landBoundaryPoint = new TileProjection.MutablePoint();
         private final TileProjection.MutablePoint ecoregionPoint = new TileProjection.MutablePoint();
         private final TileProjection.MutablePoint surfaceWaterPoint = new TileProjection.MutablePoint();
 
@@ -730,6 +809,7 @@ public final class EarthSamplingFacade {
         private int maxEntriesPerLayer = TerrariumRuntimeConfig.DEFAULT_SAMPLING_CONFIG.chunkLocalCacheEntries();
         private long runtimeGeneration = Long.MIN_VALUE;
         private long lastAccessNanos = Long.MIN_VALUE;
+        private SourceInputObservation.Observer observer;
 
         private LocalTileCaches caches() {
             return caches;
