@@ -60,8 +60,8 @@ final class RendererCalibration {
     static JsonObject place(ServerLevel level, RegionBounds interior) {
         if (!level.getServer().isSameThread()) throw new IllegalStateException("Renderer calibration placement requires the server thread");
         RegionBounds fixture = fixtureBounds(interior);
-        int maxY = Math.addExact(level.getMinY(), level.getHeight()), y = Math.subtractExact(maxY, 16);
-        require(y - 1 >= level.getMinY(), "Dimension is too short for renderer calibration support");
+        int maxY = level.getMaxBuildHeight(), y = Math.subtractExact(maxY, 16);
+        require(y - 1 >= level.getMinBuildHeight(), "Dimension is too short for renderer calibration support");
         require(fixture.minX() >= -29_999_984 && fixture.minZ() >= -29_999_984
             && fixture.maxXExclusive() <= 29_999_984 && fixture.maxZExclusive() <= 29_999_984,
             "Renderer calibration must remain inside the world coordinate limit");
@@ -87,7 +87,7 @@ final class RendererCalibration {
         JsonObject result = new JsonObject();
         result.addProperty("schemaVersion", 1); result.addProperty("policyVersion", POLICY); result.addProperty("samplePolicyVersion", POLICY); result.addProperty("status", "incomplete");
         result.addProperty("synthetic", true); result.addProperty("purpose", PURPOSE);
-        result.addProperty("dimension", level.dimension().identifier().toString());
+        result.addProperty("dimension", level.dimension().location().toString());
         result.add("primaryInteriorBounds", interior.toJson().get("interior")); result.add("fixtureBounds", fixture.toJson().get("interior")); result.add("bounds", fixture.toJson().get("interior"));
         result.add("renderBounds", renderBounds(interior).toJson().get("interior"));
         result.addProperty("voxelY", y); result.addProperty("supportVoxelY", y - 1); result.addProperty("buildMaxYExclusive", maxY);
@@ -101,7 +101,7 @@ final class RendererCalibration {
                 BlockPos pos = new BlockPos(x, y, z); BlockState actual = level.getBlockState(pos); var fluid = actual.getFluidState();
                 JsonObject voxel = new JsonObject(); voxel.addProperty("x", x); voxel.addProperty("y", y); voxel.addProperty("z", z);
                 voxel.addProperty("blockId", BuiltInRegistries.BLOCK.getKey(actual.getBlock()).toString()); voxel.addProperty("blockState", actual.toString());
-                voxel.addProperty("biomeId", level.getBiome(pos).unwrapKey().orElseThrow().identifier().toString());
+                voxel.addProperty("biomeId", level.getBiome(pos).unwrapKey().orElseThrow().location().toString());
                 voxel.addProperty("fluidPresent", !fluid.isEmpty()); voxel.addProperty("fluidSource", !fluid.isEmpty() && fluid.isSource()); voxel.addProperty("fluidAmount", fluid.isEmpty() ? 0 : fluid.getAmount());
                 if (!fluid.isEmpty()) voxel.addProperty("fluidId", BuiltInRegistries.FLUID.getKey(fluid.getType()).toString());
                 require(swatch.blockId.equals(voxel.get("blockId").getAsString()), "Renderer calibration block placement differs");

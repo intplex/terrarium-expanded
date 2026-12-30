@@ -11,7 +11,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '../lib/session.ps1')
+. (Join-Path $PSScriptRoot '../runtime/session.ps1')
 $reviewRun = Resolve-ReviewRun $RunDirectory
 $session = Read-ReviewSession $reviewRun.path
 $failure = Get-ReviewSessionFailure $session $reviewRun.manifest.runId

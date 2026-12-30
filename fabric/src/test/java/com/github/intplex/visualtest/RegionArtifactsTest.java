@@ -14,6 +14,94 @@ import static org.junit.jupiter.api.Assertions.*;
 class RegionArtifactsTest {
     @TempDir Path temporary;
 
+    @Test void mapOnlyStructureStartsUseTheirPinnedObserverInsteadOfUnrequestedDiagnostics() throws Exception {
+        JsonObject manifest = structureFixture(temporary);
+        assertFalse(manifest.has("diagnostics"));
+        JsonObject artifact = structureArtifact(temporary, manifest);
+        assertTrue(artifact.get("complete").getAsBoolean()); assertTrue(artifact.get("required").getAsBoolean());
+        assertEquals("verification", artifact.get("owningStage").getAsString());
+        assertEquals("structures-v1", artifact.get("samplePolicyVersion").getAsString());
+        assertEquals(123, artifact.get("snapshotTick").getAsInt());
+        assertEquals(456, artifact.get("snapshotGameTime").getAsLong());
+    }
+
+    @Test void structureOwnershipRejectsMissingUnrequestedMalformedOrMismatchedEvidence() throws Exception {
+        for (int attempt = 0; attempt < 10; attempt++) {
+            Path run = Files.createDirectory(temporary.resolve("case-" + attempt));
+            JsonObject manifest = structureFixture(run);
+            JsonObject request = JsonParser.parseString(Files.readString(run.resolve("verification-request.json"))).getAsJsonObject();
+            JsonObject receipt = JsonParser.parseString(Files.readString(run.resolve("verification-observations.json"))).getAsJsonObject();
+            JsonObject outcome = receipt.getAsJsonObject("probes").getAsJsonObject("structures");
+            JsonObject evidence = outcome.getAsJsonObject("evidence");
+            switch (attempt) {
+                case 0 -> receipt.getAsJsonObject("probes").remove("structures");
+                case 1 -> outcome.addProperty("status", "failed");
+                case 2 -> evidence.getAsJsonObject("startRecords").addProperty("path", "data/other.json");
+                case 3 -> evidence.getAsJsonObject("startRecords").addProperty("sha256", "a".repeat(64));
+                case 4 -> evidence.getAsJsonObject("startRecords").addProperty("bytes", 1);
+                case 5 -> outcome.addProperty("tick", 124);
+                case 6 -> evidence.addProperty("phase", "later-phase");
+                case 7 -> request.add("probes", new com.google.gson.JsonArray());
+                case 8 -> evidence.addProperty("kind", "unrelated-evidence");
+                case 9 -> receipt.remove("tick");
+                default -> fail("Unhandled case");
+            }
+            pinStructureReceipt(run, manifest, request, receipt);
+            // An unrelated successful extraction must never repair a bad verification owner.
+            manifest.add("diagnostics", JsonParser.parseString("{status:'complete'}"));
+            assertFalse(structureArtifact(run, manifest).get("complete").getAsBoolean(), "case " + attempt);
+        }
+        Path malformed = Files.createDirectory(temporary.resolve("malformed"));
+        JsonObject manifest = structureFixture(malformed);
+        Files.writeString(malformed.resolve("verification-observations.json"), "{}");
+        assertFalse(structureArtifact(malformed, manifest).get("complete").getAsBoolean());
+        Path missing = Files.createDirectory(temporary.resolve("missing"));
+        manifest = structureFixture(missing); Files.delete(missing.resolve("verification-observations.json"));
+        assertFalse(structureArtifact(missing, manifest).get("complete").getAsBoolean());
+    }
+
+    @Test void omittedStructuresKeepOrdinaryMapOnlyAndDiagnosticOwnershipUnchanged() throws Exception {
+        JsonObject manifest = JsonParser.parseString("{evidenceMode:'maps'}").getAsJsonObject();
+        assertEquals(0, RegionArtifacts.inventory(temporary, manifest).size());
+        assertFalse(Files.exists(temporary.resolve("data/structures.json")));
+        Files.createDirectories(temporary.resolve("data")); Files.writeString(temporary.resolve("data/structures.json"), "{starts:[]}");
+        manifest.add("diagnostics", JsonParser.parseString("{status:'complete',extractionPolicyVersion:'generated-columns-v2'}"));
+        JsonObject artifact = structureArtifact(temporary, manifest);
+        assertTrue(artifact.get("complete").getAsBoolean()); assertEquals("extraction", artifact.get("owningStage").getAsString());
+    }
+
+    private static JsonObject structureFixture(Path run) throws Exception {
+        Files.createDirectories(run.resolve("data"));
+        JsonObject document = JsonParser.parseString("{schemaVersion:1,policyVersion:'structures-v1',phase:'server-post-tick-after-full-v1',tick:123,gameTime:456,blockBounds:{minX:-16,minZ:-16,maxXExclusive:16,maxZExclusive:16},surveyedFootprint:{minX:-32,minZ:-32,maxXExclusive:32,maxZExclusive:32,chunkCount:16},generation:{requested:{generateStructures:true,villages:false},actual:{generateStructures:true,villages:false},settingsMatch:true},starts:[]}").getAsJsonObject();
+        Files.writeString(run.resolve("data/structures.json"), document.toString());
+        JsonObject request = JsonParser.parseString("{schemaVersion:1,kind:'minecraft-verification-request',id:'structures-inventory',probes:['structures'],structures:{generateStructures:true,villages:false}}").getAsJsonObject();
+        request.add("blockBounds", document.get("blockBounds").deepCopy());
+        JsonObject evidence = document.deepCopy(); evidence.remove("starts"); evidence.addProperty("kind", "structures-evidence");
+        JsonObject reference = new JsonObject(); reference.addProperty("path", "data/structures.json");
+        reference.addProperty("sha256", FoundationFiles.sha256(run.resolve("data/structures.json")));
+        reference.addProperty("bytes", Files.size(run.resolve("data/structures.json"))); evidence.add("startRecords", reference);
+        JsonObject receipt = JsonParser.parseString("{schemaVersion:1,kind:'minecraft-verification-observations',id:'structures-inventory',runId:'inventory-run',status:'complete',phase:'server-post-tick-after-full-v1',tick:123,gameTime:456,probes:{structures:{status:'complete',phase:'server-post-tick-after-full-v1',tick:123,gameTime:456}}}").getAsJsonObject();
+        receipt.add("blockBounds", document.get("blockBounds").deepCopy()); receipt.getAsJsonObject("probes").getAsJsonObject("structures").add("evidence", evidence);
+        JsonObject manifest = JsonParser.parseString("{evidenceMode:'maps',runId:'inventory-run',region:{interior:{minX:-16,minZ:-16,maxXExclusive:16,maxZExclusive:16,width:32,depth:32}}}").getAsJsonObject();
+        pinStructureReceipt(run, manifest, request, receipt); return manifest;
+    }
+
+    private static void pinStructureReceipt(Path run, JsonObject manifest, JsonObject request, JsonObject receipt) throws Exception {
+        Files.writeString(run.resolve("verification-request.json"), request.toString());
+        receipt.addProperty("requestSha256", FoundationFiles.sha256(run.resolve("verification-request.json")));
+        Files.writeString(run.resolve("verification-observations.json"), receipt.toString());
+        JsonObject link = JsonParser.parseString("{path:'verification-observations.json',phase:'server-post-tick-after-full-v1',tick:123,gameTime:456,status:'complete'}").getAsJsonObject();
+        link.addProperty("sha256", FoundationFiles.sha256(run.resolve("verification-observations.json"))); manifest.add("verification", link);
+    }
+
+    private static JsonObject structureArtifact(Path run, JsonObject manifest) throws Exception {
+        for (var value : RegionArtifacts.inventory(run, manifest)) {
+            JsonObject artifact = value.getAsJsonObject();
+            if ("data/structures.json".equals(artifact.get("path").getAsString())) return artifact;
+        }
+        throw new AssertionError("Missing structures inventory entry");
+    }
+
     @Test void treeHashDependsOnNamesAndBytesButNotAbsoluteRootOrCreationOrder() throws Exception {
         Path first = Files.createDirectories(temporary.resolve("one/sub" )).getParent();
         Path second = Files.createDirectories(temporary.resolve("two/sub")).getParent();
@@ -75,7 +163,7 @@ class RegionArtifactsTest {
         assertEquals(18, artifact.get("width").getAsInt());
         assertEquals(17, artifact.get("height").getAsInt());
         assertEquals(-17, artifact.getAsJsonObject("blockBounds").get("minX").getAsInt());
-        assertEquals("squaremap-1.3.12-full-detail-v1", artifact.get("samplePolicyVersion").getAsString());
+        assertEquals("squaremap-1.3.2-full-detail-v1", artifact.get("samplePolicyVersion").getAsString());
         assertFalse(artifact.get("complete").getAsBoolean());
         assertTrue(artifact.get("required").getAsBoolean());
         manifest.getAsJsonObject("squaremap").addProperty("status", "complete");

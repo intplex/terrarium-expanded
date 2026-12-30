@@ -2,23 +2,17 @@
 
 import copy
 import gzip
-import importlib.util
 import json
-from pathlib import Path
 import struct
-import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 import zlib
+from pathlib import Path
+from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-SPEC = importlib.util.spec_from_file_location(
-    "visualtest_survey_report",
-    Path(__file__).resolve().parents[1] / "lib/survey_report.py",
-)
-report = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(report)
+import visualtest.surveys.report as report
+from visualtest.surveys.reporting import diagnostics
+from visualtest.surveys.reporting import inputs as report_inputs
 
 
 def png(width=16, height=16):
@@ -110,7 +104,7 @@ class SurveyReportTests(unittest.TestCase):
 
     def save_plan(self):
         self.plan.pop("planDigest", None)
-        self.plan["planDigest"] = report._canonical_hash(self.plan)
+        self.plan["planDigest"] = diagnostics._canonical_hash(self.plan)
         self.progress["planDigest"] = self.plan["planDigest"]
         self.write(self.root / "plan.json", self.plan)
         self.write(self.root / "progress.json", self.progress)
@@ -164,7 +158,7 @@ class SurveyReportTests(unittest.TestCase):
         with gzip.open(path, "wt") as stream:
             json.dump({"bounds": b, "columns": columns, "snapshotTick": 100}, stream)
         for relative in ["data/columns.json.gz"] + [
-            relative for _, relative in report.LAYERS.values()
+            relative for _, relative in report_inputs.LAYERS.values()
         ]:
             path = root / relative
             if relative.endswith(".png"):
@@ -173,7 +167,7 @@ class SurveyReportTests(unittest.TestCase):
                     png(b["maxXExclusive"] - b["minX"], b["maxZExclusive"] - b["minZ"])
                 )
             manifest["artifacts"].append(
-                {"path": relative, "sha256": report._hash(path)}
+                {"path": relative, "sha256": report_inputs._hash(path)}
             )
         self.write(root / "manifest.json", manifest)
         self.write(
@@ -305,9 +299,9 @@ class SurveyReportTests(unittest.TestCase):
     def test_structure_pack_and_dimension_changes_are_not_matched(self):
         _, first = self.bundle(0)
         _, second = self.bundle(1)
-        expected = report._identity(first)
+        expected = diagnostics._identity(first)
         self.assertIsNotNone(expected)
-        self.assertEqual(expected, report._identity(second))
+        self.assertEqual(expected, diagnostics._identity(second))
         changes = (
             ("serverProperties", {"generate-structures": False}),
             (
@@ -320,13 +314,13 @@ class SurveyReportTests(unittest.TestCase):
             with self.subTest(key=key):
                 changed = copy.deepcopy(second)
                 changed[key] = value
-                self.assertIsNotNone(report._identity(changed))
-                self.assertNotEqual(expected, report._identity(changed))
+                self.assertIsNotNone(diagnostics._identity(changed))
+                self.assertNotEqual(expected, diagnostics._identity(changed))
         for key in ("serverProperties", "configurationSource", "world"):
             with self.subTest(missing=key):
                 changed = copy.deepcopy(second)
                 del changed[key]
-                self.assertIsNone(report._identity(changed))
+                self.assertIsNone(diagnostics._identity(changed))
 
     def test_survey_pack_source_bytes_match_while_generated_spawn_bytes_differ(self):
         _, first = self.bundle(0)
@@ -339,9 +333,9 @@ class SurveyReportTests(unittest.TestCase):
                     "sha256": str(index) * 64,
                 }
             ]
-        self.assertEqual(report._identity(first), report._identity(second))
+        self.assertEqual(diagnostics._identity(first), diagnostics._identity(second))
         second["configurationSource"]["packs"][0]["source_sha256"] = "e" * 64
-        self.assertNotEqual(report._identity(first), report._identity(second))
+        self.assertNotEqual(diagnostics._identity(first), diagnostics._identity(second))
 
     def test_malformed_gzip_does_not_discard_other_tiles(self):
         root, _ = self.bundle(0)
@@ -356,7 +350,7 @@ class SurveyReportTests(unittest.TestCase):
         root, manifest = self.bundle()
         report.build_survey_report(self.root)
         with patch.object(
-            report,
+            diagnostics,
             "_column_metrics",
             side_effect=AssertionError("unchanged columns must not be reparsed"),
         ):
@@ -368,7 +362,7 @@ class SurveyReportTests(unittest.TestCase):
             json.dump(columns, stream)
         for artifact in manifest["artifacts"]:
             if artifact["path"] == "data/columns.json.gz":
-                artifact["sha256"] = report._hash(root / artifact["path"])
+                artifact["sha256"] = report_inputs._hash(root / artifact["path"])
         self.write(root / "manifest.json", manifest)
         self.assertEqual(
             30, report.build_survey_report(self.root)["aggregate"]["groundMaxY"]
@@ -391,7 +385,7 @@ class SurveyReportTests(unittest.TestCase):
                     "status": "complete",
                     "usefulness": {"status": status},
                     "path": "captures/" + path.name,
-                    "sha256": report._hash(path) if expected else "wrong",
+                    "sha256": report_inputs._hash(path) if expected else "wrong",
                 }
             )
         self.write(root / "manifest.json", manifest)
@@ -547,7 +541,7 @@ class SurveyReportTests(unittest.TestCase):
         original = (root / "images/surface.png").read_bytes()
         summary = report.build_survey_report(self.root)
         preview = self.root / summary["tiles"][0]["layers"]["surface"]
-        self.assertEqual((64, 64), report._png_dimensions(preview))
+        self.assertEqual((64, 64), report_inputs._png_dimensions(preview))
         self.assertEqual(original, (root / "images/surface.png").read_bytes())
         self.assertIn(
             "Original surface map",

@@ -114,7 +114,11 @@ final class RegionReport {
             html.append("<p>Heights use fixed extraction color limits; magenta or transparent unknown masks must be read with the numeric data. Surface colors can include canopy, snow, ice and structures. Biome identity comes from generated namespaced IDs, not surface color. Water under a solid roof is not exposed surface water.</p>");
             html.append("<p><a href=\"data/columns.json.gz\">Lossless column measurements</a> · <a href=\"data/structures.json\">Structure starts and bounds</a> · <a href=\"data/biome-palette.json\">Biome palette</a></p>");
             html.append("</details>");
-        } else html.append("<p>Map-only evidence contains the rendered Squaremap surface. Detailed block, water, biome, structure and cave extraction was not requested. Surface colors can include canopy, snow, ice and structures; they do not certify geographic correctness.</p>");
+        } else {
+            html.append("<p>Map-only evidence contains the rendered Squaremap surface. Full column diagnostics were not requested. Surface colors can include canopy, snow, ice and structures; they do not certify geographic correctness.</p>");
+            if (Files.isRegularFile(run.resolve("verification-observations.json")))
+                html.append("<p><a href=\"verification-observations.json\">Selected verification observations and outcomes</a></p>");
+        }
         html.append("<h2>Minecraft screenshots</h2><p>Perspective images are optional and have their own visible footprint.</p><div class=\"maps\">");
         JsonArray captures = array(manifest, "captures");
         if (captures == null || captures.isEmpty()) html.append(manifest.has("initialCapturesRequested") && !truth(manifest, "initialCapturesRequested")

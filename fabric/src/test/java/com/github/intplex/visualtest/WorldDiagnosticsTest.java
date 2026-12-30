@@ -85,6 +85,28 @@ class WorldDiagnosticsTest {
             assertFalse(WorldDiagnostics.vanillaCover(id), id);
     }
 
+    @Test void vegetationCountsAboveGroundWhileLegacyTreeCoverStillSeesBuriedLogs() {
+        var policy = VegetationDiagnostics.policy(Map.of("minecraft:leaves", List.of("minecraft:oak_leaves"),
+            "minecraft:logs", List.of("minecraft:oak_log")));
+        var accumulator = new VegetationDiagnostics.Accumulator(policy);
+        var observed = new WorldDiagnostics.ColumnScan(0, 10, accumulator);
+        var ordinary = new WorldDiagnostics.ColumnScan(0, 10);
+        for (int y = 9; y >= 0; y--) {
+            var voxel = Map.of(7, STONE, 3, LOG, 2, LEAVES).getOrDefault(y, AIR);
+            observed.accept(y, voxel); ordinary.accept(y, voxel);
+        }
+        var c = observed.finish(0, 0, "minecraft:forest", observed.sampleY(), false, false);
+        assertEquals(ordinary.finish(0, 0, "minecraft:forest", ordinary.sampleY(), false, false), c);
+        assertTrue(c.treeCover()); assertEquals(7, c.groundY());
+        assertEquals(0, accumulator.finish(c).categories().get("leaves").voxelCount());
+        assertEquals(0, accumulator.finish(c).categories().get("woody").voxelCount());
+    }
+
+    @Test void missingFullChunkFailsExtractionInsteadOfInventingBareGround() {
+        var failure = assertThrows(IllegalStateException.class, () -> WorldDiagnostics.requireFull(null, -1, -513));
+        assertTrue(failure.getMessage().contains("successful FULL chunk"));
+    }
+
     @Test void absentNeighborPairsRemainUnavailableAndCannotPassContinuityAssertions() {
         var bounds = new RegionBounds(0, 0, 1, 1, 0, 8, .5, .5, "test");
         var snapshot = new WorldDiagnostics.Snapshot(bounds, 0, 10, 1, 1, 0,

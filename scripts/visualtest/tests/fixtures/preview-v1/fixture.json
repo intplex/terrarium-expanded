@@ -1,0 +1,257 @@
+{
+  "schemaVersion": 1,
+  "kind": "preview-cross-language-fixture",
+  "id": "asymmetric-v1",
+  "seed": "9007199254740993",
+  "blockBounds": {
+    "minX": -5,
+    "minZ": -3,
+    "maxXExclusive": 5,
+    "maxZExclusive": 4
+  },
+  "blocksPerPixel": 4,
+  "planes": {
+    "terrainY": [
+      -3,
+      0,
+      12,
+      40,
+      -100,
+      999
+    ],
+    "effectiveSolidTopY": [
+      -5,
+      0,
+      9,
+      35,
+      -120,
+      999
+    ],
+    "inlandWaterY": [
+      999,
+      999,
+      20,
+      999,
+      999,
+      999
+    ],
+    "mappedWaterSurfaceY": [
+      10,
+      999,
+      20,
+      999,
+      10,
+      999
+    ],
+    "columnValid": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      0
+    ],
+    "inlandWaterYValid": [
+      2,
+      2,
+      1,
+      2,
+      2,
+      0
+    ],
+    "mappedWaterSurfaceYValid": [
+      1,
+      2,
+      1,
+      2,
+      1,
+      0
+    ],
+    "oceanMask": [
+      1,
+      0,
+      0,
+      0,
+      1,
+      255
+    ],
+    "inlandWaterInterior": [
+      0,
+      0,
+      1,
+      0,
+      0,
+      255
+    ],
+    "waterBodyKind": [
+      0,
+      0,
+      1,
+      0,
+      0,
+      255
+    ],
+    "waterDataComplete": [
+      1,
+      1,
+      0,
+      1,
+      1,
+      255
+    ],
+    "inlandWaterEnabled": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      255
+    ],
+    "sourceWaterDataAvailable": [
+      1,
+      1,
+      0,
+      1,
+      1,
+      255
+    ],
+    "sourceWaterPixelKnown": [
+      1,
+      1,
+      0,
+      1,
+      1,
+      255
+    ]
+  },
+  "receipt": {
+    "schemaVersion": 1,
+    "kind": "preview-tile",
+    "id": "0000",
+    "status": "complete",
+    "blockBounds": {
+      "minX": -5,
+      "minZ": -3,
+      "maxXExclusive": 5,
+      "maxZExclusive": 4
+    },
+    "grid": {
+      "width": 3,
+      "height": 2,
+      "blocksPerPixel": 4,
+      "anchorX": -5,
+      "anchorZ": -3,
+      "sampleRule": "clamped-cell-centre-v1",
+      "rowOrder": "z-south-x-east"
+    },
+    "fields": {
+      "terrainY": {
+        "type": "int32",
+        "units": "block-y",
+        "validity": "columnValid"
+      },
+      "effectiveSolidTopY": {
+        "type": "int32",
+        "units": "block-y",
+        "validity": "columnValid"
+      },
+      "inlandWaterY": {
+        "type": "int32",
+        "units": "block-y",
+        "validity": "inlandWaterYValid"
+      },
+      "mappedWaterSurfaceY": {
+        "type": "int32",
+        "units": "block-y",
+        "validity": "mappedWaterSurfaceYValid"
+      },
+      "columnValid": {
+        "type": "uint8",
+        "units": "validity-code",
+        "role": "validity",
+        "codes": {
+          "0": "unobserved",
+          "1": "valid",
+          "2": "inapplicable"
+        }
+      },
+      "inlandWaterYValid": {
+        "type": "uint8",
+        "units": "validity-code",
+        "role": "validity",
+        "codes": {
+          "0": "unobserved",
+          "1": "valid",
+          "2": "inapplicable"
+        }
+      },
+      "mappedWaterSurfaceYValid": {
+        "type": "uint8",
+        "units": "validity-code",
+        "role": "validity",
+        "codes": {
+          "0": "unobserved",
+          "1": "valid",
+          "2": "inapplicable"
+        }
+      },
+      "oceanMask": {
+        "type": "uint8",
+        "units": "boolean",
+        "validity": "columnValid"
+      },
+      "inlandWaterInterior": {
+        "type": "uint8",
+        "units": "boolean",
+        "validity": "columnValid"
+      },
+      "waterBodyKind": {
+        "type": "uint8",
+        "units": "enum",
+        "validity": "columnValid",
+        "codes": {
+          "0": "NONE",
+          "1": "LAKE",
+          "2": "RIVER"
+        }
+      },
+      "waterDataComplete": {
+        "type": "uint8",
+        "units": "boolean",
+        "validity": "columnValid"
+      },
+      "inlandWaterEnabled": {
+        "type": "uint8",
+        "units": "boolean",
+        "validity": "columnValid"
+      },
+      "sourceWaterDataAvailable": {
+        "type": "uint8",
+        "units": "boolean",
+        "validity": "columnValid"
+      },
+      "sourceWaterPixelKnown": {
+        "type": "uint8",
+        "units": "boolean",
+        "validity": "columnValid"
+      }
+    },
+    "statistics": {
+      "plannedSamples": 6,
+      "validSamples": 5,
+      "missingSamples": 1,
+      "degradedSamples": 1,
+      "waterDataCompleteSamples": 4,
+      "inlandWaterEnabledSamples": 5,
+      "snapshotsVisited": 4,
+      "terrainY": {
+        "min": -100,
+        "max": 40
+      },
+      "effectiveSolidTopY": {
+        "min": -120,
+        "max": 35
+      }
+    }
+  }
+}

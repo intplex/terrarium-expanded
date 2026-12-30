@@ -12,6 +12,10 @@ Terrarium Expanded includes integrations for:
 Mod developers can use the **[integration API](documentation/INTEGRATION_API.md)** for Earth coordinates,
 XYZ tile addressing, and elevation-free ecoregion and mapped-biome queries.
 
+Contributors can inspect production terrain without running Minecraft using the
+**[visual testing pipeline](documentation/visualtest/README.md)**, then verify
+selected locations on a headless Minecraft 1.21.1 server.
+
 > [!IMPORTANT]
 > **Requirements**
 > - Minecraft `1.21.1`
@@ -109,7 +113,7 @@ Performance can be poor when the game has to generate many chunks quickly or ent
 - Higher zoom levels are the most expensive.
 - First-time exploration is usually the worst-case path.
 
-As the world generates, downloaded terrain, surface-water, and ecoregion files are written into a local cache. You can delete this cache at any time without breaking the world, but future generation will be slower until the files are downloaded again.
+As the world generates, the mod caches terrain, surface-water, ecoregion and coastline files locally. Minecraft can query distant biomes during startup, so a file can enter the cache before you visit its region. Deleting the cache requires downloading the files again.
 
 Once tiles are cached locally, revisiting the same regions should be smoother.
 
@@ -190,16 +194,33 @@ Configure inland water in the preset JSON using `inland_water.enabled` and
 
 Legacy cache-entry keys from older versions are no longer supported and are ignored.
 
-## Bathymetry Override Rules (GeoJSON)
+## Terrain Recovery Rules (GeoJSON)
 
-Bathymetry source-zoom overrides are loaded from:
+The runtime merges the following GeoJSON recovery rules at startup.
 
 - bundled data: `data/terrarium_expanded/terrain/bad_tile_recovery.geojson`
 - optional external override: `<gameDir>/config/bad_tile_recovery.geojson`
 
 Rules use GeoJSON `FeatureCollection` entries with `Polygon` or `MultiPolygon` geometries in WGS84 lon/lat.
-Each feature requires `source_zoom` and may set `min_target_zoom` / `max_target_zoom` (defaults to `9..12`).
-Overlaps resolve with the lower `source_zoom` winning.
+Each named resolver validates its `properties.settings` object at startup. The required
+`source_zoom` must be lower than the target zooms. `min_target_zoom` and `max_target_zoom`
+default to 9 and 12. Sources start at zoom 6. Earth world zooms remain 8–12.
+
+- `"resolver": "bathymetry"` applies to whole intersecting tiles and is the default for older files.
+- `"resolver": "osm_coastline"` uses the OSM land mask inside the polygon and takes precedence over
+  tile-wide recovery. The Canadian Arctic uses zoom 6 for depth.
+
+In the Earth world editor, open **Advanced → Source URLs → OSM Coastline Base URL** to select a
+mirror. The server preset uses `coastline_base_url`. CloudFront hosts the full Web Mercator grid.
+The default rules request masks only for terrain samples in the Canadian Arctic. All world zooms
+share the same regional files. The mod caches them individually and never fetches a manifest.
+
+For a machine-wide override, set `tiles.coastline.base_url` in
+`config/terrarium-expanded.properties` or set `TERRARIUM_COASTLINE_BASE_URL`. The properties file
+takes precedence. Set `tiles.coastline.base_url=` to use ordinary bathymetry instead.
+
+Within each resolver the lowest matching `source_zoom` wins. See the [recovery rules](documentation/WORLDGEN.md#regional-terrain-recovery)
+and [coastline data guide](tools/coastline/README.md) before extending coverage.
 
 Memory-oriented baseline profile (good starting point for modpacks):
 
@@ -223,15 +244,17 @@ tiles.ecoregion.prefetch_radius=0
 Terrarium Expanded currently uses:
 
 - Terrarium elevation tiles for terrain height
+- [OSM coastline masks](tools/coastline/README.md) derived from [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright), licensed under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)
 - Global surface-water seasonality tiles for inland water detection
 - Reduced WWF ecoregion tiles for land biome selection
 - WOA23 mean annual sea-surface temperature as a bundled runtime data layer for ocean biome tiering
 
-Default remote endpoints are currently configured as:
-
-- Terrain: `https://elevation-tiles-prod.s3.amazonaws.com/terrarium`
-- Ecoregions: `https://d127t6piqu53ls.cloudfront.net/tiles-reduced`
-- Surface water: `https://storage.googleapis.com/global-surface-water/tiles2021/seasonality`
+| Data | Default endpoint |
+| --- | --- |
+| Terrain | `https://elevation-tiles-prod.s3.amazonaws.com/terrarium` |
+| Ecoregions | `https://d127t6piqu53ls.cloudfront.net/tiles-reduced` |
+| OSM coastlines | `https://d127t6piqu53ls.cloudfront.net/osm-coastlines/v1` |
+| Surface water | `https://storage.googleapis.com/global-surface-water/tiles2021/seasonality` |
 
 ## Current Caveats
 

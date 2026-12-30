@@ -102,16 +102,36 @@ class EarthTerrainEnvelopePostProcessorTest {
         assertFalse(oceanFluidPostProcessing.isEmpty());
     }
 
+    @Test
+    void loweredInlandBedBelowSeaKeepsAirInsteadOfRestoringOceanWater() {
+        ProtoChunk chunk = new ProtoChunk(
+            new ChunkPos(0, 0), UpgradeData.EMPTY, LevelHeightAccessor.create(-64, 384),
+            testBiomeRegistry(), null
+        );
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        chunk.setBlockState(pos.set(0, 58, 0), Blocks.STONE.defaultBlockState(), false);
+        chunk.setBlockState(pos.set(0, 60, 0), Blocks.WATER.defaultBlockState(), false);
+        chunk.setBlockState(pos.set(0, 64, 0), Blocks.STONE.defaultBlockState(), false);
+        Heightmap.primeHeightmaps(chunk, EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG, Heightmap.Types.OCEAN_FLOOR_WG));
+
+        EarthTerrainEnvelopePostProcessor.enforceChunk(
+            chunk, 63, Blocks.WATER.defaultBlockState(), (x, z) -> 58, (x, z) -> false
+        );
+
+        assertTrue(chunk.getBlockState(pos.set(0, 58, 0)).is(Blocks.STONE));
+        for (int y = 59; y <= 64; y++) {
+            assertTrue(chunk.getBlockState(pos.set(0, y, 0)).isAir());
+        }
+        assertEquals(58, chunk.getHeight(Heightmap.Types.WORLD_SURFACE_WG, 0, 0));
+    }
+
     private static Registry<Biome> testBiomeRegistry() {
         Biome plains = new Biome.BiomeBuilder()
             .temperature(0.8F)
             .downfall(0.4F)
             .specialEffects(
                 new BiomeSpecialEffects.Builder()
-                    .fogColor(0)
-                    .waterColor(0)
-                    .waterFogColor(0)
-                    .skyColor(0)
+                    .fogColor(0).waterColor(0).waterFogColor(0).skyColor(0)
                     .build()
             )
             .mobSpawnSettings(MobSpawnSettings.EMPTY)

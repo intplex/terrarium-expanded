@@ -31,8 +31,8 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.QuartPos;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.RegistryOps;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.LevelReader;
@@ -194,6 +194,10 @@ public final class EcoregionBiomeSource extends BiomeSource {
 
     public String surfaceWaterBaseUrl() {
         return profile.surfaceWaterBaseUrl();
+    }
+
+    public String coastlineBaseUrl() {
+        return profile.coastlineBaseUrl();
     }
 
     public String biomesBaseUrl() {

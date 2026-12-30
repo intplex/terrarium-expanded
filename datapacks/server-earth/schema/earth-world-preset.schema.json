@@ -88,10 +88,11 @@
                     "terrain_fixes": {
                       "type": "string",
                       "enum": [
-                        "none"
+                        "none",
+                        "isolated_columns"
                       ],
-                      "default": "none",
-                      "description": "Reserved terrain-fix selection; none is the only implemented option."
+                      "default": "isolated_columns",
+                      "description": "Optional terrain cleanup. none keeps standard terrain; isolated_columns reduces isolated one-column terrain spikes in newly generated chunks."
                     },
                     "world_border": {
                       "type": "boolean",
@@ -146,6 +147,13 @@
                       "default": "https://storage.googleapis.com/global-surface-water/tiles2021/seasonality",
                       "description": "Surface-water seasonality PNG tile endpoint. Leave unchanged unless hosting compatible data; the server needs network access."
                     },
+                    "coastline_base_url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "format": "uri",
+                      "default": "https://d127t6piqu53ls.cloudfront.net/osm-coastlines/v1",
+                      "description": "HTTP(S) directory above 6/ for the OSM coastline masks used in configured recovery regions."
+                    },
                     "generation": {
                       "type": "object",
                       "additionalProperties": false,
@@ -198,6 +206,16 @@
                           "maximum": 12,
                           "default": 10,
                           "description": "Minimum months of water presence in source data; lower thresholds include more seasonal water."
+                        },
+                        "water_suppression": {
+                          "type": "boolean",
+                          "default": true,
+                          "description": "Conservatively suppress isolated inland water and small water-level spikes in newly generated terrain."
+                        },
+                        "water_infill": {
+                          "type": "boolean",
+                          "default": true,
+                          "description": "Conservatively fill tiny inland water gaps when surrounding water and terrain support a consistent level."
                         }
                       },
                       "description": "Saved with the world. Keep this object present to avoid legacy property migration for older presets."

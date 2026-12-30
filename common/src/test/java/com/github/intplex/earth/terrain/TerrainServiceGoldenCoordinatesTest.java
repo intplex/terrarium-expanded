@@ -41,6 +41,8 @@ class TerrainServiceGoldenCoordinatesTest {
     }
 
     private void assertColumn(int blockX, int blockZ, int expectedTerrainY) {
+        TerrainChunkView view = TerrainService.chunkViewAt(blockX, blockZ);
+        TerrainChunkViewTest.assertPlaneParity(view);
         MutableFunctionContext context = new MutableFunctionContext();
         assertEquals(expectedTerrainY, TerrainService.terrainYAtXZ(blockX, blockZ));
         assertEquals(expectedTerrainY, TerrainService.effectiveSolidTopYAtXZ(blockX, blockZ));

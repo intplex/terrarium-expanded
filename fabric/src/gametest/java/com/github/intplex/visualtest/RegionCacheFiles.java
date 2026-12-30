@@ -91,11 +91,14 @@ final class RegionCacheFiles {
         result.addProperty("terrain_base_url", endpoint(source, "terrain_base_url", "terrainBaseUrl", EarthGenerationProfile.DEFAULT_TERRAIN_BASE_URL));
         result.addProperty("biomes_base_url", endpoint(source, "biomes_base_url", "biomesBaseUrl", EarthGenerationProfile.DEFAULT_BIOMES_BASE_URL));
         result.addProperty("surface_water_base_url", endpoint(source, "surface_water_base_url", "surfaceWaterBaseUrl", EarthGenerationProfile.DEFAULT_SURFACE_WATER_BASE_URL));
+        result.addProperty("coastline_base_url", endpoint(source, "coastline_base_url", "coastlineBaseUrl",
+            EarthGenerationProfile.DEFAULT_COASTLINE_BASE_URL).replaceFirst("/+$", ""));
         return result;
     }
 
     private static boolean hasSources(JsonObject source) {
-        return source.has("terrainBaseUrl") && source.has("biomesBaseUrl") && source.has("surfaceWaterBaseUrl");
+        return source.has("terrainBaseUrl") && source.has("biomesBaseUrl") && source.has("surfaceWaterBaseUrl")
+            && source.has("coastlineBaseUrl");
     }
 
     private static String endpoint(JsonObject source, String key, String camel, String fallback) {

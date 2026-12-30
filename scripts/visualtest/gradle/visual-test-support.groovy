@@ -1,5 +1,5 @@
-// Version policy used before any version-specific client GameTest API is read.
-// A supported profile still requires a desktop, Java, accepted EULA and source data.
+// Version policy for the standalone worker and headless Fabric server only.
+// Execution still requires Java and source data, and an accepted EULA for worlds.
 return { Map actualVersions, Object requestedValue ->
     String requested = requestedValue == null
         ? 'auto'
@@ -9,10 +9,10 @@ return { Map actualVersions, Object requestedValue ->
     }
 
     Map validated = [
-        minecraft_version: '1.21.11',
+        minecraft_version: '1.21.1',
         fabric_loader_version: '0.18.5',
-        fabric_api_version: '0.141.3+1.21.11',
-        architectury_api_version: '19.0.1'
+        fabric_api_version: '0.116.9+1.21.1',
+        architectury_api_version: '13.0.8'
     ]
     Map actual = validated.collectEntries { key, ignored ->
         [(key): actualVersions[key]?.toString()]
@@ -30,7 +30,7 @@ return { Map actualVersions, Object requestedValue ->
     } else if (requested == 'false') {
         reason = 'Visual tests explicitly disabled by -PvisualTests=false'
     } else {
-        reason = 'Validated Fabric 1.21.11 visual-test runtime'
+        reason = 'Validated Minecraft 1.21.1 standalone preview and Fabric server profile'
     }
 
     return [

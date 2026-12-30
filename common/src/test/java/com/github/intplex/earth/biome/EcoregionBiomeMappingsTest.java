@@ -2,12 +2,16 @@ package com.github.intplex.earth.biome;
 
 import java.io.StringReader;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.HolderOwner;
+import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.biome.Biome;
 import org.junit.jupiter.api.Test;
 
@@ -18,6 +22,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EcoregionBiomeMappingsTest {
     private static final String HEADER = EcoregionBiomeMappings.CSV_HEADER;
+
+    @Test
+    void explicitVanillaLookupReachesRegistryWithoutRequiringAPlatformLoader() {
+        HolderGetter<Biome> lookup = new HolderGetter<>() {
+            @Override
+            public Optional<Holder.Reference<Biome>> get(ResourceKey<Biome> key) {
+                throw new UnsupportedOperationException("fixture registry reached without a loader");
+            }
+
+            @Override
+            public Optional<HolderSet.Named<Biome>> get(TagKey<Biome> tag) {
+                return Optional.empty();
+            }
+        };
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+            () -> EcoregionBiomeMappings.resolveForBiomeLookup(lookup, BiomeIntegrationMode.VANILLA));
+        Throwable cause = failure;
+        while (cause.getCause() != null) cause = cause.getCause();
+        assertEquals("fixture registry reached without a loader", cause.getMessage());
+    }
 
     @Test
     void effectiveIntegrationModeUsesVanillaWhenAutoAndProvidersMissing() {
@@ -571,6 +595,15 @@ class EcoregionBiomeMappingsTest {
     }
 
     @Test
+    void startupMappingUsesBiomesOPlenty1211BiomeIds() {
+        Map<Integer, EcoregionBiomeMappings.BiomeSelectionIds> mappings =
+            EcoregionBiomeMappings.requireColorToBiomeIds();
+        assertEquals(ResourceLocation.parse("biomesoplenty:aspen_glade"), bopBiomeId(mappings, 0x005340));
+        assertEquals(ResourceLocation.parse("biomesoplenty:jacaranda_glade"), bopBiomeId(mappings, 0x22BE00));
+        assertEquals(ResourceLocation.parse("biomesoplenty:grassland"), bopBiomeId(mappings, 0xE9F079));
+    }
+
+    @Test
     void resolvedPossibleBiomesIncludeRiverAndFrozenRiver() {
         Map<ResourceLocation, Holder<Biome>> holdersById = new java.util.HashMap<>();
         EcoregionBiomeMappings.ResolvedBiomeMapping resolved = EcoregionBiomeMappings.resolveMappings(
@@ -606,6 +639,16 @@ class EcoregionBiomeMappingsTest {
                 new EcoregionBiomeMappings.ProviderBiome(ResourceLocation.parse("natures_spirit:maple_woodlands"), naturesSpiritPriority)
             )
         );
+    }
+
+    private static ResourceLocation bopBiomeId(
+        Map<Integer, EcoregionBiomeMappings.BiomeSelectionIds> mappings,
+        int color
+    ) {
+        return mappings.get(color)
+            .providerBiomes()
+            .get(EcoregionBiomeMappings.BiomeProvider.BIOMES_O_PLENTY)
+            .biomeId();
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

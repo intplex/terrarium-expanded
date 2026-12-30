@@ -23,7 +23,7 @@ class RegionReportTest {
         String html = Files.readString(run.resolve("report.html"));
         assertTrue(html.contains("src=\"images/surface.png\""));
         assertTrue(html.contains("No initial Minecraft screenshots were requested"));
-        assertTrue(html.contains("Detailed block, water, biome, structure and cave extraction was not requested"));
+        assertTrue(html.contains("Full column diagnostics were not requested"));
         assertFalse(html.contains("Missing output: images/ground-height.png"));
         assertFalse(html.contains("href=\"data/columns.json.gz\""));
         assertFalse(html.contains("id=\"diagnostic-layers\""));

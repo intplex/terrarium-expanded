@@ -11,8 +11,17 @@ public final class EarthSamplingResult {
         int terrainY,
         boolean ocean,
         boolean rawSurfaceWater,
-        boolean surfaceWaterDataAvailable
+        boolean surfaceWaterDataAvailable,
+        boolean surfaceWaterPixelKnown
     ) {
+        /** Legacy probes carry no per-pixel observation, regardless of tile availability. */
+        public TerrainProbe(
+            boolean inBounds, int terrainY, boolean ocean,
+            boolean rawSurfaceWater, boolean surfaceWaterDataAvailable
+        ) {
+            this(inBounds, terrainY, ocean, rawSurfaceWater, surfaceWaterDataAvailable, false);
+        }
+
         public static final TerrainProbe OUT_OF_BOUNDS =
             new TerrainProbe(false, EarthGenConfig.MIN_Y, false, false, true);
     }

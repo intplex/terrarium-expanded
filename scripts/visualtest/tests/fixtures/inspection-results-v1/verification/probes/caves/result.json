@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "kind": "terrain-probe-result",
+  "id": "synthetic-caves",
+  "probe": "caves",
+  "status": "complete",
+  "fields": {
+    "pathLength": {
+      "units": "blocks"
+    }
+  },
+  "observations": [
+    {
+      "x": -1,
+      "z": 0,
+      "worldId": "synthetic-world-1",
+      "phase": "post-full-end-of-tick",
+      "clock": {
+        "tick": 10,
+        "gameTime": 10
+      },
+      "recordType": "cave-path",
+      "values": {
+        "pathLength": 2
+      },
+      "details": {
+        "path": [
+          [
+            -1,
+            20,
+            0
+          ],
+          [
+            0,
+            20,
+            0
+          ]
+        ],
+        "searchBounded": true
+      },
+      "evidence": [
+        {
+          "path": "records/synthetic.json",
+          "sha256": "a037efa9fd173d2941d8db5f8ad5b73ea89c75b041f32a209a31bd30cb06b01c"
+        }
+      ]
+    }
+  ]
+}

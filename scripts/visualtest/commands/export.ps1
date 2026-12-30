@@ -7,7 +7,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '../lib/session.ps1')
+. (Join-Path $PSScriptRoot '../runtime/session.ps1')
 $projectRoot = Get-VisualTestProjectRoot
 $pathComparison = if ($IsWindows) {
     [StringComparison]::OrdinalIgnoreCase

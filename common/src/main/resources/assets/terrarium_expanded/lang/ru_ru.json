@@ -19,6 +19,8 @@
   "terrarium_expanded.customize.earth.terrain_base_url": "Базовый URL рельефа",
   "terrarium_expanded.customize.earth.biomes_base_url": "Базовый URL биомов",
   "terrarium_expanded.customize.earth.surface_water_base_url": "Базовый URL поверхностных вод",
+  "terrarium_expanded.customize.earth.coastline_base_url": "URL береговых линий OSM",
+  "terrarium_expanded.customize.earth.coastline_base_url.description": "Сервер береговых линий OpenStreetMap для регионов, где применяется коррекция побережья.",
   "terrarium_expanded.customize.earth.terrain_fixes": "Исправления рельефа",
   "terrarium_expanded.customize.earth.biome_integration": "Интеграция биомов",
   "terrarium_expanded.customize.earth.biome_integration.auto": "Авто",
@@ -45,5 +47,5 @@
   "terrarium_expanded.customize.earth.block_ratio": "Примерный масштаб: 1 блок ~= %1$s",
   "terrarium_expanded.customize.earth.invalid_height_input": "Макс. Y гор должен быть %1$s-%2$s, мин. Y дна океана должен быть %3$s-%4$s, а уровень моря должен быть между ними.",
   "terrarium_expanded.customize.earth.invalid_geo_input": "Широта спавна должна быть %1$s-%2$s, а долгота спавна должна быть %3$s-%4$s.",
-  "terrarium_expanded.customize.earth.invalid_url_input": "Введите корректные URL для рельефа, биомов и поверхностных вод."
+  "terrarium_expanded.customize.earth.invalid_url_input": "Введите корректный URL для каждого источника данных."
 }

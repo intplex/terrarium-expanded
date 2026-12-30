@@ -17,6 +17,7 @@ public final class OceanSurfaceTemperatureService {
     static final double LON_START_CENTER = -179.5;
 
     private static volatile short[] packedSst;
+    private static volatile String sourceHash;
 
     private OceanSurfaceTemperatureService() {
     }
@@ -56,6 +57,7 @@ public final class OceanSurfaceTemperatureService {
     static short[] requirePackedSst() {
         short[] local = packedSst;
         if (local != null) {
+            SourceInputObservation.resourceIdentity("ocean-temperature", RESOURCE_PATH, sourceHash, CELL_COUNT * Short.BYTES);
             return local;
         }
         synchronized (OceanSurfaceTemperatureService.class) {
@@ -73,14 +75,17 @@ public final class OceanSurfaceTemperatureService {
             throw new IllegalArgumentException("Unexpected SST grid length " + replacement.length + "; expected " + CELL_COUNT);
         }
         packedSst = replacement;
+        sourceHash = null;
     }
 
     private static short[] loadPackedSst() {
         try (InputStream stream = OceanSurfaceTemperatureService.class.getResourceAsStream(RESOURCE_PATH)) {
             if (stream == null) {
+                SourceInputObservation.resource("ocean-temperature", RESOURCE_PATH, null);
                 throw new IllegalStateException("Missing ocean SST resource: " + RESOURCE_PATH);
             }
             byte[] bytes = stream.readAllBytes();
+            sourceHash = SourceInputObservation.resource("ocean-temperature", RESOURCE_PATH, bytes);
             int expectedBytes = CELL_COUNT * Short.BYTES;
             if (bytes.length != expectedBytes) {
                 throw new IllegalStateException(

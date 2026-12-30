@@ -5,7 +5,10 @@ import java.awt.image.BufferedImage;
 
 public final class SurfaceWaterTile implements WeightedCacheValue {
     private final TileKey key;
-    private final byte[] seasonalityMonths;
+    // Water uses the low nibble for 1–12 months and the high nibble for
+    // opacity. Zero months leaves distinct codes for unknown and known dry.
+    private static final int KNOWN_DRY = 0x10;
+    private final byte[] pixels;
 
     public SurfaceWaterTile(TileKey key, BufferedImage image) {
         if (image.getWidth() != EarthGenConfig.TILE_SIZE || image.getHeight() != EarthGenConfig.TILE_SIZE) {
@@ -13,9 +16,14 @@ public final class SurfaceWaterTile implements WeightedCacheValue {
         }
         this.key = key;
         int[] packed = image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
-        this.seasonalityMonths = new byte[packed.length];
+        this.pixels = new byte[packed.length];
         for (int i = 0; i < packed.length; i++) {
-            seasonalityMonths[i] = (byte) SurfaceWaterClassifier.seasonalityMonths(packed[i]);
+            int months = SurfaceWaterClassifier.seasonalityMonths(packed[i]);
+            if (months > 0) {
+                pixels[i] = (byte) (months | ((packed[i] >>> 24) & 0xF0));
+            } else if (SurfaceWaterClassifier.isKnownPixel(packed[i])) {
+                pixels[i] = KNOWN_DRY;
+            }
         }
     }
 
@@ -24,7 +32,20 @@ public final class SurfaceWaterTile implements WeightedCacheValue {
     }
 
     public int seasonalityMonthsAt(int localX, int localY) {
-        return seasonalityMonths[localY * EarthGenConfig.TILE_SIZE + localX] & 0xFF;
+        return pixels[localY * EarthGenConfig.TILE_SIZE + localX] & 0x0F;
+    }
+
+    public boolean isKnownAt(int localX, int localY) {
+        return pixels[localY * EarthGenConfig.TILE_SIZE + localX] != 0;
+    }
+
+    /** Lower bound of the alpha band for a pixel already identified as water. */
+    int opacityBandAt(int localX, int localY) {
+        return pixels[localY * EarthGenConfig.TILE_SIZE + localX] & 0xF0;
+    }
+
+    int waterOpacityAt(int localX, int localY, int minWaterMonths) {
+        return isWaterAt(localX, localY, minWaterMonths) ? opacityBandAt(localX, localY) : 0;
     }
 
     public boolean isWaterAt(int localX, int localY, int minWaterMonths) {
@@ -34,6 +55,6 @@ public final class SurfaceWaterTile implements WeightedCacheValue {
 
     @Override
     public int estimatedBytes() {
-        return seasonalityMonths.length;
+        return pixels.length;
     }
 }

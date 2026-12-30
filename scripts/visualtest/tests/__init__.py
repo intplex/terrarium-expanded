@@ -1,0 +1,1 @@
+"""Visualtest tests responsibilities."""

@@ -18,16 +18,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.BooleanSupplier;
 import javax.imageio.ImageIO;
-import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.loader.api.FabricLoader;
 
 /** The sole pinned-version access to squaremap internals; completed maps remain inspectable live. */
 final class SquaremapCollector {
-    static final String VERSION = "1.3.12";
-    static final String SHA256 = "3a438ca2f9f5e51490e06bf007d00cc304d3cc574cbd4c9f379b0e70ff48bde3";
-    static final String POLICY = "squaremap-1.3.12-full-detail-v1";
+    static final String VERSION = "1.3.2";
+    static final String SHA256 = "adf6a7d326b0956b3897b8df538c5e33440ee794e359be0bed2d86011e077c5c";
+    static final String POLICY = "squaremap-" + VERSION + "-full-detail-v1";
     private static final String PREFIX = "xyz.jpenilla.squaremap.";
 
     private SquaremapCollector() { }
@@ -50,14 +49,15 @@ final class SquaremapCollector {
         Files.copy(generated, run.resolve("configuration/squaremap/config.yml"));
     }
 
-    static JsonObject collect(ClientGameTestContext context, TestDedicatedServerContext server,
+    static JsonObject collect(ServerExecution server,
                               RegionBounds bounds, Path run, int timeoutTicks) throws Exception {
-        return collect(context, server, bounds, bounds, run, timeoutTicks);
+        return collect(server, bounds, bounds, run, timeoutTicks);
     }
 
     /** Render may include a recorded calibration/padding area; the scored raster always keeps original interior bounds. */
-    static JsonObject collect(ClientGameTestContext context, TestDedicatedServerContext server,
+    static JsonObject collect(ServerExecution server,
                               RegionBounds bounds, RegionBounds renderBounds, Path run, int timeoutTicks) throws Exception {
+        require(timeoutTicks > 0, "Squaremap timeout must be positive");
         require(renderBounds.minX() <= bounds.minX() && renderBounds.minZ() <= bounds.minZ()
             && renderBounds.maxXExclusive() >= bounds.maxXExclusive() && renderBounds.maxZExclusive() >= bounds.maxZExclusive(),
             "Squaremap render bounds must contain the scored interior");
@@ -75,11 +75,15 @@ final class SquaremapCollector {
         evidence.addProperty("paddedColumns", renderedColumns - interiorColumns);
         evidence.addProperty("paddingPolicy", "Render extent may include explicitly declared observation calibration; surface.png crops to unchanged scored interior");
         evidence.addProperty("startedAt", Instant.now().toString());
-        evidence.addProperty("startServerTick", (int) server.computeOnServer(s -> s.getTickCount()));
+        int startedTick = server.compute(s -> s.getTickCount());
+        evidence.addProperty("startServerTick", startedTick);
+        OperationDeadline deadline = new OperationDeadline(startedTick, timeoutTicks);
         long started = System.nanoTime();
-        RenderLog renderLog = new RenderLog();
+        RenderLog renderLog = null;
+        Throwable error = null;
         try {
-            Object world = server.computeOnServer(s -> {
+            renderLog = new RenderLog();
+            Object world = server.compute(s -> {
                 try {
                     Object api = Class.forName(PREFIX + "api.SquaremapProvider").getMethod("get").invoke(null);
                     return ((Collection<?>) call(api, "mapWorlds")).stream().filter(w -> {
@@ -110,11 +114,11 @@ final class SquaremapCollector {
             Object manager = call(world, "renderManager");
             require(!(boolean) call(manager, "isRendering"), "Unrelated squaremap render already active");
             // FullRender enumerates disk region files; save generated chunks before scanning.
-            server.runOnServer(s -> require(s.saveEverything(true, true, true), "Pre-map server save failed"));
+            server.run(s -> require(s.saveEverything(true, true, true), "Pre-map server save failed"));
             evidence.addProperty("preRenderSaveCompleted", true);
             FoundationFiles.writeRecord(record, evidence);
             String command = "squaremap fullrender minecraft:overworld";
-            Object[] active = server.computeOnServer(s -> {
+            Object[] active = server.compute(s -> {
                 s.getCommands().performPrefixedCommand(s.createCommandSourceStack(), command);
                 try {
                     Object pair = field(manager, "activeRender");
@@ -127,7 +131,7 @@ final class SquaremapCollector {
             require(render.getClass().getName().equals(PREFIX + "common.task.render.FullRender"), "Unexpected render type");
             evidence.addProperty("command", command); evidence.addProperty("renderStarted", true);
             FoundationFiles.writeRecord(record, evidence);
-            context.waitFor(c -> renderFuture.isDone(), timeoutTicks);
+            await(server, renderFuture::isDone, deadline);
             renderFuture.get();
             require(!(boolean) call(manager, "isRendering"), "Completed Future with active manager");
             int processedChunks = (int) call(render, "processedChunks"), totalChunks = (int) call(render, "totalChunks");
@@ -138,10 +142,10 @@ final class SquaremapCollector {
             evidence.addProperty("processedChunksSemantics", "Pinned AbstractRender.mapChunkColumn also increments processedChunks for a null north-neighbor sentinel in each of 32 X columns per tile, including X columns outside visibility. totalChunks is exact render-extent containing chunks; processedChunks may include up to 32 sentinels per tile. Exact scored column coverage is independently verified from decoded PNGs.");
             require("RUNNING".equals(field(render, "state").toString()), "Render was stopped/cancelled");
             evidence.addProperty("renderCompleted", true);
-            evidence.addProperty("renderEndServerTick", (int) server.computeOnServer(s -> s.getTickCount()));
+            evidence.addProperty("renderEndServerTick", (int) server.compute(s -> s.getTickCount()));
             Object imageIo = field(world, "imageIOExecutor");
             CompletableFuture<Void> barrier = enqueueWriteBarrier((ExecutorService) field(imageIo, "executor"));
-            context.waitFor(c -> barrier.isDone(), timeoutTicks); barrier.join();
+            await(server, barrier::isDone, deadline); barrier.join();
             long submitted = ((AtomicLong) field(imageIo, "submittedTasks")).get();
             long executed = ((AtomicLong) field(imageIo, "executedTasks")).get();
             require(submitted == executed && submitted == totalRegions, "Image write queue not fully drained");
@@ -149,26 +153,57 @@ final class SquaremapCollector {
             require(renderLog.messages.stream().anyMatch(m -> m.contains("Finished rendering map for minecraft:overworld")), "Missing squaremap terminal completion log");
             evidence.addProperty("imageWritesSubmitted", submitted); evidence.addProperty("imageWritesExecuted", executed);
             evidence.addProperty("writeBarrier", "FIFO sentinel on pinned single-thread ImageIOExecutor after render Future; counters equal");
-            evidence.addProperty("writeBarrierServerTick", (int) server.computeOnServer(s -> s.getTickCount()));
+            evidence.addProperty("writeBarrierServerTick", (int) server.compute(s -> s.getTickCount()));
             FoundationFiles.writeRecord(record, evidence);
             CompletableFuture<JsonObject> encoded = CompletableFuture.supplyAsync(() -> {
                 try { return stitch(tiles, zoom, bounds, run.resolve("images/surface.png"), run); }
                 catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
             });
-            context.waitFor(c -> encoded.isDone(), timeoutTicks);
+            await(server, encoded::isDone, deadline);
             evidence.add("raster", encoded.join()); evidence.addProperty("status", "complete");
             return evidence;
         } catch (Throwable failure) {
+            error = failure;
             evidence.addProperty("failure", failure.toString()); throw failure;
         } finally {
-            renderLog.close();
-            JsonArray messages = new JsonArray(); renderLog.messages.forEach(messages::add); evidence.add("rendererMessages", messages);
-            JsonArray failures = new JsonArray(); renderLog.failures.forEach(failures::add); evidence.add("rendererFailures", failures);
+            Throwable finalizationError = null;
+            JsonArray messages = new JsonArray(), failures = new JsonArray();
+            if (renderLog != null) {
+                try { renderLog.close(); } catch (Throwable failure) { finalizationError = failure; }
+                renderLog.messages.forEach(messages::add);
+                renderLog.failures.forEach(failures::add);
+            }
+            evidence.add("rendererMessages", messages);
+            evidence.add("rendererFailures", failures);
             evidence.addProperty("finishedAt", Instant.now().toString());
             evidence.addProperty("durationMillis", (System.nanoTime() - started) / 1_000_000);
-            evidence.addProperty("endServerTick", (int) server.computeOnServer(s -> s.getTickCount()));
-            FoundationFiles.writeRecord(record, evidence);
+            try { evidence.addProperty("endServerTick", (int) server.compute(s -> s.getTickCount())); }
+            catch (Throwable failure) {
+                evidence.addProperty("endServerTickUnavailable", failure.toString());
+                finalizationError = retainFailure(finalizationError, failure);
+            }
+            if (finalizationError != null) evidence.addProperty("finalizationFailure", finalizationError.toString());
+            try { FoundationFiles.writeRecord(record, evidence); }
+            catch (Throwable failure) { finalizationError = retainFailure(finalizationError, failure); }
+            if (finalizationError != null) {
+                if (error != null) error.addSuppressed(finalizationError);
+                else throw new IllegalStateException("Could not finalize Squaremap evidence", finalizationError);
+            }
         }
+    }
+
+    private static void await(ServerExecution server, BooleanSupplier complete, OperationDeadline deadline) throws Exception {
+        int remaining = deadline.remaining(server.compute(s -> s.getTickCount()));
+        server.await(() -> {
+            deadline.checkWall();
+            return complete.getAsBoolean();
+        }, remaining);
+    }
+
+    private static Throwable retainFailure(Throwable original, Throwable additional) {
+        if (original == null) return additional;
+        original.addSuppressed(additional);
+        return original;
     }
 
     /** Keep log4j implementation access version-isolated without adding a production dependency. */

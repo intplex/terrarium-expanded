@@ -22,6 +22,7 @@ public record TerrainSampleProvenance(
     Boolean surfaceWaterDataAvailable,
     Boolean sampledSurfaceWater,
     Boolean sampledSurfaceWaterDataAvailable,
+    Boolean sampledSurfaceWaterPixelKnown,
     Integer projectedPixelX,
     Integer projectedPixelY,
     Boolean seamPixelPatched,
@@ -32,6 +33,7 @@ public record TerrainSampleProvenance(
 ) {
     public static final String ENABLE_PROPERTY = "terrarium.visualTest.sourceProvenance";
     public static final String PHASE = "post-generation-production-replay";
+    public static final String PREVIEW_PHASE = "preview-replay";
 
     public static boolean enabled() {
         return Boolean.getBoolean(ENABLE_PROPERTY);
@@ -55,21 +57,28 @@ public record TerrainSampleProvenance(
         final int x;
         final int z;
         final int zoom;
+        final String phase;
         Double rawMeters;
         Double effectiveMeters;
         Integer projectedX;
         Integer projectedY;
         Boolean sampledWater;
         Boolean sampledWaterAvailable;
+        Boolean sampledWaterPixelKnown;
         SourcePixel primary;
         final List<SourcePixel> fallback = new ArrayList<>(12);
         RecoveryDecision configured = new RecoveryDecision("not-configured", null, null);
         RecoveryDecision automatic = new RecoveryDecision("not-eligible", null, null);
 
         Builder(int x, int z, int zoom) {
+            this(x, z, zoom, PHASE);
+        }
+
+        Builder(int x, int z, int zoom, String phase) {
             this.x = x;
             this.z = z;
             this.zoom = zoom;
+            this.phase = phase;
         }
 
         void primary(TerrariumTile tile, int pixelX, int pixelY, double meters) {
@@ -87,12 +96,12 @@ public record TerrainSampleProvenance(
 
         TerrainSampleProvenance finish(EarthSamplingResult.TerrainProbe probe) {
             return new TerrainSampleProvenance(
-                x, z, zoom, PHASE, probe.inBounds(), rawMeters, effectiveMeters,
+                x, z, zoom, phase, probe.inBounds(), rawMeters, effectiveMeters,
                 probe.inBounds() ? probe.terrainY() : null,
                 probe.inBounds() ? probe.ocean() : null,
                 probe.inBounds() ? probe.rawSurfaceWater() : null,
                 probe.inBounds() ? probe.surfaceWaterDataAvailable() : null,
-                sampledWater, sampledWaterAvailable,
+                sampledWater, sampledWaterAvailable, sampledWaterPixelKnown,
                 projectedX, projectedY,
                 primary == null ? null : !Integer.valueOf(primary.pixelX()).equals(projectedX),
                 primary, List.copyOf(fallback), configured, automatic

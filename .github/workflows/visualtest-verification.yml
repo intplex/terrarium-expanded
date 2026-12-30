@@ -1,0 +1,153 @@
+name: Visualtest checks
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/visualtest-*.yml"
+      - "scripts/**"
+      - "tools/**"
+      - "fabric/**"
+      - "common/**"
+      - "datapacks/server-earth/**"
+      - "**/*.gradle"
+      - "gradle/**"
+      - "gradlew*"
+      - "gradle.properties"
+      - "pyproject.toml"
+      - "documentation/visualtest/**"
+  push:
+    paths:
+      - ".github/workflows/visualtest-*.yml"
+      - "scripts/**"
+      - "tools/**"
+      - "fabric/**"
+      - "common/**"
+      - "datapacks/server-earth/**"
+      - "**/*.gradle"
+      - "gradle/**"
+      - "gradlew*"
+      - "gradle.properties"
+      - "pyproject.toml"
+      - "documentation/visualtest/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visualtest-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.11", "3.12"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: scripts/visualtest/requirements*.txt
+      - name: Create the project Python environment
+        shell: bash
+        run: |
+          python -m venv .venv
+          python -c 'import os; from pathlib import Path; p = Path(".venv").resolve() / ("Scripts" if os.name == "nt" else "bin"); open(os.environ["GITHUB_PATH"], "a").write(str(p) + "\n")'
+      - name: Install pinned development tools
+        run: python -m pip install -r scripts/visualtest/requirements-dev.txt
+      - name: Check installed and checkout command entry points
+        shell: bash
+        run: |
+          visualtest --help
+          python -m visualtest --help
+          python scripts/visualtest/cli.py --help
+      - name: Check Python lint, formatting and types
+        run: visualtest check --group lint
+      - name: Validate server datapack and guide examples
+        run: python tools/validate_server_datapack.py
+      - name: Run the complete offline Python suite
+        run: visualtest check --group python
+      - name: Check session protocol adapters
+        run: visualtest check --group powershell
+
+  java:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Create the project Python environment
+        run: |
+          python -m venv .venv
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+      - name: Install the editable runtime package
+        run: .venv/bin/python -m pip install -e .
+      - name: Check standalone previews and headless server support
+        run: |
+          .venv/bin/python -m visualtest status
+          .venv/bin/python - <<'PY'
+          import json
+          from pathlib import Path
+          status = json.loads(Path("fabric/build/reports/visualtest/support.json").read_text())
+          assert status["actualVersions"]["minecraft_version"] == "1.21.1", status
+          assert status["enabled"] and status["backends"] == ["server"], status
+          assert status["serverVisualTestSourceSetPresent"] and not status["gametestSourceSetPresent"], status
+          assert status["preview"]["enabled"] and status["preview"]["previewSourceSetPresent"], status
+          PY
+      - name: Run all common and Fabric tests without launching Minecraft
+        run: bash gradlew --console=plain :common:test :fabric:test :fabric:visualTestCompatibilityTest
+      - name: Check publication and finalizers with the backend disabled
+        run: .venv/bin/python -m visualtest check --group gradle
+      - name: Verify unavailable client and disabled visual tasks reject dry runs
+        shell: bash
+        run: |
+          mkdir -p build/visual-test-config/disabled-task-checks
+          log=build/visual-test-config/disabled-task-checks/client.log
+          if bash gradlew --console=plain :fabric:runClientGameTest --dry-run > "$log" 2>&1; then
+            cat "$log"
+            echo "::error::Unavailable client task unexpectedly succeeded"
+            exit 1
+          fi
+          cat "$log"
+          grep -F 'Client GameTests are unavailable on Minecraft 1.21.1' "$log"
+          for task in :common:compilePreviewJava :fabric:runVisualTestServer; do
+            log="build/visual-test-config/disabled-task-checks/${task//:/_}.log"
+            if bash gradlew --console=plain -PvisualTests=false "$task" --dry-run > "$log" 2>&1; then
+              cat "$log"
+              echo "::error::Disabled visual task unexpectedly succeeded: $task"
+              exit 1
+            fi
+            cat "$log"
+            grep -F 'Visual tests explicitly disabled by -PvisualTests=false' "$log"
+          done
+      - name: Retain Java test results and compatibility status
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visualtest-java-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            fabric/build/test-results/test/
+            common/build/test-results/test/
+            fabric/build/reports/tests/test/
+            common/build/reports/tests/test/
+            fabric/build/reports/visualtest/support.json
+            build/visual-test-config/command-logs/
+            build/visual-test-config/disabled-task-checks/
+          if-no-files-found: warn
+          retention-days: 5

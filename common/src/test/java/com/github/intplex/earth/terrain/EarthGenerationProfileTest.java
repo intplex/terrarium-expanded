@@ -18,6 +18,9 @@ class EarthGenerationProfileTest {
         assertEquals(EarthGenConfig.DEFAULT_SEA_LEVEL, profile.seaLevel());
         assertEquals(TerrainHeightMode.EVEN_SCALE, profile.belowSeaHeightMode());
         assertEquals(TerrainHeightMode.EVEN_SCALE, profile.aboveSeaHeightMode());
+        assertEquals(EarthGenerationProfile.TERRAIN_FIXES_ISOLATED_COLUMNS, profile.terrainFixes());
+        assertEquals(new InlandWaterSettings(true, 10, true, true), profile.inlandWater());
+        assertEquals(profile, EarthGenerationProfile.defaults());
     }
 
     @Test

@@ -86,6 +86,11 @@ class RegionCacheFilesTest {
         Path third = run("003");
         RegionCacheFiles.restore(temporary, third, different);
         assertFalse(Files.exists(cache(third).resolve("terrarium/8/1/1.png")));
+        JsonObject differentCoast = original.deepCopy();
+        differentCoast.addProperty("coastline_base_url", "https://example.test/coasts/v2");
+        Path fourth = run("004");
+        RegionCacheFiles.restore(temporary, fourth, differentCoast);
+        assertFalse(Files.exists(cache(fourth).resolve("terrarium/8/1/1.png")));
     }
 
     @Test

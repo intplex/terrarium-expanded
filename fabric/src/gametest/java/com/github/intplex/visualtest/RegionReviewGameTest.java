@@ -26,11 +26,9 @@ import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.server.level.TicketType;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.DataPackConfig;
 import net.minecraft.world.level.WorldDataConfiguration;
-import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.levelgen.Heightmap;
 
@@ -52,6 +50,8 @@ final class RegionReviewGameTest {
         fileContext = context;
         Instant start = Instant.now();
         manifest.addProperty("schemaVersion", 1);
+        manifest.addProperty("requestedBackend", System.getProperty("terrarium.visualTest.requestedBackend", "auto"));
+        manifest.addProperty("resolvedBackend", "client");
         manifest.addProperty("runId", System.getProperty("terrarium.visualTest.runId"));
         manifest.addProperty("startedAt", start.toString());
         manifest.addProperty("runtimePath", "runtime");
@@ -60,6 +60,8 @@ final class RegionReviewGameTest {
         manifest.addProperty("evidenceMode", mapOnly ? "maps" : "diagnostics");
         manifest.addProperty("initialCapturesRequested", !mapOnly && screenshots);
         results.addProperty("schemaVersion", 1);
+        results.addProperty("requestedBackend", System.getProperty("terrarium.visualTest.requestedBackend", "auto"));
+        results.addProperty("resolvedBackend", "client");
         results.add("runId", manifest.get("runId"));
         results.addProperty("status", "incomplete");
         JsonObject baseline = new JsonObject(); baseline.addProperty("status", "not_requested");
@@ -180,39 +182,14 @@ final class RegionReviewGameTest {
                 manifest.add("region", region);
                 List<ChunkPos> chunks = bounds.requestedChunks(order).stream().map(p -> new ChunkPos(p.x(), p.z())).toList();
                 checkpoint("generation");
-                int tickStart = server.computeOnServer(s -> s.getTickCount());
-                long wallStart = System.nanoTime();
-                int deadline = deadline(scenario, "generationTicks", 20 * 600);
-                var source = server.computeOnServer(s -> {
-                    var chunkSource = s.overworld().getChunkSource();
-                    return chunkSource;
-                });
+                ServerExecution execution = new ClientServerExecution(context, server);
                 try {
                     try {
-                        for (int offset = 0; offset < chunks.size(); offset += concurrency) {
-                            var batch = new ArrayList<CompletableFuture<?>>();
-                            var positions = chunks.subList(offset, Math.min(offset + concurrency, chunks.size()));
-                            server.runOnServer(s -> positions.forEach(p -> source.addTicketWithRadius(TicketType.FORCED, p, 0)));
-                            for (ChunkPos pos : positions) {
-                                batch.add(source.getChunkFuture(pos.x, pos.z, ChunkStatus.FULL, true));
-                            }
-                            int remaining = deadline - (server.computeOnServer(s -> s.getTickCount()) - tickStart);
-                            require(remaining > 0, "Region generation tick deadline expired");
-                            context.waitFor(client -> batch.stream().allMatch(CompletableFuture::isDone), remaining);
-                            for (var future : batch) {
-                                var completed = (net.minecraft.server.level.ChunkResult<?>) future.join();
-                                require(completed.isSuccess(), "FULL chunk request failed: " + completed);
-                            }
-                        }
+                        RegionGeneration.generate(execution, chunks, concurrency,
+                            deadline(scenario, "generationTicks", 20 * 600), region);
                     } finally {
-                        JsonObject completion = server.computeOnServer(s -> EarthWorldEvidence.inspectFootprint(s, chunks));
-                        region.add("completion", completion);
-                        region.addProperty("startedTick", tickStart);
-                        region.addProperty("completedTick", (int) server.computeOnServer(s -> s.getTickCount()));
-                        region.addProperty("durationMillis", (System.nanoTime() - wallStart) / 1_000_000);
                         checkpoint("generation");
                     }
-                    require(region.getAsJsonObject("completion").get("complete").getAsBoolean(), "Region contains missing, non-FULL or failed Earth chunks");
                     assertion("all-requested-chunks-full", true, bounds.requestedChunkCount(), region.getAsJsonObject("completion").get("completed_chunk_count"), "manifest.json#region");
                     JsonObject stabilization = new JsonObject();
                     stabilization.addProperty("policyVersion", "observed-live-v1");
@@ -229,7 +206,7 @@ final class RegionReviewGameTest {
                     checkpoint("squaremap");
                     JsonObject calibration = calibrateRenderer ? server.computeOnServer(s -> RendererCalibration.place(s.overworld(), bounds)) : null;
                     if (calibration != null) manifest.add("rendererCalibration", calibration);
-                    manifest.add("squaremap", SquaremapCollector.collect(context, server, bounds, renderBounds, run, deadline(scenario, "mapTicks", 20 * 600)));
+                    manifest.add("squaremap", SquaremapClientCollector.collect(context, server, bounds, renderBounds, run, deadline(scenario, "mapTicks", 20 * 600)));
                     if (calibration != null) manifest.add("rendererCalibration", RendererCalibration.collect(run, bounds, calibration, manifest.getAsJsonObject("squaremap")));
                     assertion("squaremap-coverage", true, "complete opaque one-pixel-per-column live map", manifest.get("squaremap"), "images/surface.png");
                     if (!mapOnly) {
@@ -372,7 +349,7 @@ final class RegionReviewGameTest {
                     try {
                         if (liveReview != null) liveReview.releaseTickets(server);
                     } finally {
-                        server.runOnServer(s -> chunks.forEach(p -> s.overworld().getChunkSource().removeTicketWithRadius(TicketType.FORCED, p, 0)));
+                        RegionGeneration.release(execution, chunks);
                     }
                 }
             }
@@ -416,6 +393,7 @@ final class RegionReviewGameTest {
             finishStage(failure instanceof TerrainAssertionFailure ? "passed" : "failed", failure instanceof TerrainAssertionFailure
                 ? "Safe save and persisted settings verified; terrain assertions failed separately" : failure.toString());
         } finally {
+            DiagnosticSourceInventory.closeGeneration();
             try {
                 if (cache != null) {
                     JsonObject retainedCache = publishIo(cache::finish);

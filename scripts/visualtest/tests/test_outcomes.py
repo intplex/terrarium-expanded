@@ -2,19 +2,13 @@
 
 import copy
 import gzip
-import importlib.util
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-
-SPEC = importlib.util.spec_from_file_location(
-    "visualtest_outcomes", Path(__file__).resolve().parents[1] / "lib/outcomes.py"
-)
-outcomes = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(outcomes)
+import visualtest.analysis.outcomes as outcomes
 
 
 def coast_finding():

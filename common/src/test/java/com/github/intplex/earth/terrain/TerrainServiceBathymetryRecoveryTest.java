@@ -4,6 +4,7 @@ import com.github.intplex.earth.EarthGenConfig;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -13,8 +14,11 @@ import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -166,6 +170,126 @@ class TerrainServiceBathymetryRecoveryTest {
         assertEquals(EarthGenConfig.mapMetersToTerrainY(-200.0), terrainY);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {8, 9, 10, 11, 12})
+    void arcticResolvesPositiveAndZeroOffshoreSamplesAtEveryWorldScale(int zoom) throws Exception {
+        installServices(
+            zoom, key -> createTerrariumPngForMeters(key.x() < (70 << (zoom - 8)) ? 0.0 : 14.66),
+            key -> createTerrariumPngForMeters(-200.0), 6, 0x112233,
+            key -> createSurfaceWaterPng(0xFFFFFFFF)
+        );
+        var coastline = TerrainServices.requireContext().services().coastline();
+        assertEquals(0L, coastline.weightBytes());
+        for (var point : new EarthGenConfig.BlockCoordinates[] {
+            EarthGenConfig.geoToBlock(81.344258, -67.729529, zoom).orElseThrow(),
+            EarthGenConfig.geoToBlock(81.490, -89.044, zoom).orElseThrow()
+        }) {
+            assertTrue(TerrainService.isOceanAtXZ(point.x(), point.z()));
+            assertEquals(EarthGenConfig.mapMetersToTerrainY(-200.0), TerrainService.terrainYAtXZ(point.x(), point.z()));
+            TerrainChunkViewTest.assertPlaneParity(TerrainService.chunkViewAt(point.x(), point.z()));
+        }
+        assertTrue(coastline.weightBytes() > 0);
+        TerrainService.clearCaches();
+        assertEquals(0L, coastline.weightBytes());
+    }
+
+    @Test
+    void arcticPreservesPositiveLandWithoutReadingCoarseSource() throws Exception {
+        installServices(
+            8, key -> createTerrariumPngForMeters(1000.0),
+            key -> { throw new AssertionError("Positive Arctic land must keep its primary source"); },
+            6, 0x112233, key -> createSurfaceWaterPng(0xFFFFFFFF)
+        );
+        var point = EarthGenConfig.geoToBlock(73.0, -98.0, 8).orElseThrow();
+        // The full chunk snapshot also samples neighbouring ocean columns which require a depth tile.
+        var probe = EarthSamplingFacade.sampleTerrain(point.x(), point.z(), EarthSamplingFacade.LocalTileCaches.hotPathCaches());
+        assertFalse(probe.ocean());
+        assertEquals(EarthGenConfig.mapMetersToTerrainY(1000.0), probe.terrainY());
+    }
+
+    @Test
+    void mixedArcticSnapshotPreservesLandAndRepairsAdjacentPositiveOcean() throws Exception {
+        installServices(
+            8, key -> createTerrariumPngForMeters(1000.0),
+            key -> createTerrariumPngForMeters(-200.0), 6, 0x112233, key -> createSurfaceWaterPng(0xFFFFFFFF)
+        );
+        var point = EarthGenConfig.geoToBlock(73.0, -98.0, 8).orElseThrow();
+        assertFalse(TerrainService.isOceanAtXZ(point.x(), point.z()));
+        assertEquals(EarthGenConfig.mapMetersToTerrainY(1000.0), TerrainService.terrainYAtXZ(point.x(), point.z()));
+        assertTrue(TerrainServices.requireContext().services().terrainSourceTileService(6).currentMemoryCacheWeightBytes() > 0);
+    }
+
+    @Test
+    void outsideArcticCanadaEastCoastKeepsItsPreviousBathymetryRule() throws Exception {
+        installServices(
+            8, key -> createTerrariumPngForMeters(0.0),
+            key -> createTerrariumPngForMeters(-260.0), 7, 0x112233, key -> createSurfaceWaterPng(0xFFFFFFFF)
+        );
+        var point = EarthGenConfig.geoToBlock(60.0, -85.0, 8).orElseThrow();
+        assertEquals(EarthGenConfig.mapMetersToTerrainY(-260.0), TerrainService.terrainYAtXZ(point.x(), point.z()));
+        assertEquals(0, TerrainServices.requireContext().services().coastline().weightBytes());
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = {0.0, 100.0})
+    void coarseShorelineCannotRaiseExistingBathymetryToSeaLevel(double sourceMeters) throws Exception {
+        installServices(
+            8, key -> createTerrariumPngForMeters(-200.0),
+            key -> createTerrariumPngForMeters(sourceMeters), 7, 0x112233,
+            key -> createSurfaceWaterPng(0xFFFFFFFF)
+        );
+        var point = EarthGenConfig.geoToBlock(60.0, -85.0, 8).orElseThrow();
+        assertEquals(EarthGenConfig.mapMetersToTerrainY(-200.0), TerrainService.terrainYAtXZ(point.x(), point.z()));
+        assertTrue(TerrainServices.requireContext().services().terrainSourceTileService(7).currentMemoryCacheWeightBytes() > 0);
+    }
+
+    @Test
+    void unavailableArcticSourceFailsAndCanRetryWithoutInventingSeaLevel() throws Exception {
+        AtomicBoolean unavailable = new AtomicBoolean(true);
+        installServices(
+            8, key -> createTerrariumPngForMeters(0.0),
+            key -> {
+                if (unavailable.get()) throw new IOException("synthetic zoom-six source failure");
+                return createTerrariumPngForMeters(-200.0);
+            },
+            6, 0x112233, key -> createSurfaceWaterPng(0xFFFFFFFF)
+        );
+        var point = EarthGenConfig.geoToBlock(81.490, -89.044, 8).orElseThrow();
+        assertThrows(IllegalStateException.class, () -> TerrainService.terrainYAtXZ(point.x(), point.z()));
+        unavailable.set(false);
+        assertEquals(EarthGenConfig.mapMetersToTerrainY(-200.0), TerrainService.terrainYAtXZ(point.x(), point.z()));
+    }
+
+    @Test
+    void arcticRecoveryDoesNotReplaceZeroOutsideTheConfiguredRegion() throws Exception {
+        installServices(
+            8, key -> createTerrariumPngForMeters(0.0),
+            key -> { throw new AssertionError("No Arctic recovery is configured outside the configured region"); },
+            7, 0x112233, key -> createSurfaceWaterPng(0xFFFFFFFF)
+        );
+        var point = EarthGenConfig.geoToBlock(73.0, -160.0, 8).orElseThrow();
+        assertEquals(EarthGenConfig.mapMetersToTerrainY(0.0), TerrainService.terrainYAtXZ(point.x(), point.z()));
+        assertEquals(0, TerrainServices.requireContext().services().coastline().weightBytes());
+    }
+
+    @Test
+    void authoritativeCoastSeparatesZeroLandFromShallowOceanWithoutAutomaticRetry() throws Exception {
+        installServices(
+            12, key -> createTerrariumPngForMeters(0.0),
+            key -> createTerrariumPngForMeters(400.0), 6, 0x000000,
+            key -> createSurfaceWaterPng(0xFF0000AA)
+        );
+        var caches = EarthSamplingFacade.LocalTileCaches.hotPathCaches();
+        var sea = EarthGenConfig.geoToBlock(81.490, -89.044, 12).orElseThrow();
+        var land = EarthGenConfig.geoToBlock(81.41, -89.044, 12).orElseThrow();
+        var wet = EarthSamplingFacade.sampleTerrain(sea.x(), sea.z(), caches);
+        var dry = EarthSamplingFacade.sampleTerrain(land.x(), land.z(), caches);
+        assertTrue(wet.ocean());
+        assertEquals(EarthGenConfig.activeSeaLevel() - 2, wet.terrainY());
+        assertFalse(dry.ocean());
+        assertEquals(EarthGenConfig.activeSeaLevel() - 1, dry.terrainY());
+    }
+
     @Test
     void badTileRecoveryOnlyAppliesForBathymetry() throws Exception {
         installServices(
@@ -302,6 +426,20 @@ class TerrainServiceBathymetryRecoveryTest {
         int ecoregionColorRgb,
         SurfaceWaterTileService.TileDownloader surfaceWaterDownloader
     ) throws IOException {
+        if (sourceTerrainDownloaders.containsKey(6) || sourceTerrainDownloaders.containsKey(7)) {
+            // Run the real service from a pre-populated test cache with no external network dependency.
+            String url = "http://127.0.0.1:1/test";
+            Path config = Files.createDirectories(tempDir.resolve("config"));
+            Files.writeString(config.resolve(TerrariumRuntimeConfig.FILE_NAME), "tiles.coastline.base_url=" + url);
+            for (String path : new String[]{"19/5.bin.gz", "16/5.bin.gz", "14/12.bin.gz"}) {
+                Path target = OsmCoastlineResolver.cacheRoot(tempDir, url).resolve(path);
+                Files.createDirectories(target.getParent());
+                try (var stream = getClass().getResourceAsStream("/coastline/6/" + path)) {
+                    Files.copy(stream, target);
+                }
+            }
+            TerrainServices.bootstrap(tempDir);
+        }
         EarthGenConfig.setActiveZoom(zoom);
         TerrariumTileService activeTerrainService = TerrariumTileService.forTesting(
             new TerrariumTileService.Config(

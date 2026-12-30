@@ -3,11 +3,17 @@ def projectRoot = new File(args ? args[0] : '.').canonicalFile
 def evaluate = new GroovyShell(this.class.classLoader).evaluate(
     new File(projectRoot, 'scripts/visualtest/gradle/visual-test-support.groovy')
 )
-def validated = [
+def previous = [
     minecraft_version: '1.21.11',
     fabric_loader_version: '0.18.5',
     fabric_api_version: '0.141.3+1.21.11',
     architectury_api_version: '19.0.1'
+]
+def validated = [
+    minecraft_version: '1.21.1',
+    fabric_loader_version: '0.18.5',
+    fabric_api_version: '0.116.9+1.21.1',
+    architectury_api_version: '13.0.8'
 ]
 int checks = 0
 def check = { condition ->
@@ -27,7 +33,7 @@ check(evaluate(validated, ' TRUE ').enabled)
 
 validated.each { key, value ->
     def different = new LinkedHashMap(validated)
-    different[key] = key == 'minecraft_version' ? '1.21.1' : 'unvalidated'
+    different[key] = key == 'minecraft_version' ? '1.21.11' : 'unvalidated'
     ['auto', 'true', 'false'].each { requested ->
         def result = evaluate(different, requested)
         check(!result.supported && !result.enabled)
@@ -47,4 +53,10 @@ check(!missing.supported && !missing.enabled && missing.reason.contains('<unset>
     check(failed)
 }
 check(evaluate(validated, 'auto').actualVersions == validated)
+
+// The source branch's complete profile must not enable 1.21.1-specific code.
+['auto', 'true', 'false'].each { requested ->
+    def result = evaluate(previous, requested)
+    check(!result.supported && !result.enabled && result.validatedVersions == validated)
+}
 println "Visual-test compatibility: ${checks} checks passed"
