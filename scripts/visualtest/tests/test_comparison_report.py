@@ -11,6 +11,7 @@ from pathlib import Path
 import visualtest.maps.comparison_report as report
 from visualtest.maps.survey_png import _decode
 from visualtest.previews.bundle import digest
+from visualtest.tests.test_map_viewer import Document
 
 
 class ComparisonProductsTests(unittest.TestCase):
@@ -98,6 +99,14 @@ class ComparisonProductsTests(unittest.TestCase):
         self.assertEqual([255, 0, 255, 0, 0], list(changed[3::4]))
         csv = (self.output / products["transitions"]["oceanMask"]["path"]).read_text()
         self.assertEqual("before,after,count\nland,ocean,1\n", csv)
+
+    def test_report_includes_all_linked_viewer_assets(self):
+        self.write()
+        document = Document((self.output / "report.html").read_text(encoding="utf-8"))
+        self.assertIn("viewer/map-viewer-raster.js", document.links)
+        for link in document.links:
+            if link.startswith("viewer/"):
+                self.assertTrue((self.output / link).is_file(), link)
 
     def test_viewer_chunks_preserve_exact_delta_values_and_escape_dictionary(self):
         attack = '</script><script src="https://invalid.test">'

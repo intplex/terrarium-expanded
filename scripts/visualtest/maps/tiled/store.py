@@ -124,11 +124,9 @@ class TileStore:
         self.db.execute("UPDATE arrays SET data=NULL WHERE dirty=0")
         self.set_metadata("sealed", "true")
         self.db.commit()
-        # SQLite advances this pragma once per returned row. Finalizing its
-        # cursor early leaves most free pages allocated in the database file.
-        for _ in self.db.execute("PRAGMA incremental_vacuum"):
-            pass
-        self.db.commit()
+        # This pragma returns a zero-column row per page. Python 3.11's
+        # cursor iteration stops after one, so let executescript drain it.
+        self.db.executescript("PRAGMA incremental_vacuum;")
 
     def close(self):
         self.db.commit()

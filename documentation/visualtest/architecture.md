@@ -325,14 +325,19 @@ python scripts/visualtest/tests/check_map_viewer_browser.py --fixture-dir "docum
 
 Use fresh paths. `--report FILE` checks an existing report;
 `--browser-executable FILE` selects an installed Chromium. Linux CI uses
-`playwright install --with-deps chromium`. The checker tests `file://` reports,
+`playwright install --with-deps --only-shell chromium`. The checker tests `file://` reports,
 navigation, numeric values, bounded caches and static views, rejecting remote
 requests and script errors. Browser downloads are test setup, not report usage.
 
-The [Python/Java verification workflow](../../.github/workflows/visualtest-verification.yml)
-and [viewer workflow](../../.github/workflows/visualtest-viewer.yml) run synthetic
-checks without accepting the EULA or accessing geographic services. Inspect actual
-job receipts before claiming CI passed. The private
+The [verification workflow](../../.github/workflows/visualtest-verification.yml)
+uses one Ubuntu job with Python 3.12 and Java 21. On pull requests it selects
+the offline suite, browser checks and Gradle tests from the files changed
+across the PR. Relevant pushes to `main` and `mc-1.21.11` run the full job.
+Manual runs default to the full job. Select `windows` to run just the Python
+and PowerShell checks on Windows.
+
+These synthetic checks run without accepting the EULA or accessing geographic
+services. Inspect the job steps and receipts before claiming CI passed. The private
 `tests/check_verification_server.py` helper explicitly launches a fresh server
 for synthetic observer lifecycle acceptance; it needs a retained preview, bounded
 selection and accepted EULA and cannot establish a scientific terrain conclusion.

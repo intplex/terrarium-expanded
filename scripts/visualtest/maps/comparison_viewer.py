@@ -13,6 +13,7 @@ from visualtest.maps.map_viewer import (
     ASSETS,
     DATA_EDGE,
     MAX_SCRIPT_BYTES,
+    VIEWER_ASSETS,
     _href,
     _pyramid,
     _write,
@@ -133,7 +134,7 @@ def _viewer(output, comparison, grid, bounds, fields, layers):
                     sourceSummary=dict(classification=comparison["classification"]),
                 )
             )
-    for asset in ("map-viewer.js", "map-viewer.css"):
+    for asset in VIEWER_ASSETS:
         _write(output / "viewer" / asset, (ASSETS / asset).read_bytes())
     return _json(output, "viewer/manifest.json", manifest)
 

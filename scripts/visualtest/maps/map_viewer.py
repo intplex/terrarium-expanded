@@ -43,6 +43,7 @@ IMAGE_EDGE = 256
 MAX_SCRIPT_BYTES = 8 * 1024 * 1024
 MAX_PNG_BYTES = MAX_REGIONAL_SAMPLES * 5 + 1024 * 1024
 ASSETS = Path(__file__).parents[1] / "assets"
+VIEWER_ASSETS = ("map-viewer-raster.js", "map-viewer.js", "map-viewer.css")
 
 
 def script_json(value):
@@ -531,7 +532,7 @@ def write_viewer(
                 level=last["level"], column=0, row=0
             )
         manifest["layers"].append(item)
-    for asset in ("map-viewer-raster.js", "map-viewer.js", "map-viewer.css"):
+    for asset in VIEWER_ASSETS:
         _write(output / asset_directory / asset, (ASSETS / asset).read_bytes())
     path = output / asset_directory / "manifest.json"
     _write(path, (script_json(manifest) + "\n").encode("utf-8"))
