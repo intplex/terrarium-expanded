@@ -1,7 +1,7 @@
 """A compact manifest joins tiled images, numeric chunks and owner provenance."""
 
 from visualtest.maps.map_presentation import observed_window
-from visualtest.maps.map_viewer import ASSETS, _evidence, script_json
+from visualtest.maps.map_viewer import ASSETS, VIEWER_ASSETS, _evidence, script_json
 from visualtest.previews.bundle import digest
 
 from .files import write_bytes
@@ -84,7 +84,7 @@ def publish_viewer(output, plan, source, store, layers, evidence_root):
         ),
         inspectBundle=dict(path=str(evidence_root)),
     )
-    for asset in ("map-viewer-raster.js", "map-viewer.js", "map-viewer.css"):
+    for asset in VIEWER_ASSETS:
         content = (ASSETS / asset).read_bytes()
         path = f"{DIRECTORY}/{asset}"
         write_bytes(output / path, content)
