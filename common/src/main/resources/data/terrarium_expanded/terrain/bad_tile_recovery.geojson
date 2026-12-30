@@ -5,9 +5,12 @@
       "type": "Feature",
       "properties": {
         "name": "Gulf of Iskdenrun",
-        "source_zoom": 8,
-        "min_target_zoom": 9,
-        "max_target_zoom": 11
+        "resolver": "bathymetry",
+        "settings": {
+          "source_zoom": 8,
+          "min_target_zoom": 9,
+          "max_target_zoom": 11
+        }
       },
       "geometry": {
         "type": "MultiPolygon",
@@ -259,9 +262,12 @@
       "type": "Feature",
       "properties": {
         "name": "Canada West Coast",
-        "source_zoom": 8,
-        "min_target_zoom": 9,
-        "max_target_zoom": 11
+        "resolver": "bathymetry",
+        "settings": {
+          "source_zoom": 8,
+          "min_target_zoom": 9,
+          "max_target_zoom": 11
+        }
       },
       "geometry": {
         "coordinates": [
@@ -362,10 +368,33 @@
     {
       "type": "Feature",
       "properties": {
+        "name": "Canadian Arctic and Greenland",
+        "description": "Keep the recovery boundary offshore around Greenland, including the ice sheet and the southern tip. The OSM mask determines land and ocean inside this envelope.",
+        "resolver": "osm_coastline",
+        "settings": {
+          "source_zoom": 6,
+          "min_target_zoom": 8,
+          "max_target_zoom": 12
+        }
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [-145, 65], [-56.25, 65], [-52, 59], [-38, 59], [-26, 67],
+          [-11.25, 72], [-11.25, 85.05], [-145, 85.05], [-145, 65]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
         "name": "Canada East Coast",
-        "source_zoom": 7,
-        "min_target_zoom": 8,
-        "max_target_zoom": 12
+        "resolver": "bathymetry",
+        "settings": {
+          "source_zoom": 7,
+          "min_target_zoom": 8,
+          "max_target_zoom": 12
+        }
       },
       "geometry": {
         "coordinates": [

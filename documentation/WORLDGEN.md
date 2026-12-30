@@ -8,12 +8,13 @@ bundled preset resource with an editable copy; Minecraft's normal datapack prior
 
 ## Overview
 
-Terrarium Expanded builds Earth-like terrain/biomes from four runtime data layers:
+Terrarium Expanded uses five data layers to generate Earth terrain and biomes.
 
 1. Terrarium elevation PNG tiles (AWS Terrarium)
 2. Reduced WWF ecoregion PNG tiles (color -> biome lookup)
 3. Global surface-water seasonality PNG tiles (inland-water and bathymetry gating)
 4. WOA23 mean annual SST grid (ocean biome temperature tiering)
+5. Regional OpenStreetMap coastline masks (Canadian Arctic and Greenland land and ocean classification)
 
 The Earth preset (`data/terrarium_expanded/worldgen/world_preset/earth.json`) uses:
 
@@ -34,6 +35,7 @@ The Earth preset (`data/terrarium_expanded/worldgen/world_preset/earth.json`) us
 - `terrain_base_url`
 - `biomes_base_url`
 - `surface_water_base_url`
+- `coastline_base_url`
 - `terrain_fixes`: `isolated_columns` (default) or `none`
 - `world_border`
 - `spawn_latitude`
@@ -63,23 +65,94 @@ Legacy properties retain their clamping behavior; new serialized thresholds are 
 `TerrainServices` owns a runtime `EarthRuntimeContext`:
 
 - active `EarthGenerationProfile`
-- active tile services (`terrain`, `recovery`, `ecoregion`, `surface-water`)
+- active tile services (`terrain`, `recovery`, `ecoregion`, `surface-water`, `coastline`)
 - `TerrainService.RuntimeState` caches and dedupe sets
 - startup-loaded runtime performance config from `<gameDir>/config/terrarium-expanded.properties`
-- startup-loaded bathymetry source-zoom override rules from bundled `bad_tile_recovery.geojson`, optionally merged with `<gameDir>/config/bad_tile_recovery.geojson`
+- regional terrain recovery rules loaded at startup from the bundled [bad_tile_recovery.geojson](../common/src/main/resources/data/terrarium_expanded/terrain/bad_tile_recovery.geojson), optionally merged with `<gameDir>/config/bad_tile_recovery.geojson`
 
 `TerrainServices.runtimeGeneration()` increments whenever the context is replaced; thread-local hot-path caches (`EarthSamplingFacade` / `EcoregionBiomeSource`) invalidate against this generation counter.
 Thread-local sampling caches are also idle-cleared using `memory.local_idle_seconds`.
 
 ### Service rebuild rules
 
-- terrain URL, ecoregion URL, zoom, or surface-water URL change: rebuild tile services under a shared tile-IO executor
+- Changing the zoom or any effective tile URL rebuilds tile services under a shared tile I/O executor.
 - shape-only changes (`max_mountain_y`, `ocean_floor_y`, `sea_level`, height modes) still replace runtime context but reuse service instances
 - supplemental terrain source services are instantiated only when required by:
-  - GeoJSON bathymetry source-zoom overrides for the active world zoom
+  - GeoJSON recovery rules for the active world zoom
   - ocean-zero bathymetry recovery source zooms `10` and `8` (world zoom `>= 11`)
 
-Terrain source zooms support `7`–`12`, independently of the supported Earth world zooms `8`–`12`. The existing **Canada East Coast** recovery polygon includes the Canadian Arctic and uses source zoom `7` at every supported world zoom. Source audits found large rectangular exact-zero ocean patches in zoom 8 across the central archipelago and strategic Arctic windows, while zoom 7 retained coherent bathymetry. Reusing the existing polygon avoids creating a source switch at the edges of the central investigation rectangle; the Gulf and Canada West Coast rules remain unchanged. As with other registry rules, every intersecting target tile is selected, so coverage extends to tile edges. Positive primary elevations remain unchanged; nonpositive elevations use ocean-clamped bilinear interpolation. An already negative primary elevation is preserved when the coarse source resolves to zero, including a positive source clamped to zero, to avoid creating new exposed shoreline. Coarse source data is not an independent shoreline reference, and strategic samples do not certify every coast in the polygon. Existing worlds need fresh chunks to observe the change.
+### Regional terrain recovery
+
+Terrain data sources support zooms `6`–`12`. Earth worlds support zooms `8`–`12`.
+Each GeoJSON feature chooses a `resolver` and supplies a `settings` object in its properties.
+For example, the Canadian Arctic feature uses the following properties.
+
+```json
+{
+  "name": "Canadian Arctic and Greenland",
+  "resolver": "osm_coastline",
+  "settings": {
+    "source_zoom": 6,
+    "min_target_zoom": 8,
+    "max_target_zoom": 12
+  }
+}
+```
+
+Both resolvers require an integer `source_zoom` lower than the minimum target zoom.
+The optional target bounds default to 9 and 12. Unknown settings, nulls, mixed flat and nested
+zooms, invalid types and reversed ranges fail validation. Existing bathymetry files without
+a named resolver can retain flat zoom fields. A bad bundled definition fails startup. A bad
+external file is logged and ignored as a unit.
+
+- `bathymetry` is the default for rules without a resolver. It covers every intersecting target tile.
+  Positive primary elevations stay unchanged. Nonpositive samples use ocean-clamped bilinear
+  interpolation. A negative primary depth survives when the coarse source resolves to zero.
+  Canada East Coast uses zoom 7. Canada West Coast and the Gulf use zoom 8.
+- `osm_coastline` applies only to columns inside the polygon, including any exclusions for holes.
+  It takes precedence over tile-wide bathymetry. If rules of the same kind overlap, the lowest
+  matching `source_zoom` wins. The Canadian Arctic uses zoom 6 for depth at world zooms 8–12.
+
+Within the Canadian Arctic rule, OSM determines the ocean boundary even when the primary
+elevation is positive offshore. Positive land elevations stay unchanged. On confirmed
+land with a nonpositive primary elevation, the sampler tries progressively finer
+Terrarium grids through zoom 12 and starts from the first positive result. Near
+the recovered area's edge, a bounded transition matches neighboring positive
+primary land elevations without changing those primary samples or ocean columns.
+If every finer sample is nonpositive, the land stays dry at 0 m. These requests use the shared
+source cache and recovery budget; unavailable required elevation fails sampling.
+The rule covers the Canadian Arctic, Nares Strait and Greenland. The eastern
+boundary lies offshore at 11.25°W north of 72°N. It turns southwest before
+Iceland and reaches 59°N south of Greenland. The previous 45°W cutoff crossed
+the ice sheet, where some Terrarium zooms report negative heights. Applying
+the same land recovery across the island avoids a straight ocean edge there.
+Inland-water processing still runs. An ocean floor that already leaves two or more blocks of
+water retains its primary depth. For other ocean columns the resolver samples the configured
+source, limiting each of the four bilinear inputs to at most 0 m. If the result is zero, it keeps
+any negative primary depth. The mapped bed leaves space for at least one water block wherever
+`ocean_floor_y` permits. This protects channels narrower than the depth grid.
+
+The [OSM masks](../tools/coastline/README.md) use a fixed zoom 12 grid stored in zoom 6 regions.
+Changing the depth zoom leaves the mask resolution unchanged. The default source is the
+[worldwide CloudFront dataset](https://d127t6piqu53ls.cloudfront.net/osm-coastlines/v1/manifest.json).
+**Advanced → Source URLs → OSM Coastline Base URL** sets `coastline_base_url` on the world.
+Worlds with a saved URL keep that source. Worlds without one use the default.
+The runtime property `tiles.coastline.base_url` overrides `TERRARIUM_COASTLINE_BASE_URL`,
+which overrides the world's URL. These overrides leave the
+saved value intact. A blank override selects ordinary bathymetry.
+
+Only terrain samples inside an active coastline rule request masks. The resolver computes
+`6/X/Y.bin.gz` directly, without a manifest request or neighbor prefetch. Concurrent lookups
+share one load per region. With structures enabled, placement searches can sample distant
+regions during startup. Earth worlds with structures disabled skip that initial search.
+At zooms 8 through 12, the resolver samples every
+16th, 8th, 4th, 2nd or 1st cell in each direction on the same zoom 12 grid.
+The shared tile workers download and validate required regions on demand, cache the
+compressed bytes on disk by endpoint, and keep decoded regions in one third of the recovery
+budget, capped at 8 MiB, with the tile idle TTL. Missing or invalid required masks and
+unavailable depth tiles fail sampling. Later requests can retry.
+The default dataset covers the entire Web Mercator grid. The bundled rules enable OSM recovery
+only in the Canadian Arctic and Greenland envelope. Changes affect newly generated chunks.
 
 ### Cache lifecycle
 
@@ -95,15 +168,15 @@ Terrain/runtime caches are cleared on:
 1. Project `(blockX, blockZ)` to tile/pixel coordinates via `TileProjection` / `EarthGenConfig`.
 2. Sample Terrarium meters in `EarthSamplingFacade`.
 3. Apply seam correction (`TerrariumSeamPatch.patchedPixelX`) for zoom 11+ around the dateline seam.
-4. If the current target tile matches a GeoJSON bathymetry override, resample from a lower source zoom using Mercator-aware region rasterization (bathymetry-only: applies only when sampled meters are `<= 0.0`).
+4. Apply the matching [regional terrain recovery](#regional-terrain-recovery) rule, checking the column for an OSM rule before looking up tile-wide bathymetry.
 5. Optionally sample surface-water data (needed for inland-water analysis and/or bathymetry recovery).
-6. At zoom 11+, optionally recover ocean bathymetry from lower-zoom Terrarium tiles when gates pass:
+6. At zoom 11+, columns without an OSM decision can use automatic recovery when these conditions hold.
    - sampled meters are exactly `0.0`
    - ecoregion pixel is no-data (`#000000`)
    - sampled surface-water pixel is water
    - source zoom `10` is tried first, then source zoom `8` if zoom `10` is unavailable or still resolves to `0.0`
    - repeated source-pixel neighborhoods are memoized within each chunk snapshot; known all-zero source neighborhoods are skipped on later samples in the same snapshot
-7. Convert meters to terrain Y with `EarthGenConfig.mapMetersToTerrainY` (uses active `max_mountain_y` / `ocean_floor_y` / `sea_level` plus independent above/below height modes).
+7. Convert meters to terrain Y with `EarthGenConfig.mapMetersToTerrainY` using the active height settings. For OSM ocean columns, enforce the shallow bed limit described above.
 8. Build per-chunk snapshots in `TerrainChunkSnapshotBuilder`:
    - sample grid: `54 x 54` for default isolated-column correction, or `40 x 40` when `terrain_fixes` is `none` (16x16 chunk plus required source/relief margin)
    - inland-water interior certificate from raw mapped heads and source coverage, before terrain or lake-level smoothing
@@ -117,6 +190,30 @@ Terrain/runtime caches are cleared on:
 
 Note: if any in-bounds sample in a snapshot lacks an available surface-water tile, inland-water fill is disabled for that snapshot.
 
+The production sampler builds the same inland mask for Minecraft, lake searches
+and the terrain preview. A blue pixel must first meet `min_water_months`.
+At world zooms 8–10, downsampled tiles can carry that color far into a faint
+fringe. The sampler uses PNG opacity as a coverage heuristic, in bands of 16
+on the 0–255 scale. It accepts values from 128 up and rejects values below 64.
+For values 64–127 it checks the eight adjacent source pixels:
+
+- A narrow channel needs two opposite neighbors with opacity at least 32 and
+  two weaker banks on the perpendicular axis. If both neighbors reach 64,
+  one bank may tie the center. Both diagonal axes count.
+- A small pool can have a peak stronger than all its neighbors. At 96 or above,
+  a peak can tie with its neighbors, preserving flat cores and wider channels.
+
+Neighbors below the month threshold or without recognized water contribute
+zero support. Unknown pixels retain their unknown status. A missing neighboring
+tile cannot establish a peak or channel. The check crosses tile seams at the
+same zoom and never requests higher-resolution imagery. At zooms 11–12 the
+month threshold alone determines source water. The direct seasonality probe,
+bathymetry gate and terrain repair use the original seasonality reading at
+every zoom. In replay, `sampledSurfaceWater` reports that reading and
+`rawSurfaceWater` reports the candidate before inland refinement.
+This changes newly generated terrain and previews. Existing saved chunks keep
+their blocks.
+
 Unresolved source-water interiors require all 41 cells in a Manhattan-radius-4 neighborhood to be known in-bounds inland water at the configured `min_water_months`, with no ocean-mask cells and at most two blocks of raw mapped-height spread. This uses the existing snapshot margin before terrain/lake smoothing and performs no extra source I/O. The fallback `RIVER` label does not establish geographic river identity.
 
 For a complete `LAKE`, `water_infill` can enable a stronger width-connected flat-water certificate before lighting. Each traversable column needs all 41 raw wet cells in its radius-four diamond to equal the resolved lake head exactly. Its four-connected interior lobe must contain a radius-eight diamond of 145 raw wet cells at that same head. The resolver computes this immutable membership from its already complete bounded source component, without more source queries. Narrow lobes without such a core, shore columns, mixed heads and inferred water stay excluded. Disabling `water_infill` restores cave-first behavior for all complete lakes. This changes submersion eligibility without changing their mapped beds or levels. Deferring the new infill past neighboring feature generation preserves earlier terrain/material decisions. Normal fluid mixing and gravity remain ordinary Minecraft behavior.
@@ -125,7 +222,11 @@ The stored `inlandWaterInterior` flag records the applicable source certificate 
 
 Lake decisions use complete four-neighbor water components, capped at 4,096 wet cells and 128 blocks per axis. Conservative geometry, elevation-spread and bank-height checks prevent narrow rivers or water with an unobserved shoreline from being flattened. A chosen lake level cannot exceed the lowest observed dry bank. Existing lower beds are retained, while beds above the new water level are cut enough to hold water. These are source-derived lake candidates, not authoritative geographic lake IDs. This policy does not infer a level for an arbitrarily large lake or a connected river network.
 
-The lake-decision cache reserves at most 1 MiB, or one sixteenth of the configured snapshot budget, within the existing snapshot memory domain. It follows runtime clearing and snapshot TTL expiry. Component decisions do not depend on chunk request order or the subset visible inside a chunk's `40 x 40` or `54 x 54` sample window. Source data failures still propagate; unavailable component boundaries remain unresolved.
+The lake-decision cache reserves at most 1 MiB, or one sixteenth of the configured snapshot budget, within the existing snapshot memory domain. It follows runtime clearing and snapshot TTL expiry. Component decisions do not depend on chunk request order or the subset visible inside a chunk's `40 x 40` or `54 x 54` sample window. Source data failures still propagate. Unavailable component boundaries remain unresolved.
+
+Lake searches with disjoint search windows can read sources concurrently.
+Overlapping searches wait and recheck the shared decision cache. Clearing
+the cache waits for active searches to finish.
 
 ## Isolated terrain and water corrections
 
@@ -199,8 +300,8 @@ when center terrain is no higher than their level and the existing bed is strict
 below it. A dry block already occupying that water level is retained. These rules require all nine
 pixels to be available, recognized and non-ocean under the original source mask.
 Transparent, gray no-data and unrecognized pixels remain unknown. Recognized
-nonzero-alpha pixels, including partial alpha in actual tiles, retain their
-seasonality interpretation; a downloaded tile alone does not establish pixel knowledge.
+pixels retain their seasonality reading and known status even when the coarse
+coverage check excludes them from inland water.
 
 A separate source-head pass uses accepted terrain and ocean classification with
 the unchanged raw water observations. It considers only known raw-wet `RIVER`
@@ -352,10 +453,10 @@ Non-village structures are left unchanged by this toggle layer.
 
 ## Tile Services
 
-The runtime uses four services:
+The runtime uses the following remote PNG services.
 
 - `TerrariumTileService` (active world zoom)
-- `TerrariumTileService` recovery instance (fixed zoom 10)
+- `TerrariumTileService` recovery instances (one per required source zoom)
 - `EcoregionTileService` (reduced ecoregion tiles)
 - `SurfaceWaterTileService` (surface-water tiles at world zoom)
 

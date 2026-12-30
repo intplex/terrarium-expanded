@@ -1,0 +1,19 @@
+OpenStreetMap coastline masks
+
+© OpenStreetMap contributors
+https://www.openstreetmap.org/copyright
+
+The regional land and ocean data served under 6/ is a derivative database
+available under the Open Database License (ODbL) 1.0.
+https://opendatacommons.org/licenses/odbl/1-0/
+
+Source: OpenStreetMap land polygons (see SOURCE.txt in the hosted dataset)
+https://osmdata.openstreetmap.de/data/land-polygons.html
+
+Terrarium Expanded rasterized full-resolution split Mercator polygons into
+regional bitmaps. The machine-readable database is available from the configured
+coastline service. The worldwide release is available at
+https://d127t6piqu53ls.cloudfront.net/osm-coastlines/v1/manifest.json
+
+See tools/coastline/ in the source tree for the conversion script and format
+description. The software's MIT license does not cover the coastline data.

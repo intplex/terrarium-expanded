@@ -47,8 +47,9 @@ final class TerrainComponentRefinement {
         if (!observedInlandCenter || !currentHeightMatchesSource) {
             return currentY;
         }
-        // Flat neighborhoods need no sort, component queue, or perimeter storage.
-        if (!hasLowerObservation(inBounds, terrainY, stride, centerX, centerZ, currentY, minY, maxYExclusive)) {
+        // A single low observation on a slope does not imply an elevated median.
+        // Reject these windows before allocating and sorting the 25 heights.
+        if (!hasLowerMedian(inBounds, terrainY, stride, centerX, centerZ, currentY, minY, maxYExclusive)) {
             return currentY;
         }
         Integer ambient = medianHeight(inBounds, terrainY, stride, centerX, centerZ, minY, maxYExclusive);
@@ -302,23 +303,28 @@ final class TerrainComponentRefinement {
         return everyMedianExactlyAtCap ? AmbientSupport.EXACTLY_AT_CAP : AmbientSupport.WITHIN_CAP_RANGE;
     }
 
-    private static boolean hasLowerObservation(
+    private static boolean hasLowerMedian(
         boolean[] inBounds, int[] terrainY, int stride, int x, int z, int currentY, int minY, int maxYExclusive
     ) {
         if (!completeMedianWindow(x, z, terrainY.length / stride, stride)) {
             return false;
         }
-        boolean lowerObserved = false;
+        int tooHigh = 0;
         for (int dx = -MEDIAN_RADIUS; dx <= MEDIAN_RADIUS; dx++) {
             for (int dz = -MEDIAN_RADIUS; dz <= MEDIAN_RADIUS; dz++) {
                 int index = (x + dx) * stride + z + dz;
                 if (!inBounds[index] || !inRange(terrainY[index], minY, maxYExclusive)) {
                     return false;
                 }
-                lowerObserved |= (long) currentY - terrainY[index] >= MIN_MEMBER_RISE;
+                // The center must rise at least two blocks above the median.
+                // Once a majority is too high, no remaining value can allow it.
+                if ((long) currentY - terrainY[index] < MIN_MEMBER_RISE) {
+                    tooHigh++;
+                    if (tooHigh > MEDIAN_WIDTH * MEDIAN_WIDTH / 2) return false;
+                }
             }
         }
-        return lowerObserved;
+        return true;
     }
 
     private static Integer medianHeight(

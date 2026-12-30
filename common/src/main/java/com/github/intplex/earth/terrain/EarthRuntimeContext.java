@@ -29,5 +29,6 @@ final class EarthRuntimeContext {
 
     void clearCaches() {
         terrainRuntimeState.clear();
+        if (services.coastline() != null) services.coastline().clear();
     }
 }

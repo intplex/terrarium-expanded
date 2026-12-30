@@ -10,6 +10,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SurfaceWaterTileTest {
     @Test
+    void packingPreservesOpacityBandsAndKeepsTheSeasonalityGateSeparate() {
+        BufferedImage image = new BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB);
+        for (int alpha = 0; alpha <= 255; alpha++) {
+            image.setRGB(alpha, 0, (alpha << 24) | 0x0000AA);
+            image.setRGB(alpha, 1, (alpha << 24) | 0x99D9EA);
+            image.setRGB(alpha, 2, (alpha << 24) | 0xFFFFFF);
+        }
+        SurfaceWaterTile tile = new SurfaceWaterTile(new TileKey(0, 0), image);
+        for (int alpha = 0; alpha <= 255; alpha++) {
+            assertEquals(alpha > 0, tile.isKnownAt(alpha, 0));
+            assertEquals(alpha > 0 ? 12 : 0, tile.seasonalityMonthsAt(alpha, 0));
+            assertEquals(alpha & 0xF0, tile.waterOpacityAt(alpha, 0, 12));
+            assertEquals(alpha & 0xF0, tile.waterOpacityAt(alpha, 1, 1));
+            assertEquals(0, tile.waterOpacityAt(alpha, 1, 2));
+            assertEquals(alpha > 0, tile.isKnownAt(alpha, 2));
+            assertEquals(0, tile.waterOpacityAt(alpha, 2, 1));
+        }
+    }
+
+    @Test
     void seasonalityAndWaterClassificationMatchClassifier() {
         BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_ARGB);
         image.setRGB(0, 0, 0xFFFFFFFF);

@@ -80,12 +80,14 @@ public final class EarthWorldEvidence {
         JsonObject evidence = new JsonObject();
         evidence.addProperty("requested_preset", "terrarium_expanded:earth");
         evidence.addProperty("actual_seed", Long.toString(level.getSeed()));
+        evidence.addProperty("dimension", level.dimension().identifier().toString());
         evidence.addProperty("dedicated_server", server.isDedicatedServer());
         evidence.addProperty("generator_class", generator.getClass().getName());
         evidence.addProperty("biome_source_class", source.getClass().getName());
         evidence.add("generator", encodedGenerator);
         evidence.add("earth_profile", new Gson().toJsonTree(source.generationProfile()));
         evidence.add("profile_options", profileOptions(source.generationProfile(), source.biomeIntegration().serializedName()));
+        evidence.addProperty("aquifer_mode", com.github.intplex.earth.terrain.EarthAquiferMode.from(source.worldgenToggles()).serializedName());
         evidence.add("earth_profile_codec", EarthGenerationProfile.CODEC.codec()
             .encodeStart(JsonOps.INSTANCE, source.generationProfile()).getOrThrow());
         evidence.addProperty("biome_integration", source.biomeIntegration().serializedName());
@@ -252,6 +254,7 @@ public final class EarthWorldEvidence {
             evidence.addProperty("saved_seed", Long.toString(seed));
             evidence.add("saved_generator", generator);
             evidence.add("profile_options", profileOptions(savedProfile, savedIntegration));
+            evidence.addProperty("aquifer_mode", com.github.intplex.earth.terrain.EarthAquiferMode.from(savedProfile.worldgenToggles()).serializedName());
             evidence.add("saved_dimensions", savedDimensions);
             evidence.add("saved_datapacks", savedPacks);
             evidence.add("enabled_packs", savedPacks.getAsJsonArray("Enabled").deepCopy());

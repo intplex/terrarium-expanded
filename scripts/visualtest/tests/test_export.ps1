@@ -3,7 +3,7 @@
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '../lib/session.ps1')
+. (Join-Path $PSScriptRoot '../runtime/session.ps1')
 $projectRoot = Get-VisualTestProjectRoot
 $testId = [guid]::NewGuid().ToString('N')
 $testRoot = Join-Path $projectRoot "build/visual-test-config/export-tests/$testId"

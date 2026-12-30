@@ -11,6 +11,12 @@ from pathlib import Path
 
 import geopandas as gpd
 
+from terrain_tools.ecoregions import (
+    normalize_eco_id,
+    parse_hex_rgb,
+    rgb_to_int,
+)
+
 CSV_FIELDS = [
     "ECO_ID",
     "ECO_NAME",
@@ -34,16 +40,6 @@ class MetadataRow:
     color_bio: str
 
 
-def normalize_eco_id(value: object) -> int:
-    text = str(value).strip()
-    if not text:
-        raise ValueError("Empty ECO_ID value")
-    number = float(text)
-    if not number.is_integer():
-        raise ValueError(f"ECO_ID must be integral, got {value!r}")
-    return int(number)
-
-
 def normalize_biome_num(value: object) -> int:
     text = str(value).strip()
     if not text:
@@ -54,20 +50,9 @@ def normalize_biome_num(value: object) -> int:
     return int(number)
 
 
-def parse_hex_rgb(hex_value: str) -> tuple[int, int, int]:
-    value = hex_value.strip()
-    if len(value) != 7 or not value.startswith("#"):
-        raise ValueError(f"Invalid hex color {hex_value!r}; expected #RRGGBB")
-    return (int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16))
-
-
 def normalize_hex_color(hex_value: str) -> str:
     r, g, b = parse_hex_rgb(hex_value)
     return f"#{r:02X}{g:02X}{b:02X}"
-
-
-def rgb_to_int(rgb: tuple[int, int, int]) -> int:
-    return (rgb[0] << 16) | (rgb[1] << 8) | rgb[2]
 
 
 def color_int_to_hex(value: int) -> str:
@@ -105,7 +90,15 @@ def make_candidate_rgb(
 
 def extract_rows_from_shapefile(shp_path: Path) -> list[MetadataRow]:
     gdf = gpd.read_file(shp_path)
-    required = ["ECO_ID", "ECO_NAME", "BIOME_NUM", "BIOME_NAME", "REALM", "COLOR", "COLOR_BIO"]
+    required = [
+        "ECO_ID",
+        "ECO_NAME",
+        "BIOME_NUM",
+        "BIOME_NAME",
+        "REALM",
+        "COLOR",
+        "COLOR_BIO",
+    ]
     missing = [name for name in required if name not in gdf.columns]
     if missing:
         raise ValueError(f"Shapefile missing required columns: {missing}")
@@ -163,7 +156,9 @@ def assign_unique_colors(rows: list[MetadataRow]) -> dict[int, int]:
     return mapping
 
 
-def write_csv(rows: list[MetadataRow], color_by_eco_id: dict[int, int], out_csv: Path) -> None:
+def write_csv(
+    rows: list[MetadataRow], color_by_eco_id: dict[int, int], out_csv: Path
+) -> None:
     out_csv.parent.mkdir(parents=True, exist_ok=True)
     with out_csv.open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS)
@@ -171,7 +166,9 @@ def write_csv(rows: list[MetadataRow], color_by_eco_id: dict[int, int], out_csv:
         for row in sorted(rows, key=lambda value: value.eco_id):
             unique_color = color_by_eco_id.get(row.eco_id)
             if unique_color is None:
-                raise ValueError(f"Missing unique color mapping for ECO_ID={row.eco_id}")
+                raise ValueError(
+                    f"Missing unique color mapping for ECO_ID={row.eco_id}"
+                )
             writer.writerow(
                 {
                     "ECO_ID": row.eco_id,

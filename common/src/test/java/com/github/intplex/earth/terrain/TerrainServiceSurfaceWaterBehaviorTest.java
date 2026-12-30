@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntBinaryOperator;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -133,6 +134,67 @@ class TerrainServiceSurfaceWaterBehaviorTest {
     }
 
     @Test
+    void coarseChannelsCrossTileAndChunkSeamsInEitherScanOrder() throws Exception {
+        byte[] water = createSurfaceWaterPng((x, z) -> {
+            if (x == z || z == 70) return 0x400000AA;
+            if (x == 32 || x == 33) return 0x400000AA;
+            return 0xFFFFFFFF;
+        });
+        installServices(key -> createTerrariumPngForMeters(100), key -> water);
+        int[][] points = {{-1, -1}, {0, 0}, {-1, 70}, {0, 70}, {32, 255}, {32, 256}, {33, 256}};
+        for (int pass = 0; pass < 2; pass++) {
+            TerrainService.clearCaches();
+            var caches = EarthSamplingFacade.LocalTileCaches.hotPathCaches();
+            for (int i = 0; i < points.length; i++) {
+                int[] point = points[pass == 0 ? i : points.length - 1 - i];
+                int x = point[0];
+                int z = point[1];
+                assertTrue(EarthSamplingFacade.sampleTerrain(x, z, caches).rawSurfaceWater());
+                TerrainChunkView view = TerrainService.chunkViewAt(x, z);
+                assertTrue(view.waterDataComplete());
+                assertEquals(WaterBodyKind.RIVER, view.waterBodyKind(x, z));
+                assertEquals(view.waterBodyKind(x, z), TerrainService.inlandWaterKindAtXZ(x, z));
+            }
+        }
+    }
+
+    @Test
+    void coarsePondRetainsItsCoreWithoutExpandingIntoFaintPixels() throws Exception {
+        byte[] water = createSurfaceWaterPng((x, z) -> {
+            if (x >= 30 && x <= 32 && z >= 30 && z <= 32) return 0x600000AA;
+            if (x == 29 && z == 31) return 0x500000AA;
+            return 0x010000AA;
+        });
+        installServices(key -> createTerrariumPngForMeters(100), key -> water);
+        for (int x = 28; x <= 34; x++) {
+            for (int z = 28; z <= 34; z++) {
+                boolean pond = x >= 30 && x <= 32 && z >= 30 && z <= 32;
+                var view = TerrainService.chunkViewAt(x, z);
+                assertTrue(view.sourceWaterPixelKnownAt(x, z));
+                assertEquals(pond, view.waterBodyKind(x, z) != WaterBodyKind.NONE);
+            }
+        }
+    }
+
+    @Test
+    void missingNeighborCannotSupplyABankForACoarsePeak() throws Exception {
+        byte[] water = createSurfaceWaterPng((x, z) -> x == 0 && z == 80 ? 0x400000AA : 0xFFFFFFFF);
+        installServices(key -> createTerrariumPngForMeters(100), key -> {
+            if (key.x() == 127) {
+                throw new RemotePngTileStore.HttpStatusException(404, URI.create("https://example.invalid/missing.png"));
+            }
+            return water;
+        });
+        var caches = EarthSamplingFacade.LocalTileCaches.hotPathCaches();
+        var center = EarthSamplingFacade.sampleTerrain(0, 80, caches);
+        assertFalse(center.rawSurfaceWater());
+        assertTrue(center.surfaceWaterPixelKnown());
+        assertTrue(center.surfaceWaterDataAvailable());
+        assertFalse(EarthSamplingFacade.sampleTerrain(-1, 80, caches).surfaceWaterDataAvailable());
+        assertFalse(TerrainService.chunkViewAt(0, 80).waterDataComplete());
+    }
+
+    @Test
     void positiveSourceRemainsLandWhenItsArtificialInlandBedFallsBelowSea() throws Exception {
         installServices(key -> createTerrariumPngForMeters(1), key -> createSurfaceWaterPng(0xFF0000AA));
         assertTrue(TerrainService.effectiveSolidTopYAtXZ(20, 20) < EarthGenConfig.activeSeaLevel() - 1);
@@ -170,10 +232,14 @@ class TerrainServiceSurfaceWaterBehaviorTest {
             assertEquals(WaterBodyKind.RIVER, TerrainService.inlandWaterKindAtXZ(x, 0),
                 "An oversized component retains the local-height fallback, not a geographic river identity");
             assertTrue(TerrainService.isInlandWaterInteriorAtXZ(x, 0));
+            TerrainChunkView view = TerrainService.chunkViewAt(x, 0);
+            assertTrue(view.inlandWaterInteriorAt(x, 0));
+            TerrainChunkViewTest.assertPlaneParity(view);
         }
         TerrainService.clearCaches();
         for (int index = coordinates.length - 1; index >= 0; index--) {
             assertTrue(TerrainService.isInlandWaterInteriorAtXZ(coordinates[index], 0));
+            assertTrue(TerrainService.chunkViewAt(coordinates[index], 0).inlandWaterInteriorAt(coordinates[index], 0));
         }
     }
 
@@ -247,10 +313,14 @@ class TerrainServiceSurfaceWaterBehaviorTest {
     }
 
     private static byte[] createSurfaceWaterPng(int argb) throws IOException {
+        return createSurfaceWaterPng((x, z) -> argb);
+    }
+
+    private static byte[] createSurfaceWaterPng(IntBinaryOperator argb) throws IOException {
         BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < EarthGenConfig.TILE_SIZE; y++) {
             for (int x = 0; x < EarthGenConfig.TILE_SIZE; x++) {
-                image.setRGB(x, y, argb);
+                image.setRGB(x, y, argb.applyAsInt(x, y));
             }
         }
         ByteArrayOutputStream output = new ByteArrayOutputStream();

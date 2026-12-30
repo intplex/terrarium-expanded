@@ -56,6 +56,11 @@ final class RegionArtifacts {
     }
 
     private static void decorate(Path run, Path file, String name, JsonObject artifact, JsonObject manifest) throws IOException {
+        if (name.equals("data/structures.json") && (manifest.has("verification")
+                || Files.exists(run.resolve("verification-request.json")))) {
+            decorateVerifiedStructures(run, file, artifact, manifest);
+            return;
+        }
         boolean png = name.endsWith(".png");
         boolean regional = name.startsWith("images/") || (name.startsWith("data/cave-slices/") && png);
         if (png) {
@@ -163,6 +168,65 @@ final class RegionArtifacts {
         } else if (regional || name.startsWith("data/")) {
             artifact.addProperty("complete", false);
             artifact.addProperty("completeness", "Retained file has no owning observation completion metadata");
+        }
+    }
+
+    /** Only this exact probe-owned path may replace the ordinary extraction owner. */
+    private static void decorateVerifiedStructures(Path run, Path file, JsonObject artifact, JsonObject manifest) throws IOException {
+        artifact.addProperty("owningStage", "verification");
+        artifact.addProperty("samplePolicyVersion", StructuresDiagnostics.POLICY);
+        artifact.addProperty("complete", false);
+        artifact.addProperty("completeness", "Structure verification ownership is missing or inconsistent");
+        try {
+            JsonObject request = readObject(run.resolve("verification-request.json"));
+            JsonObject receipt = readObject(run.resolve("verification-observations.json"));
+            JsonObject link = object(manifest, "verification"), document = readObject(file);
+            if (request == null || receipt == null || link == null || document == null
+                    || !"verification-observations.json".equals(value(link, "path", ""))
+                    || !FoundationFiles.sha256(run.resolve("verification-observations.json")).equals(value(link, "sha256", ""))
+                    || !FoundationFiles.sha256(run.resolve("verification-request.json")).equals(value(receipt, "requestSha256", ""))
+                    || !"minecraft-verification-request".equals(value(request, "kind", ""))
+                    || !"minecraft-verification-observations".equals(value(receipt, "kind", ""))
+                    || request.get("schemaVersion").getAsBigDecimal().intValueExact() != 1
+                    || receipt.get("schemaVersion").getAsBigDecimal().intValueExact() != 1
+                    || document.get("schemaVersion").getAsBigDecimal().intValueExact() != 1
+                    || !request.get("id").equals(receipt.get("id"))
+                    || !manifest.get("runId").equals(receipt.get("runId"))) return;
+            int selected = 0;
+            for (var probe : request.getAsJsonArray("probes")) if ("structures".equals(probe.getAsString())) selected++;
+            if (selected != 1) return;
+            JsonObject outcome = object(object(receipt, "probes"), "structures");
+            JsonObject evidence = object(outcome, "evidence"), startRecords = object(evidence, "startRecords");
+            if (outcome == null || evidence == null || startRecords == null
+                    || !"complete".equals(value(outcome, "status", ""))
+                    || !"structures-evidence".equals(value(evidence, "kind", ""))
+                    || !StructuresDiagnostics.POLICY.equals(value(evidence, "policyVersion", ""))
+                    || evidence.get("schemaVersion").getAsBigDecimal().intValueExact() != 1
+                    || !"data/structures.json".equals(value(startRecords, "path", ""))
+                    || !artifact.get("sha256").equals(startRecords.get("sha256"))
+                    || startRecords.get("bytes").getAsBigDecimal().longValueExact() != Files.size(file)
+                    || !request.get("structures").equals(object(evidence, "generation").get("requested"))) return;
+            for (JsonObject clock : List.of(link, receipt, outcome, evidence, document)) {
+                if (!"server-post-tick-after-full-v1".equals(value(clock, "phase", ""))
+                        || !receipt.get("tick").equals(clock.get("tick"))
+                        || !receipt.get("gameTime").equals(clock.get("gameTime"))) return;
+            }
+            if (!receipt.get("status").equals(link.get("status"))) return;
+            for (String key : List.of("policyVersion", "blockBounds", "surveyedFootprint", "generation"))
+                if (!evidence.get(key).equals(document.get(key))) return;
+            JsonObject scored = object(object(manifest, "region"), "interior");
+            JsonObject bounds = object(evidence, "blockBounds");
+            if (scored == null || bounds == null || !bounds.equals(request.get("blockBounds"))
+                    || !bounds.equals(receipt.get("blockBounds"))) return;
+            for (String key : List.of("minX", "minZ", "maxXExclusive", "maxZExclusive"))
+                if (!bounds.get(key).equals(scored.get(key))) return;
+            artifact.add("blockBounds", bounds.deepCopy());
+            artifact.add("snapshotTick", receipt.get("tick")); artifact.add("snapshotGameTime", receipt.get("gameTime"));
+            artifact.addProperty("phase", "server-post-tick-after-full-v1"); artifact.addProperty("stageStatus", "complete");
+            artifact.addProperty("complete", true);
+            artifact.addProperty("completeness", "Start records verified against the requested structure observer and pinned common-clock receipt");
+        } catch (RuntimeException malformed) {
+            // A malformed verification record never falls back to an unrelated extraction owner.
         }
     }
 

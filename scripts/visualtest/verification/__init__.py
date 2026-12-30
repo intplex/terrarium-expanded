@@ -1,0 +1,1 @@
+"""Visualtest verification responsibilities."""

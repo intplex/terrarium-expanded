@@ -45,10 +45,14 @@ final class TerrainColumnRefinement {
         if (!currentColumnMatchesSource) {
             return unchanged;
         }
+        if (current.ocean() && (!waterKnown[center] || !rawWater[center] || current.terrainY() >= seaLevel)) {
+            return unchanged;
+        }
 
         int[] neighbors = new int[8];
         int count = 0;
         int oceanNeighbors = 0;
+        int neighborMax = Integer.MIN_VALUE;
         boolean touchesRawWater = rawWater[center];
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
@@ -60,18 +64,14 @@ final class TerrainColumnRefinement {
                     return unchanged;
                 }
                 neighbors[count++] = terrainY[index];
+                neighborMax = Math.max(neighborMax, terrainY[index]);
                 touchesRawWater |= rawWater[index];
                 if (sourceOcean[index]) {
+                    if (current.ocean()) return unchanged; // An ocean-connected cell cannot be an isolated hole.
                     oceanNeighbors++;
                 }
             }
         }
-        Arrays.sort(neighbors);
-        int neighborMin = neighbors[0];
-        int neighborMax = neighbors[7];
-        long relief = (long) neighborMax - neighborMin;
-        long middleSixRelief = (long) neighbors[6] - neighbors[1];
-
         if (!current.ocean()) {
             int componentCapY = TerrainComponentRefinement.capHeight(
                 inBounds, terrainY, sourceOcean, waterKnown, rawWater, stride, centerX, centerZ,
@@ -85,6 +85,10 @@ final class TerrainColumnRefinement {
                 return new Result(new Column(componentCapY, false), change);
             }
             long rise = (long) current.terrainY() - neighborMax;
+            if (rise <= 0) return unchanged;
+            Arrays.sort(neighbors);
+            long relief = (long) neighborMax - neighbors[0];
+            long middleSixRelief = (long) neighbors[6] - neighbors[1];
             boolean singleBlockPeakOnFlatNeighborhood = rise == 1 && relief <= 1;
             boolean allNeighborsAreLand = oceanNeighbors == 0;
             boolean dryInlandNeighborhood = allNeighborsAreLand && !touchesRawWater;
@@ -110,12 +114,12 @@ final class TerrainColumnRefinement {
                 return new Result(new Column(neighborMax, false), Change.POSITIVE_OUTLIER_LOWERED);
             }
         } else {
-            boolean knownWetColumn = waterKnown[center] && rawWater[center];
-            boolean eligibleUnderseaWater = knownWetColumn && current.terrainY() < seaLevel;
-            boolean surroundedByLand = oceanNeighbors == 0 && neighborMin >= seaLevel;
+            Arrays.sort(neighbors);
+            int neighborMin = neighbors[0];
+            long middleSixRelief = (long) neighbors[6] - neighbors[1];
             boolean deepDipInStableNeighborhood = (long) current.terrainY() + 4 < neighborMin
                 && middleSixRelief <= 2;
-            if (!eligibleUnderseaWater || !surroundedByLand || !deepDipInStableNeighborhood) {
+            if (neighborMin < seaLevel || !deepDipInStableNeighborhood) {
                 return unchanged;
             }
             boolean hasLandEnclosure = neighborMin > seaLevel || hasSeaLevelLandEnclosure(

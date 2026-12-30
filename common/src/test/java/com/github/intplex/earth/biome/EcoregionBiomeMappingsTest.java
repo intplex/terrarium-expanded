@@ -2,12 +2,16 @@ package com.github.intplex.earth.biome;
 
 import java.io.StringReader;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import net.minecraft.core.Holder;
+import net.minecraft.core.HolderGetter;
 import net.minecraft.core.HolderOwner;
+import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.Identifier;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.biome.Biome;
 import org.junit.jupiter.api.Test;
 
@@ -18,6 +22,26 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EcoregionBiomeMappingsTest {
     private static final String HEADER = EcoregionBiomeMappings.CSV_HEADER;
+
+    @Test
+    void explicitVanillaLookupReachesRegistryWithoutRequiringAPlatformLoader() {
+        HolderGetter<Biome> lookup = new HolderGetter<>() {
+            @Override
+            public Optional<Holder.Reference<Biome>> get(ResourceKey<Biome> key) {
+                throw new UnsupportedOperationException("fixture registry reached without a loader");
+            }
+
+            @Override
+            public Optional<HolderSet.Named<Biome>> get(TagKey<Biome> tag) {
+                return Optional.empty();
+            }
+        };
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+            () -> EcoregionBiomeMappings.resolveForBiomeLookup(lookup, BiomeIntegrationMode.VANILLA));
+        Throwable cause = failure;
+        while (cause.getCause() != null) cause = cause.getCause();
+        assertEquals("fixture registry reached without a loader", cause.getMessage());
+    }
 
     @Test
     void effectiveIntegrationModeUsesVanillaWhenAutoAndProvidersMissing() {

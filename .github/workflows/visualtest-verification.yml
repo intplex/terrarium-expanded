@@ -1,0 +1,178 @@
+name: Visualtest checks
+
+on:
+  pull_request:
+    paths: &inputs
+      - ".github/workflows/visualtest-verification.yml"
+      - ".gitattributes"
+      - "scripts/**"
+      - "tools/**"
+      - "fabric/**"
+      - "common/**"
+      - "datapacks/server-earth/**"
+      - "**/*.gradle"
+      - "gradle/**"
+      - "gradlew*"
+      - "gradle.properties"
+      - "pyproject.toml"
+      - "documentation/SERVER_SETUP.md"
+  push:
+    branches: [main, mc-1.21.11]
+    paths: *inputs
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Run only the Python and PowerShell checks on Windows
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: visualtest-checks-${{ github.event.pull_request.number || github.ref }}-${{ inputs.windows || false }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ${{ inputs.windows && 'windows-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      VIEWER_EVIDENCE: documentation/visualtest/evidence/viewer-ci
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Select checks for the entire pull request
+        id: checks
+        run: |
+          # The first parent of GitHub's PR merge commit is the base branch.
+          # Run all checks on integration branches, manual runs or a failed diff.
+          select_check() {
+            local check="$1"
+            shift
+            if [[ "$GITHUB_EVENT_NAME" != pull_request ]] || ! git diff --quiet HEAD^1 HEAD -- \
+                .github/workflows/visualtest-verification.yml .gitattributes "$@"; then
+              echo "$check=true" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          select_check python scripts tools pyproject.toml gradle.properties \
+            common/src/main/resources fabric/src/gametest/resources \
+            datapacks/server-earth documentation/SERVER_SETUP.md
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            select_check java common fabric datapacks/server-earth '*.gradle' gradle 'gradlew*' \
+              gradle.properties scripts/visualtest/{java,gradle,tests/fixtures} 'scripts/visualtest/tests/*.groovy'
+            select_check viewer pyproject.toml scripts/visualtest/{assets,maps,previews,analysis,tests} \
+              'scripts/visualtest/requirements*.txt'
+          fi
+
+      - uses: actions/setup-python@v6
+        if: steps.checks.outputs.python
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            pyproject.toml
+            scripts/visualtest/requirements*.txt
+
+      - name: Install the project and pinned checks
+        if: steps.checks.outputs.python
+        run: |
+          python -m venv .venv
+          python -c 'import os, pathlib; print(pathlib.Path(".venv").resolve() / ("Scripts" if os.name == "nt" else "bin"))' >> "$GITHUB_PATH"
+          requirements=(-r scripts/visualtest/requirements-dev.txt)
+          if [[ "${{ steps.checks.outputs.viewer }}" == true ]]; then
+            requirements+=(-r scripts/visualtest/requirements-browser.txt)
+          fi
+          python -m pip --python .venv install "${requirements[@]}"
+
+      - name: Check entry points, lint, formatting, types and the server datapack
+        if: steps.checks.outputs.python
+        run: |
+          visualtest --help
+          python -m visualtest --help
+          python scripts/visualtest/cli.py --help
+          visualtest check --group lint
+          python tools/validate_server_datapack.py
+
+      - name: Run the complete offline suite and session protocol checks
+        if: steps.checks.outputs.python
+        env:
+          # Avoid the Windows runner's short user alias in physical-path checks.
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          visualtest check --group python
+          visualtest check --group powershell
+
+      - name: Check viewer scripts and install headless Chromium
+        if: steps.checks.outputs.viewer
+        run: |
+          for script in scripts/visualtest/assets/*.js; do node --check "$script"; done
+          python -m playwright install --with-deps --only-shell chromium
+
+      - name: Verify synthetic and comparison reports directly from disk
+        if: steps.checks.outputs.viewer
+        run: |
+          mkdir -p "$VIEWER_EVIDENCE"
+          python scripts/visualtest/tests/check_map_viewer_browser.py \
+            --fixture-dir "$VIEWER_EVIDENCE/offline fixture with spaces" \
+            --output "$VIEWER_EVIDENCE/browser-check.json" \
+            --screenshot "$VIEWER_EVIDENCE/narrow-layout.png"
+          python -c 'import os; from pathlib import Path; from visualtest.tests.test_preview_compare import build_fixture; build_fixture(Path(os.environ["VIEWER_EVIDENCE"]) / "comparison fixture with spaces")'
+          python scripts/visualtest/tests/check_map_viewer_browser.py \
+            --report "$VIEWER_EVIDENCE/comparison fixture with spaces/comparison with spaces/report.html" \
+            --output "$VIEWER_EVIDENCE/comparison-browser-check.json"
+
+      - uses: actions/setup-java@v5
+        if: steps.checks.outputs.java
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Check compatibility and run common and Fabric tests without launching Minecraft
+        if: steps.checks.outputs.java
+        run: |
+          bash gradlew --console=plain --no-problems-report :fabric:visualTestStatus :common:test :fabric:test
+          jq -e '.supported and .enabled and .preview.supported and .preview.enabled' fabric/build/reports/visualtest/support.json
+
+      - name: Check compatibility policy, publication and finalizers with the backend disabled
+        if: steps.checks.outputs.java
+        run: bash gradlew --console=plain --no-problems-report -PvisualTests=false :fabric:visualTestScriptTest
+
+      - name: Verify disabled preview and server tasks reject dry runs
+        if: steps.checks.outputs.java
+        run: |
+          mkdir -p build/visual-test-config/disabled-task-checks
+          for task in :common:compilePreviewJava :fabric:runVisualTestServer; do
+            log="build/visual-test-config/disabled-task-checks/${task//:/_}.log"
+            if bash gradlew --console=plain --no-problems-report -PvisualTests=false "$task" --dry-run > "$log" 2>&1; then
+              cat "$log"
+              echo "::error::Disabled visual task unexpectedly succeeded: $task"
+              exit 1
+            fi
+            cat "$log"
+            grep -F 'Visual tests explicitly disabled by -PvisualTests=false' "$log"
+          done
+
+      - name: Retain Java results and browser receipts
+        if: always() && (steps.checks.outputs.java || steps.checks.outputs.viewer)
+        uses: actions/upload-artifact@v6
+        with:
+          name: visualtest-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            fabric/build/test-results/test/
+            common/build/test-results/test/
+            fabric/build/reports/tests/test/
+            common/build/reports/tests/test/
+            fabric/build/reports/visualtest/support.json
+            build/visual-test-config/disabled-task-checks/
+            documentation/visualtest/evidence/viewer-ci/*.json
+            documentation/visualtest/evidence/viewer-ci/*.png
+          if-no-files-found: ignore
+          retention-days: 5

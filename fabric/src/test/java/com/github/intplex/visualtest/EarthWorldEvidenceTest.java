@@ -63,6 +63,7 @@ class EarthWorldEvidenceTest {
         CompoundTag root = new CompoundTag(); root.put("Data", data); NbtIo.writeCompressed(root, directory.resolve("level.dat"));
 
         JsonObject evidence = EarthWorldEvidence.inspectSavedWorld(directory, seed, preset);
+        assertEquals("water_only", evidence.get("aquifer_mode").getAsString());
         JsonObject options = evidence.getAsJsonObject("profile_options");
         assertTrue(options.get("world_border").getAsJsonPrimitive().isBoolean());
         assertTrue(options.get("world_border").getAsBoolean());

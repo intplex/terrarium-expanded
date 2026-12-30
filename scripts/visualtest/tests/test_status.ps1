@@ -4,7 +4,7 @@
 param()
 
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '../lib/session.ps1')
+. (Join-Path $PSScriptRoot '../runtime/session.ps1')
 $testRoot = Join-Path (Get-VisualTestProjectRoot) "build/visual-test-config/status-tests/$([guid]::NewGuid().ToString('N'))"
 [IO.Directory]::CreateDirectory($testRoot) | Out-Null
 $pwshPath = (Get-Command pwsh).Source

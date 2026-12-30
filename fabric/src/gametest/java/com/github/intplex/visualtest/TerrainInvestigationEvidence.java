@@ -3,9 +3,12 @@ package com.github.intplex.visualtest;
 import com.github.intplex.earth.terrain.BadTerrainTileRegistry;
 import com.github.intplex.earth.terrain.EarthSamplingFacade;
 import com.github.intplex.earth.terrain.TerrainSampleProvenance;
+import com.github.intplex.earth.terrain.SourceInputInventory;
 import com.github.intplex.earth.biome.EcoregionBiomeSource;
 import com.github.intplex.earth.terrain.TerrainService;
+import com.github.intplex.earth.terrain.TerrainChunkView;
 import com.github.intplex.earth.terrain.InlandWaterChunkPostProcessor;
+import com.github.intplex.earth.terrain.MappedWaterPolicy;
 import com.github.intplex.earth.terrain.WaterBodyKind;
 import com.github.intplex.earth.EarthGenConfig;
 import com.google.gson.Gson;
@@ -49,6 +52,24 @@ final class TerrainInvestigationEvidence {
     private static final String PERCHED_WATER_POLICY = "Additional water_suppression removes a complete four-connected patch of at most eight raw known-wet RIVER sources spanning at most five blocks per axis above an observed lower water body. Every upper member's immutable initial mapped bed must be at or above the lower head and below its own head. The patch needs two distinct known lower wet contacts and sixteen connected known-wet donors exactly at the chosen lower head, seeded at a direct contact inside the common member radius-six source window. Known lower wet or seasonal/dry outlets are drainage, never donors. Unknown dry boundaries qualify only as modeled solid bank at or above the lower head; unknown low banks, unknown wet cells, unavailable observations and ocean reject the plan. Highest supported lower heads are tried first. Complete LAKE decisions, inferred water and altered original bands are excluded. Only the water candidate becomes NONE; every mapped bed remains unchanged. Decisions read immutable source heights, masks and initial water-analysis beds.";
     private TerrainInvestigationEvidence() { }
 
+    /** The same full-resolution production reference used by the cave-volume observer. */
+    record MappedColumn(int terrainY, int effectiveSolidTopY, boolean oceanMask,
+                        boolean inlandWaterInterior, String waterBodyKind, Integer inlandWaterY,
+                        Integer mappedWaterSurfaceY, int permittedWaterCeilingY, boolean waterDataComplete) { }
+
+    static MappedColumn mappedColumn(TerrainChunkView view, int x, int z, boolean inlandPlacement,
+                                     int seaLevel, int minY, int maxY) {
+        if (!view.inBounds(x, z)) throw new IllegalArgumentException("Mapped cave column outside Earth coverage: " + x + "," + z);
+        int solid = view.effectiveSolidTopY(x, z);
+        boolean ocean = view.oceanAt(x, z);
+        WaterBodyKind kind = view.waterBodyKind(x, z);
+        int candidate = inlandPlacement ? view.mappedInlandWaterY(x, z) : MappedWaterPolicy.NO_SURFACE_WATER;
+        Integer inland = candidate == MappedWaterPolicy.NO_SURFACE_WATER ? null : candidate;
+        Integer surface = mappedWaterSurface(solid, seaLevel, ocean, inland);
+        return new MappedColumn(view.terrainY(x, z), solid, ocean, view.inlandWaterInteriorAt(x, z),
+            kind.toString(), inland, surface, permittedWaterCeiling(solid, surface, minY, maxY), view.waterDataComplete());
+    }
+
     static JsonObject capture(MinecraftServer server, RegionBounds bounds, Path run) {
         if (!server.isSameThread()) throw new IllegalStateException("Investigation evidence requires the server thread");
         try {
@@ -58,6 +79,11 @@ final class TerrainInvestigationEvidence {
             evidence.addProperty("schemaVersion", 1);
             evidence.addProperty("snapshotTick", server.getTickCount());
             evidence.addProperty("snapshotGameTime", server.overworld().getGameTime());
+            evidence.addProperty("dimension", server.overworld().dimension().identifier().toString());
+            evidence.add("productionIdentity", SharedProductionIdentity.capture());
+            evidence.add("modelResources", modelResources(server));
+            JsonObject generationIdentity = DiagnosticSourceInventory.finishGeneration(run);
+            if (generationIdentity != null) evidence.add("generationSourceInventory", generationIdentity);
             evidence.addProperty("sourceReferencePolicyVersion", SOURCE_REFERENCE_POLICY);
             evidence.addProperty("sourceSamplingPolicy", SOURCE_REFERENCE_POLICY + "; supporting inputs, never generated blocks; resampling may consume additional cached/source tiles");
             evidence.addProperty("recoveryRuleInterpretation", "Source-reference columns contain per-tile configured source zoom only, not applied recovery. Optional source provenance separately records bounded post-generation production replays; original generation decisions remain uninstrumented.");
@@ -89,7 +115,9 @@ final class TerrainInvestigationEvidence {
             evidence.addProperty("dimensionMinY", minY); evidence.addProperty("dimensionMaxYExclusive", maxY);
             evidence.add("worldgenToggles", com.github.intplex.earth.terrain.EarthWorldgenToggles.CODEC.codec().encodeStart(JsonOps.INSTANCE, profile.worldgenToggles()).getOrThrow());
             Path samples = data.resolve("source-samples.json.gz");
-            try (var writer = new JsonWriter(new OutputStreamWriter(new GZIPOutputStream(Files.newOutputStream(samples)), StandardCharsets.UTF_8))) {
+            JsonObject modelIdentity;
+            try (SourceInputInventory sources = SourceInputInventory.start("diagnostic-source-reference")) {
+              try (var writer = new JsonWriter(new OutputStreamWriter(new GZIPOutputStream(Files.newOutputStream(samples)), StandardCharsets.UTF_8))) {
                 writer.beginObject(); writer.name("schemaVersion").value(1);
                 writer.name("policyVersion").value(SOURCE_REFERENCE_POLICY);
                 writer.name("snapshotTick").value(server.getTickCount());
@@ -114,12 +142,10 @@ final class TerrainInvestigationEvidence {
                 writer.name("bounds"); new Gson().toJson(bounds.toJson().get("interior"), writer);
                 writer.name("columns").beginArray();
                 for (int z = bounds.minZ(); z < bounds.maxZExclusive(); z++) for (int x = bounds.minX(); x < bounds.maxXExclusive(); x++) {
-                    int solid = TerrainService.effectiveSolidTopYAtXZ(x, z);
-                    int terrain = TerrainService.terrainYAtXZ(x, z);
-                    boolean ocean = TerrainService.isOceanAtXZ(x, z);
-                    WaterBodyKind kind = TerrainService.inlandWaterKindAtXZ(x, z);
-                    Integer inland = inlandWaterPlacement && kind != WaterBodyKind.NONE ? TerrainService.inlandWaterSurfaceYAtXZ(x, z) : null;
-                    Integer surface = mappedWaterSurface(solid, profile.seaLevel(), ocean, inland);
+                    MappedColumn mapped = mappedColumn(TerrainService.chunkViewAt(x, z), x, z, inlandWaterPlacement, profile.seaLevel(), minY, maxY);
+                    int solid = mapped.effectiveSolidTopY(), terrain = mapped.terrainY();
+                    boolean ocean = mapped.oceanMask();
+                    Integer inland = mapped.inlandWaterY(), surface = mapped.mappedWaterSurfaceY();
                     Integer repairSeed = oceanRepairSeedSurface(solid, profile.seaLevel(), ocean, minY, maxY);
                     Integer inlandBandMin = inlandBandMin(solid, inland, minY, maxY);
                     var tile = EarthGenConfig.projectBlockToTerrainTile(x, z, bounds.zoom()).orElseThrow();
@@ -127,8 +153,9 @@ final class TerrainInvestigationEvidence {
                     writer.beginObject(); writer.name("x").value(x); writer.name("z").value(z);
                     writer.name("terrainY").value(terrain); writer.name("effectiveSolidTopY").value(solid);
                     writer.name("oceanMask").value(ocean);
-                    writer.name("inlandWaterInterior").value(TerrainService.isInlandWaterInteriorAtXZ(x, z));
-                    writer.name("waterBodyKind").value(kind.toString());
+                    writer.name("inlandWaterInterior").value(mapped.inlandWaterInterior());
+                    writer.name("waterBodyKind").value(mapped.waterBodyKind());
+                    writer.name("waterDataComplete").value(mapped.waterDataComplete());
                     writer.name("inlandWaterY").value(inland); writer.name("mappedWaterSurfaceY").value(surface);
                     writer.name("repairSeedSurfaceY").value(repairSeed);
                     writer.name("permittedWaterCeilingY").value(permittedWaterCeiling(solid, surface, minY, maxY));
@@ -141,7 +168,13 @@ final class TerrainInvestigationEvidence {
                     writer.endObject();
                 }
                 writer.endArray(); writer.endObject();
+              }
+              sources.close(); modelIdentity = sources.toJson();
             }
+            Path modelInventory = data.resolve("model-source-inventory.json");
+            FoundationFiles.writeRecord(modelInventory, modelIdentity);
+            evidence.add("modelSourceInventory", DiagnosticSourceInventory.reference(run, modelInventory));
+            evidence.addProperty("modelSourceInventoryScope", "Only the post-generation source-reference sampling, excluding optional provenance replay. Cached snapshots may make its consumed-byte inventory incomplete; the separate generation inventory is context and never fills that gap.");
             evidence.addProperty("sourceSamples", "data/source-samples.json.gz");
             evidence.addProperty("sourceSamplesSha256", FoundationFiles.sha256(samples));
             if (TerrainSampleProvenance.enabled()) {
@@ -160,6 +193,21 @@ final class TerrainInvestigationEvidence {
         } catch (Exception failure) {
             throw new IllegalStateException("Cannot archive terrain investigation inputs", failure);
         }
+    }
+
+    private static JsonArray modelResources(MinecraftServer server) throws java.io.IOException {
+        JsonArray result = new JsonArray();
+        for (String name : java.util.List.of("minecraft:dimension_type/overworld.json", "terrarium_expanded:worldgen/noise_settings/earth_overworld.json")) {
+            Identifier id = Identifier.parse(name);
+            var resource = server.getResourceManager().getResource(id).orElseThrow(() -> new java.io.IOException("Missing effective model resource " + name));
+            try (var input = resource.open()) {
+                byte[] bytes = input.readAllBytes(); JsonObject record = new JsonObject();
+                record.addProperty("resource", "/data/" + id.getNamespace() + "/" + id.getPath());
+                record.addProperty("sha256", SharedProductionIdentity.sha256(bytes)); record.addProperty("bytes", bytes.length);
+                record.addProperty("packId", resource.sourcePackId()); result.add(record);
+            }
+        }
+        return result;
     }
 
     private static Path captureProvenance(MinecraftServer server, RegionBounds bounds, Path data) throws Exception {
@@ -232,28 +280,22 @@ final class TerrainInvestigationEvidence {
     }
 
     static Integer mappedWaterSurface(int solidTopY, int seaLevel, boolean ocean, Integer inlandWaterY) {
-        Integer surface = ocean && solidTopY < seaLevel - 1 ? seaLevel - 1 : null;
-        if (inlandWaterY == null) return surface;
-        if (surface == null) return inlandWaterY;
-        return Math.max(surface, inlandWaterY);
+        return MappedWaterPolicy.mappedWaterSurface(solidTopY, seaLevel, ocean, inlandWaterY);
     }
 
     static int permittedWaterCeiling(int solidTopY, Integer mappedSurface, int minY, int maxYExclusive) {
-        return mappedSurface != null && mappedSurface >= minY && mappedSurface < maxYExclusive ? mappedSurface : solidTopY;
+        return MappedWaterPolicy.permittedWaterCeiling(solidTopY, mappedSurface, minY, maxYExclusive);
     }
 
     static Integer oceanRepairSeedSurface(int solidTopY, int seaLevel, boolean ocean, int minY, int maxYExclusive) {
-        Integer surface = mappedWaterSurface(solidTopY, seaLevel, ocean, null);
-        return surface != null && surface >= minY && surface < maxYExclusive ? surface : null;
+        return MappedWaterPolicy.oceanRepairSeedSurface(solidTopY, seaLevel, ocean, minY, maxYExclusive);
     }
 
     static Integer inlandBandMin(int solidTopY, Integer inlandWaterY, int minY, int maxYExclusive) {
-        if (inlandWaterY == null || inlandWaterY < minY || inlandWaterY >= maxYExclusive
-            || solidTopY < minY || solidTopY >= maxYExclusive || solidTopY >= inlandWaterY) return null;
-        return solidTopY + 1;
+        return MappedWaterPolicy.inlandBandMin(solidTopY, inlandWaterY, minY, maxYExclusive);
     }
 
-    private static JsonObject vanillaMonumentConfiguration(MinecraftServer server) throws Exception {
+    static JsonObject vanillaMonumentConfiguration(MinecraftServer server) throws Exception {
         var ops = RegistryOps.create(JsonOps.INSTANCE, server.registryAccess());
         var structure = server.registryAccess().lookupOrThrow(Registries.STRUCTURE)
             .getOrThrow(ResourceKey.create(Registries.STRUCTURE, Identifier.withDefaultNamespace("monument"))).value();

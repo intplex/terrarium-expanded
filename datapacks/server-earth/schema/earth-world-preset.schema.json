@@ -147,6 +147,13 @@
                       "default": "https://storage.googleapis.com/global-surface-water/tiles2021/seasonality",
                       "description": "Surface-water seasonality PNG tile endpoint. Leave unchanged unless hosting compatible data; the server needs network access."
                     },
+                    "coastline_base_url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "format": "uri",
+                      "default": "https://d127t6piqu53ls.cloudfront.net/osm-coastlines/v1",
+                      "description": "HTTP(S) directory above 6/ for the OSM coastline masks used in configured recovery regions."
+                    },
                     "generation": {
                       "type": "object",
                       "additionalProperties": false,

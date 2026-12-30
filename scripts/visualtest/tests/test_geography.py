@@ -1,19 +1,15 @@
 """Synthetic geographic classification and measurement contracts, not terrain baselines."""
 
 import copy
-import importlib.util
 import json
 import math
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from xml.etree import ElementTree
 
-SPEC = importlib.util.spec_from_file_location(
-    "visualtest_geography", Path(__file__).resolve().parents[1] / "lib/geography.py"
-)
-geography = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(geography)
+import visualtest.analysis.geography as geography
+from visualtest.analysis.geographic import model, rendering, shoreline
 
 
 def bundle(root, width=5, depth=4, min_x=-3, min_z=-2):
@@ -200,7 +196,7 @@ class GeographyTests(unittest.TestCase):
         self.assertEqual(0, out["metrics"]["referenceOffshoreColumns"])
         self.assertIsNone(out["metrics"]["dryOffshoreFraction"])
         self.assertEqual(
-            "land", geography._membership([[[-5, 5], [-1, 1]], [[-0.1, 0.1]]], 0)
+            "land", shoreline._membership([[[-5, 5], [-1, 1]], [[-0.1, 0.1]]], 0)
         )
 
     def test_missing_zoom_does_not_invent_geographic_classification(self):
@@ -226,7 +222,7 @@ class GeographyTests(unittest.TestCase):
     def test_distance_guard_keeps_near_threshold_points_uncertain(self):
         b = bundle(self.root, width=1, depth=1, min_x=0, min_z=0)
         for distance, expected in ((110, "uncertain"), (130, "offshore")):
-            edge = -math.degrees(distance / geography.EARTH_RADIUS_METERS)
+            edge = -math.degrees(distance / model.EARTH_RADIUS_METERS)
             path = reference(self.root / "land.json", [[rectangle(-5, -5, edge, 5)]])
             out = geography.analyze_geography(
                 b, shoreline=path, shoreline_buffer_meters=100
@@ -314,7 +310,7 @@ class GeographyTests(unittest.TestCase):
         b = bundle(self.root)
         before = copy.deepcopy(b)
         analysis = geography.analyze_geography(b, min_step=4, min_run=4)
-        rendered = geography.geography_svg(b, analysis)
+        rendered = rendering.geography_svg(b, analysis)
         root = ElementTree.fromstring(rendered)
         self.assertEqual(3, len(root.findall(".//{http://www.w3.org/2000/svg}image")))
         self.assertIn("data:image/png;base64,", rendered)

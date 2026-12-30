@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "kind": "terrain-probe-result",
+  "id": "synthetic-fluid-updates",
+  "probe": "fluid-updates",
+  "status": "complete",
+  "fields": {
+    "changedBlocks": {
+      "units": "blocks"
+    }
+  },
+  "observations": [
+    {
+      "x": -1,
+      "z": 0,
+      "worldId": "synthetic-world-1",
+      "phase": "post-full-end-of-tick",
+      "clock": {
+        "startTick": 10,
+        "endTick": 110,
+        "startGameTime": 10,
+        "endGameTime": 110
+      },
+      "recordType": "fluid-interval",
+      "values": {
+        "changedBlocks": 1
+      },
+      "details": {
+        "before": [
+          60,
+          62
+        ],
+        "after": [
+          60,
+          61
+        ]
+      },
+      "evidence": [
+        {
+          "path": "records/synthetic.json",
+          "sha256": "ec415af73147cf04e4524125fc1e76dd829efd56ac432b94b5a69a8effb47fed"
+        }
+      ]
+    }
+  ]
+}

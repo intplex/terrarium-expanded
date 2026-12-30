@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "kind": "preview-parity",
+  "id": "synthetic-parity-v1",
+  "status": "incomplete",
+  "classification": "descriptive",
+  "synthetic": true,
+  "seed": "9007199254740993",
+  "parent": {
+    "id": "synthetic-preview",
+    "kind": "preview",
+    "indexSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "blockBounds": {
+    "minX": -2,
+    "minZ": 0,
+    "maxXExclusive": 1,
+    "maxZExclusive": 1
+  },
+  "components": {
+    "modelEquality": "mismatched",
+    "sourceIdentity": "unknown"
+  },
+  "fields": {
+    "effectiveSolidTopY.delta": {
+      "units": "block-y"
+    }
+  },
+  "observations": [
+    {
+      "x": -1,
+      "z": 0,
+      "worldId": "synthetic-world-1",
+      "phase": "post-generation-production-replay",
+      "clock": {
+        "tick": 10,
+        "gameTime": 10
+      },
+      "recordType": "model-parity",
+      "values": {
+        "effectiveSolidTopY.delta": 3
+      },
+      "details": {
+        "before": 60,
+        "after": 63
+      },
+      "evidence": [
+        {
+          "path": "records/synthetic.json",
+          "sha256": "a5d3ccfeef79b10b92f248a9891a8817a23182a2af6ed3f4378bbcf1aee06224"
+        }
+      ]
+    }
+  ]
+}

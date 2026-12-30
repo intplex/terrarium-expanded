@@ -1,5 +1,9 @@
 package com.github.intplex.earth.terrain;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 
@@ -10,6 +14,134 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class InlandLakeResolverTest {
+    @Test
+    void disjointScanCanFinishWhileTwoQueriesOfTheSameLakeShareOneScan() throws Exception {
+        InlandLakeResolver resolver = resolver();
+        CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1);
+        var source = broadKnownSource(new AtomicInteger());
+        var first = new FutureTask<>(() -> resolver.resolve(-16, -16, (x, z) -> {
+            started.countDown();
+            await(release);
+            return source.sample(x, z);
+        }));
+        var sameLake = new FutureTask<>(() -> resolver.resolve(8, 8, (x, z) -> {
+            throw new AssertionError("The second seed must reuse the completed lake");
+        }));
+        Thread.ofPlatform().daemon().start(first);
+        try {
+            await(started);
+            awaitWaiting(Thread.ofPlatform().daemon().start(sameLake));
+            int offset = 2 * InlandLakeResolver.MAX_SPAN + 1;
+            var distant = new FutureTask<>(() -> resolver.resolve(-16 + offset, -16,
+                (x, z) -> source.sample(x - offset, z)));
+            Thread.ofPlatform().daemon().start(distant);
+            var other = distant.get(5, TimeUnit.SECONDS);
+            assertEquals(WaterBodyKind.LAKE, other.kind());
+            assertEquals(-16 + offset, other.canonicalX());
+            assertFalse(sameLake.isDone());
+        } finally {
+            release.countDown();
+        }
+        var decision = first.get(5, TimeUnit.SECONDS);
+        assertSame(decision, sameLake.get(5, TimeUnit.SECONDS));
+        assertTrue(decision.supportsSubmersionAt(-4, -4));
+        assertTrue(resolver.currentWeightBytes() <= resolver.maxWeightBytes());
+    }
+
+    @Test
+    void failedScanReleasesEvenTheLastOverlappingBoundaryAndPublishesNothing() throws Exception {
+        InlandLakeResolver resolver = resolver();
+        CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1);
+        IllegalStateException failure = new IllegalStateException("source unavailable");
+        var first = new FutureTask<>(() -> resolver.resolve(0, 0, (x, z) -> {
+            if (x == 0 && z == 0) return probe(true, 90);
+            started.countDown();
+            await(release);
+            throw failure;
+        }));
+        var boundary = new FutureTask<>(() -> resolver.resolve(0, 2 * InlandLakeResolver.MAX_SPAN,
+            (x, z) -> probe(false, 90)));
+        Thread.ofPlatform().daemon().start(first);
+        try {
+            await(started);
+            awaitWaiting(Thread.ofPlatform().daemon().start(boundary));
+        } finally {
+            release.countDown();
+        }
+        assertSame(failure, assertThrows(ExecutionException.class, () -> first.get(5, TimeUnit.SECONDS)).getCause());
+        assertEquals(WaterBodyKind.RIVER, boundary.get(5, TimeUnit.SECONDS).kind());
+        assertEquals(0, resolver.currentWeightBytes());
+        assertEquals(WaterBodyKind.LAKE, resolver.resolve(0, 0, broadKnownSource(new AtomicInteger())).kind());
+    }
+
+    @Test
+    void clearDrainsScansBeforeAllowingNewMisses() throws Exception {
+        InlandLakeResolver resolver = resolver();
+        CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1);
+        var source = broadKnownSource(new AtomicInteger());
+        var first = new FutureTask<>(() -> resolver.resolve(0, 0, (x, z) -> {
+            started.countDown();
+            await(release);
+            return source.sample(x, z);
+        }));
+        var clear = new FutureTask<>(resolver::clear, null);
+        var next = new FutureTask<>(() -> resolver.resolve(-512, 0, (x, z) -> probe(false, 90)));
+        Thread.ofPlatform().daemon().start(first);
+        try {
+            await(started);
+            awaitWaiting(Thread.ofPlatform().daemon().start(clear));
+            awaitWaiting(Thread.ofPlatform().daemon().start(next));
+        } finally {
+            release.countDown();
+        }
+        assertEquals(WaterBodyKind.LAKE, first.get(5, TimeUnit.SECONDS).kind());
+        clear.get(5, TimeUnit.SECONDS);
+        assertEquals(WaterBodyKind.RIVER, next.get(5, TimeUnit.SECONDS).kind());
+        assertEquals(0, resolver.currentWeightBytes(), "Pre-clear scans cannot repopulate the cleared cache");
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(20, TimeUnit.SECONDS), "Timed out waiting for sampler");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(interrupted);
+        }
+    }
+
+    private static void awaitWaiting(Thread thread) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (thread.isAlive() && System.nanoTime() < deadline) {
+            if (thread.getState() == Thread.State.WAITING) return;
+            Thread.sleep(1);
+        }
+        throw new AssertionError("Expected caller to wait for another scan");
+    }
+
+    @Test
+    void largeDiagonalCoordinateComponentKeepsItsMedianInteriorAndCachedDecision() {
+        int minimum = -16031, maximum = -15969;
+        AtomicInteger calls = new AtomicInteger();
+        InlandLakeResolver.SourceSampler source = (x, z) -> {
+            calls.incrementAndGet();
+            boolean wet = x >= minimum && x <= maximum && z >= minimum && z <= maximum;
+            return new EarthSamplingResult.TerrainProbe(true, wet ? 90 : 100, false, wet, true, true);
+        };
+        InlandLakeResolver resolver = new InlandLakeResolver(32L * 1024 * 1024, 0);
+        InlandLakeResolver.Decision first = resolver.resolve(-16000, -16000, source);
+        assertEquals(WaterBodyKind.LAKE, first.kind());
+        assertEquals(90, first.surfaceY());
+        assertEquals(minimum, first.canonicalX());
+        assertEquals(minimum, first.canonicalZ());
+        assertTrue(first.supportsSubmersionAt(-16000, -16000));
+        assertFalse(first.supportsSubmersionAt(minimum, minimum));
+        int sampled = calls.get();
+        assertTrue(sampled <= 63 * 63 + 4 * 63);
+        assertSame(first, resolver.resolve(maximum, maximum, source));
+        assertEquals(sampled, calls.get(), "the complete cached body needs no further source sampling");
+        assertEquals(first, new InlandLakeResolver(32L * 1024 * 1024, 0).resolve(maximum, maximum, source));
+    }
+
     @Test
     void completeBroadBodyUsesOneMedianAcrossChunkAndNegativeCoordinateBoundaries() {
         InlandLakeResolver.SourceSampler source = (x, z) -> {

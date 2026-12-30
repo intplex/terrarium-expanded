@@ -9,7 +9,7 @@ version = "${version}"
 displayName = "terrarium_expanded"
 authors = ""
 description = '''
-
+Generates Earth terrain and biomes from geographic data. Coastline data © OpenStreetMap contributors (ODbL 1.0). https://www.openstreetmap.org/copyright
 '''
 #logoFile = ""
 

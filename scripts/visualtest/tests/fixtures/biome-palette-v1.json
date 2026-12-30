@@ -1,0 +1,16 @@
+{
+  "version": "vanilla-biome-id-sha256-hsv-v1",
+  "colors": {
+    "minecraft:forest": "#7cba4e",
+    "minecraft:desert": "#52df75",
+    "minecraft:plains": "#58d148",
+    "minecraft:river": "#d5ba56",
+    "minecraft:frozen_river": "#8a41bd",
+    "minecraft:deep_ocean": "#6b4ad8",
+    "minecraft:deep_cold_ocean": "#47dd96",
+    "minecraft:lukewarm_ocean": "#4ac8ce",
+    "minecraft:badlands": "#bd3e8c",
+    "other:forest": "#d2a873",
+    "test:unknown": "#54b2d6"
+  }
+}

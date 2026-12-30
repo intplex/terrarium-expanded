@@ -37,7 +37,8 @@ public final class TerrariumTileService extends AbstractRasterTileService<Terrar
                     config.memoryCacheMaxWeightBytes(),
                     config.memoryCacheTtlSeconds(),
                     config.prefetchRadius()
-                )
+                ),
+                SourceInputObservation.descriptor("terrarium", config.downloader().providerIdentity(), config.zoom())
             ),
             config.ownsExecutor()
         );
@@ -122,7 +123,7 @@ public final class TerrariumTileService extends AbstractRasterTileService<Terrar
                 throw new IllegalStateException("Terrarium tile " + key + " was not a valid PNG image");
             }
             String sourceHash = null;
-            if (TerrainSampleProvenance.enabled()) {
+            if (TerrainSampleProvenance.enabled() || SourceInputObservation.enabled()) {
                 sourceHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
             }
             return new TerrariumTile(key, image, sourceHash);
@@ -218,10 +219,12 @@ public final class TerrariumTileService extends AbstractRasterTileService<Terrar
 
     interface TileDownloader {
         byte[] fetch(TileKey key) throws IOException;
+        default String providerIdentity() { return "unavailable"; }
     }
 
     static final class HttpTileDownloader implements TileDownloader {
         private final RemotePngTileStore.HttpTileFetcher fetcher;
+        private final String provider;
 
         HttpTileDownloader(int zoom) {
             this(DEFAULT_BASE_URL, zoom);
@@ -230,6 +233,7 @@ public final class TerrariumTileService extends AbstractRasterTileService<Terrar
         HttpTileDownloader(String baseUrl, int zoom) {
             int validatedZoom = TerrainSourceZoom.validate(zoom);
             String normalizedBaseUrl = normalizeBaseUrl(baseUrl);
+            this.provider = normalizedBaseUrl;
             this.fetcher = new RemotePngTileStore.HttpTileFetcher(
                 key -> buildTileUri(normalizedBaseUrl, key, validatedZoom),
                 RemotePngTileStore.HttpFetchConfig.defaults()
@@ -240,5 +244,7 @@ public final class TerrariumTileService extends AbstractRasterTileService<Terrar
         public byte[] fetch(TileKey key) throws IOException {
             return fetcher.fetch(key);
         }
+
+        @Override public String providerIdentity() { return provider; }
     }
 }

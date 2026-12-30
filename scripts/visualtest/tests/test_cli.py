@@ -1,28 +1,105 @@
 """Public CLI contracts: literal arguments, path resolution, and exit status."""
 
 import contextlib
-import importlib.util
 import io
 import os
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-spec = importlib.util.spec_from_file_location(
-    "visualtest_cli", Path(__file__).parents[1] / "cli.py"
-)
-cli = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(cli)
+import visualtest.commands.entrypoint as cli
+from visualtest.commands import worlds
+from visualtest.runtime import paths, process
 
 
 class CliTests(unittest.TestCase):
+    def test_root_eula_selection_preserves_explicit_override_and_legacy_fallback(self):
+        scenario = (
+            paths.PROJECT_ROOT
+            / "fabric/src/gametest/resources/scenarios/bundled-defaults.json"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with (
+                patch.object(paths, "PROJECT_ROOT", root),
+                patch.object(process, "gradle", return_value=0) as gradle,
+            ):
+                self.assertEqual(0, cli.main(["run", str(scenario)]))
+                self.assertEqual(
+                    str(root / "build/visual-test-config/eula.txt"),
+                    gradle.call_args.args[2]["visualTestEulaFile"],
+                )
+                local = root / "eula.txt"
+                local.write_text("eula=true\n", encoding="utf-8")
+                self.assertEqual(0, cli.main(["run", str(scenario)]))
+                self.assertEqual(
+                    str(local), gradle.call_args.args[2]["visualTestEulaFile"]
+                )
+                explicit = root / "explicit-eula.txt"
+                self.assertEqual(
+                    0, cli.main(["run", str(scenario), "--eula", str(explicit)])
+                )
+                self.assertEqual(
+                    str(explicit), gradle.call_args.args[2]["visualTestEulaFile"]
+                )
+
+    def test_backend_routes_from_requested_operations_without_display_detection(self):
+        for backend, flags, expected in (
+            ("auto", [], "server"),
+            ("auto", ["--screenshots"], "client"),
+            ("auto", ["--live"], "client"),
+            ("server", [], "server"),
+            ("client", [], "client"),
+        ):
+            with (
+                self.subTest(backend=backend, flags=flags),
+                patch.object(process, "gradle", return_value=0) as gradle,
+                patch.dict(
+                    os.environ, {"DISPLAY": ":99", "WAYLAND_DISPLAY": "wayland-0"}
+                ),
+            ):
+                # This catalogue scenario has captures even when none are requested.
+                self.assertEqual(
+                    0,
+                    cli.main(["run", "bundled-defaults", "--backend", backend, *flags]),
+                )
+                settings = gradle.call_args.args[2]
+                self.assertEqual(expected, settings["visualTestBackend"])
+                self.assertEqual(backend, settings["visualTestRequestedBackend"])
+
+    def test_explicit_server_rejects_graphical_operations_before_launch(self):
+        for flag in ("--screenshots", "--live"):
+            with (
+                self.subTest(flag=flag),
+                patch.object(process, "gradle") as gradle,
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                self.assertEqual(1, cli.main(["run", "--backend", "server", flag]))
+                gradle.assert_not_called()
+
+    def test_survey_resolution_cannot_change_during_execution(self):
+        with (
+            patch.object(process, "gradle") as gradle,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(
+                1,
+                cli.main(["run", "--backend", "auto", "--resolved-backend", "client"]),
+            )
+            gradle.assert_not_called()
+
+    def test_server_failure_is_propagated_without_client_retry(self):
+        with patch.object(process, "gradle", return_value=17) as gradle:
+            self.assertEqual(17, cli.main(["run"]))
+            self.assertEqual(1, gradle.call_count)
+
     def test_structure_switch_is_explicit_and_defaults_to_the_scenario(self):
         for value, expected in (("scenario", None), ("on", "true"), ("off", "false")):
             with (
                 self.subTest(value=value),
-                patch.object(cli, "gradle", return_value=0) as gradle,
+                patch.object(process, "gradle", return_value=0) as gradle,
             ):
                 self.assertEqual(
                     0, cli.main(["run", "bundled-defaults", "--structures", value])
@@ -44,7 +121,8 @@ class CliTests(unittest.TestCase):
             with (
                 self.subTest(value=value),
                 patch.dict(
-                    "sys.modules", {"survey_plan": SimpleNamespace(plan_survey=planner)}
+                    "sys.modules",
+                    {"visualtest.surveys.plan": SimpleNamespace(plan_survey=planner)},
                 ),
                 contextlib.redirect_stdout(io.StringIO()),
             ):
@@ -67,6 +145,7 @@ class CliTests(unittest.TestCase):
                     ),
                 )
             self.assertIs(expected, planner.call_args.kwargs["structures"])
+            self.assertEqual("auto", planner.call_args.kwargs["backend"])
 
     def test_output_level_works_at_each_command_depth_and_is_inherited(self):
         for arguments in (
@@ -77,7 +156,7 @@ class CliTests(unittest.TestCase):
                 self.subTest(arguments=arguments),
                 patch.dict(os.environ, {"VISUALTEST_OUTPUT_LEVEL": "normal"}),
                 patch.object(
-                    cli,
+                    process,
                     "gradle",
                     side_effect=lambda args, tasks: 0
                     if os.environ["VISUALTEST_OUTPUT_LEVEL"]
@@ -96,7 +175,7 @@ class CliTests(unittest.TestCase):
     def test_help_names_the_workflow_without_starting_a_process(self):
         output = io.StringIO()
         with (
-            patch.object(cli, "execute") as execute,
+            patch.object(process, "execute") as execute,
             contextlib.redirect_stdout(output),
         ):
             with self.assertRaises(SystemExit) as result:
@@ -123,15 +202,8 @@ class CliTests(unittest.TestCase):
             "cost": {"tileCount": 6},
         }
         with (
-            patch.dict(
-                "sys.modules",
-                {
-                    "survey_plan": SimpleNamespace(
-                        plan_survey=unittest.mock.Mock(return_value=plan)
-                    )
-                },
-            ),
-            patch.object(cli, "execute") as execute,
+            patch("visualtest.surveys.plan.plan_survey", return_value=plan) as planner,
+            patch.object(process, "execute") as execute,
             contextlib.redirect_stdout(io.StringIO()),
         ):
             self.assertEqual(
@@ -150,8 +222,7 @@ class CliTests(unittest.TestCase):
                     ]
                 ),
             )
-            module = __import__("survey_plan")
-            kwargs = module.plan_survey.call_args.kwargs
+            kwargs = planner.call_args.kwargs
         self.assertEqual([-141, 65, -60, 84], kwargs["bounds"])
         self.assertEqual([3, 2], kwargs["sample_grid"])
         self.assertEqual(8, kwargs["zoom"])
@@ -164,7 +235,7 @@ class CliTests(unittest.TestCase):
         for arguments, expected in [([], "false"), (["--screenshots"], "true")]:
             with (
                 self.subTest(arguments=arguments),
-                patch.object(cli, "gradle", return_value=0) as gradle,
+                patch.object(process, "gradle", return_value=0) as gradle,
             ):
                 self.assertEqual(
                     0, cli.main(["run", "gibraltar-z10-vanilla", *arguments])
@@ -181,7 +252,7 @@ class CliTests(unittest.TestCase):
         ]:
             with (
                 self.subTest(arguments=arguments),
-                patch.object(cli, "gradle") as gradle,
+                patch.object(process, "gradle") as gradle,
                 contextlib.redirect_stderr(io.StringIO()) as errors,
             ):
                 self.assertEqual(
@@ -194,7 +265,7 @@ class CliTests(unittest.TestCase):
                 gradle.assert_not_called()
 
     def test_map_only_backend_option_is_explicit(self):
-        with patch.object(cli, "gradle", return_value=0) as gradle:
+        with patch.object(process, "gradle", return_value=0) as gradle:
             self.assertEqual(
                 0, cli.main(["run", "gibraltar-z10-vanilla", "--map-only"])
             )
@@ -211,8 +282,10 @@ class CliTests(unittest.TestCase):
             patch.dict(
                 "sys.modules",
                 {
-                    "survey_run": SimpleNamespace(execute_survey=runner),
-                    "survey_report": SimpleNamespace(build_survey_report=report),
+                    "visualtest.surveys.runner": SimpleNamespace(execute_survey=runner),
+                    "visualtest.surveys.report": SimpleNamespace(
+                        build_survey_report=report
+                    ),
                 },
             ),
             contextlib.redirect_stdout(io.StringIO()),
@@ -237,7 +310,7 @@ class CliTests(unittest.TestCase):
                 patch.dict(
                     "sys.modules",
                     {
-                        "survey_report": SimpleNamespace(
+                        "visualtest.surveys.report": SimpleNamespace(
                             build_survey_report=unittest.mock.Mock(return_value=summary)
                         )
                     },
@@ -258,8 +331,10 @@ class CliTests(unittest.TestCase):
             patch.dict(
                 "sys.modules",
                 {
-                    "survey_run": SimpleNamespace(execute_survey=runner),
-                    "survey_report": SimpleNamespace(build_survey_report=report),
+                    "visualtest.surveys.runner": SimpleNamespace(execute_survey=runner),
+                    "visualtest.surveys.report": SimpleNamespace(
+                        build_survey_report=report
+                    ),
                 },
             ),
             contextlib.redirect_stdout(io.StringIO()),
@@ -275,7 +350,7 @@ class CliTests(unittest.TestCase):
             patch.dict(
                 "sys.modules",
                 {
-                    "survey_plan": SimpleNamespace(
+                    "visualtest.surveys.plan": SimpleNamespace(
                         plan_survey=unittest.mock.Mock(
                             side_effect=ValueError(
                                 "The requested region is outside Mercator latitude limits."
@@ -317,7 +392,7 @@ class CliTests(unittest.TestCase):
             patch.dict(
                 "sys.modules",
                 {
-                    "survey_report": SimpleNamespace(
+                    "visualtest.surveys.report": SimpleNamespace(
                         build_survey_report=unittest.mock.Mock(return_value=summary)
                     )
                 },
@@ -330,7 +405,7 @@ class CliTests(unittest.TestCase):
         self.assertNotIn('"details"', output.getvalue())
 
     def test_run_resolves_catalogue_without_overriding_default_policy(self):
-        with patch.object(cli, "gradle", return_value=0) as gradle:
+        with patch.object(process, "gradle", return_value=0) as gradle:
             self.assertEqual(cli.main(["run", "bundled-defaults", "--live"]), 0)
         args, tasks, properties = gradle.call_args.args
         self.assertIsNone(args.visual_tests)
@@ -341,14 +416,14 @@ class CliTests(unittest.TestCase):
         self.assertNotIn("visualTestSourceProvenance", properties)
 
     def test_source_replay_is_only_enabled_explicitly(self):
-        with patch.object(cli, "gradle", return_value=0) as gradle:
+        with patch.object(process, "gradle", return_value=0) as gradle:
             self.assertEqual(
                 cli.main(["run", "bundled-defaults", "--source-provenance"]), 0
             )
         self.assertEqual(gradle.call_args.args[2]["visualTestSourceProvenance"], "true")
 
     def test_optional_diagnostics_forward_paths_and_thresholds(self):
-        with patch.object(cli, "execute", return_value=3) as execute:
+        with patch.object(process, "execute", return_value=3) as execute:
             result = cli.main(
                 [
                     "analyze",
@@ -382,7 +457,7 @@ class CliTests(unittest.TestCase):
 
     def test_geographic_options_cannot_silently_enable_expensive_diagnostics(self):
         with (
-            patch.object(cli, "execute") as execute,
+            patch.object(process, "execute") as execute,
             contextlib.redirect_stderr(io.StringIO()),
         ):
             self.assertEqual(
@@ -408,7 +483,7 @@ class CliTests(unittest.TestCase):
             previous = Path.cwd()
             try:
                 os.chdir(directory)
-                with patch.object(cli, "gradle", return_value=0) as gradle:
+                with patch.object(process, "gradle", return_value=0) as gradle:
                     self.assertEqual(
                         cli.main(
                             [
@@ -434,7 +509,7 @@ class CliTests(unittest.TestCase):
 
     def test_invalid_or_dangerous_run_arguments_do_not_start_gradle(self):
         with (
-            patch.object(cli, "gradle") as gradle,
+            patch.object(process, "gradle") as gradle,
             contextlib.redirect_stderr(io.StringIO()),
         ):
             self.assertEqual(cli.main(["run", "missing-visualtest-scenario"]), 1)
@@ -443,8 +518,8 @@ class CliTests(unittest.TestCase):
 
     def test_capture_preserves_literal_native_arguments_and_failure(self):
         with (
-            patch.object(cli.shutil, "which", return_value="pwsh"),
-            patch.object(cli, "execute", return_value=7) as execute,
+            patch.object(process.shutil, "which", return_value="pwsh"),
+            patch.object(process, "execute", return_value=7) as execute,
         ):
             result = cli.main(
                 [
@@ -473,7 +548,7 @@ class CliTests(unittest.TestCase):
         )
 
     def test_analyzer_unresolved_exit_is_not_changed_to_success(self):
-        with patch.object(cli, "execute", return_value=2) as execute:
+        with patch.object(process, "execute", return_value=2) as execute:
             self.assertEqual(
                 cli.main(
                     [
@@ -493,8 +568,8 @@ class CliTests(unittest.TestCase):
 
     def test_run_status_reads_metadata_without_configuring_gradle(self):
         with (
-            patch.object(cli, "powershell", return_value=0) as ps,
-            patch.object(cli, "gradle") as gradle,
+            patch.object(process, "powershell", return_value=0) as ps,
+            patch.object(process, "gradle") as gradle,
         ):
             self.assertEqual(cli.main(["status", "--run", "bundle"]), 0)
         gradle.assert_not_called()
@@ -518,10 +593,10 @@ class CliTests(unittest.TestCase):
             ]
         )
         with (
-            patch.object(cli, "java_launcher", return_value=("java", {})),
-            patch.object(cli, "execute", return_value=0) as execute,
+            patch.object(process, "java_launcher", return_value=("java", {})),
+            patch.object(process, "execute", return_value=0) as execute,
         ):
-            self.assertEqual(cli.status(args), 0)
+            self.assertEqual(worlds.status(args), 0)
         command = execute.call_args.args[0]
         self.assertIn("org.gradle.wrapper.GradleWrapperMain", command)
         self.assertIn(str(Path("cache & literal").resolve()), command)
@@ -530,12 +605,12 @@ class CliTests(unittest.TestCase):
 
     def test_check_fails_fast_and_never_runs_worlds_or_probes(self):
         with (
-            patch.object(cli, "execute", return_value=3),
-            patch.object(cli, "powershell") as ps,
+            patch.object(process, "execute", return_value=3),
+            patch.object(process, "powershell") as ps,
         ):
             self.assertEqual(cli.main(["check"]), 3)
         ps.assert_not_called()
-        with patch.object(cli, "gradle", return_value=0) as gradle:
+        with patch.object(process, "gradle", return_value=0) as gradle:
             self.assertEqual(cli.main(["check", "--group", "gradle"]), 0)
         self.assertEqual(
             gradle.call_args.args[1:],
@@ -547,7 +622,7 @@ class CliTests(unittest.TestCase):
 
     def test_wait_bounds_are_rejected_before_dispatch(self):
         with (
-            patch.object(cli, "execute") as execute,
+            patch.object(process, "execute") as execute,
             contextlib.redirect_stderr(io.StringIO()),
         ):
             with self.assertRaises(SystemExit) as result:

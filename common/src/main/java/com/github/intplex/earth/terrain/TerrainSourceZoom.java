@@ -4,7 +4,7 @@ import com.github.intplex.earth.EarthGenConfig;
 
 /** Terrain datasets can supply a coarser recovery level than a supported Earth world. */
 final class TerrainSourceZoom {
-    static final int MIN_ZOOM = 7;
+    static final int MIN_ZOOM = 6;
 
     private TerrainSourceZoom() {
     }

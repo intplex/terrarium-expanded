@@ -60,6 +60,8 @@ public final class BadTerrainTileRegistry {
 
     private static volatile RegistryRuntime runtime;
     private static volatile Path initializedGameDir;
+    private static volatile String bundledSourceHash, externalSourceHash, cacheSourceHash;
+    private static volatile long bundledSourceBytes = -1, externalSourceBytes = -1, cacheSourceBytes = -1;
 
     private BadTerrainTileRegistry() {
     }
@@ -86,14 +88,30 @@ public final class BadTerrainTileRegistry {
         requireRuntime();
     }
 
+    /** Tile-wide bathymetry only. Coastline rules are evaluated per column, never persisted as tile hits. */
     public static OptionalInt sourceZoomFor(int targetZoom, TileKey targetTileKey) {
         int validatedZoom = EarthGenConfig.validateZoom(targetZoom);
         return requireRuntime().sourceZoomFor(validatedZoom, Objects.requireNonNull(targetTileKey, "targetTileKey"));
     }
 
+    static OptionalInt coastlineSourceZoomFor(int targetZoom, int blockX, int blockZ) {
+        ZoomIndex index = requireRuntime().zoomIndices.get(EarthGenConfig.validateZoom(targetZoom));
+        return index == null ? OptionalInt.empty() : index.coastlineSourceZoomAt(blockX, blockZ);
+    }
+
     public static Set<Integer> sourceZoomsForTargetZoom(int targetZoom) {
         int validatedZoom = EarthGenConfig.validateZoom(targetZoom);
         return requireRuntime().sourceZoomsForTargetZoom(validatedZoom);
+    }
+
+    static Set<Integer> bathymetrySourceZooms(int targetZoom) {
+        ZoomIndex index = requireRuntime().zoomIndices.get(EarthGenConfig.validateZoom(targetZoom));
+        if (index == null) return Set.of();
+        Set<Integer> zooms = new TreeSet<>();
+        for (PolygonRule rule : index.polygonsById) {
+            if (rule.resolver() == Resolver.BATHYMETRY) zooms.add(rule.sourceZoom());
+        }
+        return Set.copyOf(zooms);
     }
 
     static Map<TargetTile, Integer> parseMappingsGeoJson(Reader reader) {
@@ -147,6 +165,11 @@ public final class BadTerrainTileRegistry {
     private static RegistryRuntime requireRuntime() {
         RegistryRuntime local = runtime;
         if (local != null) {
+            SourceInputObservation.resourceIdentity("recovery-rules", RESOURCE_PATH, bundledSourceHash, bundledSourceBytes);
+            if (externalSourceBytes >= 0) SourceInputObservation.resourceIdentity("recovery-rules", "local-file:",
+                "config/" + EXTERNAL_CONFIG_FILE_NAME, externalSourceHash, externalSourceBytes);
+            if (cacheSourceBytes >= 0) SourceInputObservation.resourceIdentity("recovery-registry-cache", "local-file:",
+                "registry-resolved-cache", cacheSourceHash, cacheSourceBytes);
             return local;
         }
         synchronized (BadTerrainTileRegistry.class) {
@@ -168,6 +191,8 @@ public final class BadTerrainTileRegistry {
     }
 
     private static RegistryRuntime loadRuntime(Path gameDir) {
+        bundledSourceHash = externalSourceHash = cacheSourceHash = null;
+        bundledSourceBytes = externalSourceBytes = cacheSourceBytes = -1;
         LoadedGeoJson bundled = loadBundledDefinition();
         LoadedGeoJson external = loadExternalDefinition(gameDir);
         List<FeatureRule> mergedRules = mergeRules(
@@ -193,10 +218,13 @@ public final class BadTerrainTileRegistry {
     private static LoadedGeoJson loadBundledDefinition() {
         InputStream stream = BadTerrainTileRegistry.class.getResourceAsStream(RESOURCE_PATH);
         if (stream == null) {
+            SourceInputObservation.resource("recovery-rules", RESOURCE_PATH, null);
             throw new IllegalStateException("Missing bundled bathymetry override resource: " + RESOURCE_PATH);
         }
         try (InputStream input = stream) {
             byte[] bytes = input.readAllBytes();
+            bundledSourceHash = SourceInputObservation.resource("recovery-rules", RESOURCE_PATH, bytes);
+            bundledSourceBytes = bytes.length;
             GeoJsonDefinition definition = parseDefinition(
                 new InputStreamReader(new ByteArrayInputStream(bytes), StandardCharsets.UTF_8),
                 RESOURCE_PATH
@@ -215,6 +243,8 @@ public final class BadTerrainTileRegistry {
 
         try {
             byte[] bytes = Files.readAllBytes(externalPath);
+            externalSourceHash = SourceInputObservation.resourceBytes("recovery-rules", "local-file:", "config/" + EXTERNAL_CONFIG_FILE_NAME, bytes);
+            externalSourceBytes = bytes.length;
             GeoJsonDefinition definition = parseDefinition(
                 new InputStreamReader(new ByteArrayInputStream(bytes), StandardCharsets.UTF_8),
                 externalPath.toString()
@@ -251,7 +281,7 @@ public final class BadTerrainTileRegistry {
                     if (polygon.maxX() <= 0.0 || polygon.minX() >= 1.0 || polygon.maxY() <= 0.0 || polygon.minY() >= 1.0) {
                         continue;
                     }
-                    polygons.add(new PolygonRule(rule.sourceZoom(), polygon.path(), polygon.minX(), polygon.maxX(), polygon.minY(), polygon.maxY()));
+                    polygons.add(new PolygonRule(rule.resolver(), rule.sourceZoom(), polygon.path(), polygon.minX(), polygon.maxX(), polygon.minY(), polygon.maxY()));
                 }
             }
         }
@@ -295,7 +325,15 @@ public final class BadTerrainTileRegistry {
         if (cacheFile == null || !Files.isRegularFile(cacheFile)) {
             return Map.of();
         }
-        try (DataInputStream input = new DataInputStream(new BufferedInputStream(Files.newInputStream(cacheFile)))) {
+        try (InputStream source = Files.newInputStream(cacheFile)) {
+            InputStream decoded = source;
+            if (SourceInputObservation.enabled()) {
+                byte[] bytes = source.readAllBytes();
+                cacheSourceHash = SourceInputObservation.resourceBytes("recovery-registry-cache", "local-file:", "registry-resolved-cache", bytes);
+                cacheSourceBytes = bytes.length;
+                decoded = new ByteArrayInputStream(bytes);
+            }
+            DataInputStream input = new DataInputStream(new BufferedInputStream(decoded));
             int magic = input.readInt();
             if (magic != CACHE_MAGIC) {
                 throw new IllegalStateException("unexpected cache magic");
@@ -413,31 +451,16 @@ public final class BadTerrainTileRegistry {
 
                 JsonObject geometry = requireObject(feature.get("geometry"), featureContext + " geometry");
                 JsonObject properties = requireObject(feature.get("properties"), featureContext + " properties");
-                int sourceZoom = requireSourceZoom(properties, "source_zoom", featureContext);
-                int minTargetZoom = optionalZoom(properties, "min_target_zoom", DEFAULT_MIN_TARGET_ZOOM, featureContext);
-                int maxTargetZoom = optionalZoom(properties, "max_target_zoom", EarthGenConfig.MAX_ZOOM, featureContext);
-
-                if (minTargetZoom > maxTargetZoom) {
-                    throw new IllegalStateException(
-                        featureContext
-                            + " has invalid zoom range min_target_zoom="
-                            + minTargetZoom
-                            + " max_target_zoom="
-                            + maxTargetZoom
-                    );
-                }
-                if (sourceZoom >= minTargetZoom) {
-                    throw new IllegalStateException(
-                        featureContext
-                            + " requires source_zoom < min_target_zoom but got source_zoom="
-                            + sourceZoom
-                            + " min_target_zoom="
-                            + minTargetZoom
-                    );
-                }
+                String name = properties.has("resolver") ? requireString(properties, "resolver", featureContext) : "bathymetry";
+                Resolver resolver = switch (name) {
+                    case "bathymetry" -> Resolver.BATHYMETRY;
+                    case "osm_coastline" -> Resolver.OSM_COASTLINE;
+                    default -> throw new IllegalStateException(featureContext + " unknown terrain resolver: " + name);
+                };
+                RecoverySettings settings = resolver.parseSettings(properties, featureContext + " " + name);
 
                 List<ProjectedPolygon> polygons = parsePolygons(geometry, featureContext);
-                rules.add(new FeatureRule(sourceZoom, minTargetZoom, maxTargetZoom, polygons));
+                rules.add(new FeatureRule(resolver, settings.sourceZoom(), settings.minTargetZoom(), settings.maxTargetZoom(), polygons));
             }
             return new GeoJsonDefinition(List.copyOf(rules));
         } catch (JsonParseException exception) {
@@ -457,6 +480,7 @@ public final class BadTerrainTileRegistry {
     private static Map<TargetTile, Integer> compileRules(List<FeatureRule> rules) {
         Map<TargetTile, Integer> mappings = new HashMap<>();
         for (FeatureRule rule : rules) {
+            if (rule.resolver() != Resolver.BATHYMETRY) continue;
             for (int targetZoom = rule.minTargetZoom(); targetZoom <= rule.maxTargetZoom(); targetZoom++) {
                 int tileCount = EarthGenConfig.tileCountPerAxis(targetZoom);
                 double tileSize = 1.0 / tileCount;
@@ -803,7 +827,41 @@ public final class BadTerrainTileRegistry {
     private record LoadedGeoJson(byte[] bytes, GeoJsonDefinition definition) {
     }
 
-    private record FeatureRule(int sourceZoom, int minTargetZoom, int maxTargetZoom, List<ProjectedPolygon> polygons) {
+    private record RecoverySettings(int sourceZoom, int minTargetZoom, int maxTargetZoom) {}
+
+    private enum Resolver {
+        BATHYMETRY, OSM_COASTLINE;
+
+        private static final Set<String> ZOOM_FIELDS = Set.of("source_zoom", "min_target_zoom", "max_target_zoom");
+
+        RecoverySettings parseSettings(JsonObject properties, String context) {
+            // Before named resolvers, third-party bathymetry files kept the zooms on properties.
+            boolean legacy = this == BATHYMETRY && !properties.has("resolver") && !properties.has("settings");
+            JsonObject settings = legacy ? properties : requireObject(properties.get("settings"), context + ".settings");
+            if (!legacy) {
+                for (String key : ZOOM_FIELDS) {
+                    if (properties.has(key)) throw new IllegalStateException(context + " requires " + key + " inside settings");
+                }
+                for (String key : settings.keySet()) {
+                    if (!ZOOM_FIELDS.contains(key)) throw new IllegalStateException(context + " unknown setting " + key);
+                    if (settings.get(key).isJsonNull()) throw new IllegalStateException(context + " null setting " + key);
+                }
+            }
+            int source = requireSourceZoom(settings, "source_zoom", context);
+            int min = optionalZoom(settings, "min_target_zoom", DEFAULT_MIN_TARGET_ZOOM, context);
+            int max = optionalZoom(settings, "max_target_zoom", EarthGenConfig.MAX_ZOOM, context);
+            if (min > max) {
+                throw new IllegalStateException(context + " has invalid zoom range min_target_zoom=" + min + " max_target_zoom=" + max);
+            }
+            if (source >= min) {
+                throw new IllegalStateException(context + " requires source_zoom < min_target_zoom but got source_zoom=" + source
+                    + " min_target_zoom=" + min);
+            }
+            return new RecoverySettings(source, min, max);
+        }
+    }
+
+    private record FeatureRule(Resolver resolver, int sourceZoom, int minTargetZoom, int maxTargetZoom, List<ProjectedPolygon> polygons) {
     }
 
     private record ProjectedPolygon(Path2D.Double path, double minX, double maxX, double minY, double maxY) {
@@ -812,7 +870,7 @@ public final class BadTerrainTileRegistry {
     private record ProjectedRing(double[] xs, double[] ys, double minX, double maxX, double minY, double maxY) {
     }
 
-    private record PolygonRule(int sourceZoom, Path2D.Double path, double minX, double maxX, double minY, double maxY) {
+    private record PolygonRule(Resolver resolver, int sourceZoom, Path2D.Double path, double minX, double maxX, double minY, double maxY) {
     }
 
     private static final class ZoomIndex {
@@ -897,6 +955,24 @@ public final class BadTerrainTileRegistry {
             return sourceZooms;
         }
 
+        OptionalInt coastlineSourceZoomAt(int blockX, int blockZ) {
+            double span = tileCount * EarthGenConfig.TILE_SIZE;
+            double x = 0.5 + blockX / span;
+            double y = 0.5 + blockZ / span;
+            if (x < 0 || y < 0 || x >= 1 || y >= 1) return OptionalInt.empty();
+            int[] candidates = bucketToPolygonIds.get(bucketId((int) (x / bucketSize), (int) (y / bucketSize), bucketCountPerAxis));
+            if (candidates == null) return OptionalInt.empty();
+            int best = NO_SOURCE_ZOOM;
+            for (int id : candidates) {
+                PolygonRule rule = polygonsById.get(id);
+                if (rule.resolver() == Resolver.OSM_COASTLINE && rule.path().contains(x, y)
+                    && (best == NO_SOURCE_ZOOM || rule.sourceZoom() < best)) {
+                    best = rule.sourceZoom();
+                }
+            }
+            return best == NO_SOURCE_ZOOM ? OptionalInt.empty() : OptionalInt.of(best);
+        }
+
         int resolveSourceZoom(TileKey tileKey) {
             if (tileKey.x() < 0 || tileKey.x() >= tileCount || tileKey.y() < 0 || tileKey.y() >= tileCount) {
                 return NO_SOURCE_ZOOM;
@@ -929,6 +1005,7 @@ public final class BadTerrainTileRegistry {
                             continue;
                         }
                         PolygonRule polygon = polygonsById.get(polygonId);
+                        if (polygon.resolver() != Resolver.BATHYMETRY) continue;
                         if (tileMaxX <= polygon.minX() || tileMinX >= polygon.maxX() || tileMaxY <= polygon.minY() || tileMinY >= polygon.maxY()) {
                             continue;
                         }

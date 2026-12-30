@@ -1,0 +1,2 @@
+# Array operations keep dense virtual chunk maps bounded and fast.
+numpy==2.3.5

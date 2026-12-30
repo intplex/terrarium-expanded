@@ -34,7 +34,8 @@ public final class EcoregionTileService extends AbstractRasterTileService<Ecoreg
                     config.memoryCacheMaxWeightBytes(),
                     config.memoryCacheTtlSeconds(),
                     config.prefetchRadius()
-                )
+                ),
+                SourceInputObservation.descriptor("ecoregions", config.downloader().providerIdentity(), EarthGenConfig.ECOREGION_SOURCE_ZOOM)
             ),
             config.ownsExecutor()
         );
@@ -200,10 +201,12 @@ public final class EcoregionTileService extends AbstractRasterTileService<Ecoreg
 
     interface TileDownloader {
         byte[] fetch(TileKey key) throws IOException;
+        default String providerIdentity() { return "unavailable"; }
     }
 
     static final class HttpTileDownloader implements TileDownloader {
         private final RemotePngTileStore.HttpTileFetcher fetcher;
+        private final String provider;
 
         HttpTileDownloader() {
             this(DEFAULT_BASE_URL);
@@ -211,6 +214,7 @@ public final class EcoregionTileService extends AbstractRasterTileService<Ecoreg
 
         HttpTileDownloader(String baseUrl) {
             String normalizedBaseUrl = normalizeBaseUrl(baseUrl);
+            this.provider = normalizedBaseUrl;
             LOGGER.info(
                 "[TX-BIOME] reduced ecoregion tile URL set to {}/{} (tile_size={} request_grid={}x{})",
                 normalizedBaseUrl,
@@ -229,5 +233,7 @@ public final class EcoregionTileService extends AbstractRasterTileService<Ecoreg
         public byte[] fetch(TileKey key) throws IOException {
             return fetcher.fetch(key);
         }
+
+        @Override public String providerIdentity() { return provider; }
     }
 }

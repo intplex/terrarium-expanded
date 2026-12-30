@@ -110,7 +110,9 @@ def build_tiles(in_root: Path, out_root: Path, group_size: int) -> BuildStats:
                 f"tiles={tile_count}/{reduced_tiles_per_axis * reduced_tiles_per_axis}"
             )
 
-    return BuildStats(tile_count=tile_count, total_bytes=total_bytes, max_tile_bytes=max_tile_bytes)
+    return BuildStats(
+        tile_count=tile_count, total_bytes=total_bytes, max_tile_bytes=max_tile_bytes
+    )
 
 
 def main() -> int:
