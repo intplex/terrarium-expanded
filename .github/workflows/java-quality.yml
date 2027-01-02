@@ -1,0 +1,51 @@
+name: Java quality
+
+on:
+  pull_request:
+    paths: &inputs
+      - "**/*.java"
+      - "**/*.gradle"
+      - "gradle/**"
+      - "gradlew*"
+      - "gradle.properties"
+      - "config/checkstyle/**"
+      - ".editorconfig"
+      - ".gitattributes"
+      - ".github/workflows/java-quality.yml"
+  push:
+    paths: *inputs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: java-quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Check Java formatting, style and compilation with Error Prone
+        run: bash gradlew --console=plain --no-problems-report javaQuality
+
+      - name: Retain Checkstyle reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: java-quality-${{ github.run_id }}-${{ github.run_attempt }}
+          path: "**/build/reports/checkstyle/"
+          if-no-files-found: ignore
+          retention-days: 5

@@ -3,3 +3,6 @@
 
 # Inspection results reference the exact bytes of their evidence files.
 scripts/visualtest/tests/fixtures/inspection-results-v1/**/*.json text eol=lf
+
+# Keep Google Java Format output identical on Windows and CI.
+*.java text eol=lf
