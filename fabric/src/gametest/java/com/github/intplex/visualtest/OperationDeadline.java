@@ -15,7 +15,9 @@ final class OperationDeadline {
     }
 
     OperationDeadline(int startedTick, int timeoutTicks, LongSupplier clock) {
-        if (timeoutTicks <= 0) throw new IllegalArgumentException("Operation timeout must be positive");
+        if (timeoutTicks <= 0) {
+            throw new IllegalArgumentException("Operation timeout must be positive");
+        }
         this.startedTick = startedTick;
         this.timeoutTicks = timeoutTicks;
         this.timeoutNanos = Math.multiplyExact((long) timeoutTicks, 50_000_000L);
@@ -26,7 +28,9 @@ final class OperationDeadline {
     int remaining(int currentTick) {
         checkWall();
         long remaining = timeoutTicks - ((long) currentTick - startedTick);
-        if (remaining <= 0) throw new IllegalStateException("Visual operation tick deadline expired");
+        if (remaining <= 0) {
+            throw new IllegalStateException("Visual operation tick deadline expired");
+        }
         return Math.toIntExact(remaining);
     }
 

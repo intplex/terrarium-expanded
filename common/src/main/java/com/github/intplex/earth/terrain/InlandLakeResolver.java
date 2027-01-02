@@ -2,6 +2,7 @@ package com.github.intplex.earth.terrain;
 
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Map;
@@ -66,7 +67,7 @@ final class InlandLakeResolver {
         // axis. The next probe can be one further, even when it ends the scan.
         for (long seed : activeSeeds) {
             if (Math.abs((long) blockX - x(seed)) <= 2 * MAX_SPAN
-                && Math.abs((long) blockZ - z(seed)) <= 2 * MAX_SPAN) {
+                    && Math.abs((long) blockZ - z(seed)) <= 2 * MAX_SPAN) {
                 return true;
             }
         }
@@ -119,7 +120,9 @@ final class InlandLakeResolver {
                 minZ = Math.min(minZ, nextZ);
                 maxZ = Math.max(maxZ, nextZ);
                 // Global component bounds, independent of the queried seed.
-                if (wet.size() > MAX_WET_CELLS || maxX - minX + 1 > MAX_SPAN || maxZ - minZ + 1 > MAX_SPAN) {
+                if (wet.size() > MAX_WET_CELLS
+                        || maxX - minX + 1 > MAX_SPAN
+                        || maxZ - minZ + 1 > MAX_SPAN) {
                     return retain(wet, RIVER);
                 }
                 queue.addLast(next);
@@ -127,16 +130,22 @@ final class InlandLakeResolver {
         }
         int width = maxX - minX + 1;
         int height = maxZ - minZ + 1;
-        if (wet.size() < 25 || width < 5 || height < 5
-            || Math.max(width, height) > 4 * Math.min(width, height)
-            || wet.size() < 0.15 * width * height || !hasBroadInterior(wet)) {
+        if (wet.size() < 25
+                || width < 5
+                || height < 5
+                || Math.max(width, height) > 4 * Math.min(width, height)
+                || wet.size() < 0.15 * width * height
+                || !hasBroadInterior(wet)) {
             return retain(wet, RIVER);
         }
-        int[] levels = wet.values().stream().mapToInt(EarthSamplingResult.TerrainProbe::terrainY).toArray();
+        int[] levels =
+                wet.values().stream()
+                        .mapToInt(EarthSamplingResult.TerrainProbe::terrainY)
+                        .toArray();
         Arrays.sort(levels);
         int surfaceY = levels[levels.length / 2];
         if (levels[(levels.length - 1) * 95 / 100] - levels[(levels.length - 1) * 5 / 100] > 2
-            || lowestBankY < surfaceY) {
+                || lowestBankY < surfaceY) {
             return retain(wet, RIVER);
         }
         int canonicalX = blockX;
@@ -149,10 +158,13 @@ final class InlandLakeResolver {
                 canonicalZ = memberZ;
             }
         }
-        InlandLakeSubmersionSupport submersionSupport = InlandLakeSubmersionSupport.fromCompleteLake(
-            wet, surfaceY, minX, minZ, width, height
-        );
-        return retain(wet, new Decision(WaterBodyKind.LAKE, surfaceY, canonicalX, canonicalZ, submersionSupport));
+        InlandLakeSubmersionSupport submersionSupport =
+                InlandLakeSubmersionSupport.fromCompleteLake(
+                        wet, surfaceY, minX, minZ, width, height);
+        return retain(
+                wet,
+                new Decision(
+                        WaterBodyKind.LAKE, surfaceY, canonicalX, canonicalZ, submersionSupport));
     }
 
     private static boolean hasBroadInterior(Map<Long, EarthSamplingResult.TerrainProbe> wet) {
@@ -188,13 +200,19 @@ final class InlandLakeResolver {
     }
 
     private static EarthSamplingResult.TerrainProbe sample(
-        Map<Long, EarthSamplingResult.TerrainProbe> samples, SourceSampler sampler, int x, int z
-    ) {
-        return samples.computeIfAbsent(key(x, z), ignored -> Objects.requireNonNull(sampler.sample(x, z), "source probe"));
+            Map<Long, EarthSamplingResult.TerrainProbe> samples,
+            SourceSampler sampler,
+            int x,
+            int z) {
+        return samples.computeIfAbsent(
+                key(x, z), ignored -> Objects.requireNonNull(sampler.sample(x, z), "source probe"));
     }
 
     private static boolean isInland(EarthSamplingResult.TerrainProbe probe) {
-        return probe.inBounds() && probe.surfaceWaterDataAvailable() && !probe.ocean() && probe.rawSurfaceWater();
+        return probe.inBounds()
+                && probe.surfaceWaterDataAvailable()
+                && !probe.ocean()
+                && probe.rawSurfaceWater();
     }
 
     void clear() {
@@ -233,9 +251,12 @@ final class InlandLakeResolver {
     }
 
     record Decision(
-        WaterBodyKind kind, int surfaceY, int canonicalX, int canonicalZ,
-        InlandLakeSubmersionSupport submersionSupport
-    ) implements WeightedCacheValue {
+            WaterBodyKind kind,
+            int surfaceY,
+            int canonicalX,
+            int canonicalZ,
+            InlandLakeSubmersionSupport submersionSupport)
+            implements WeightedCacheValue {
         Decision {
             Objects.requireNonNull(kind, "kind");
             Objects.requireNonNull(submersionSupport, "submersionSupport");

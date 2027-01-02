@@ -1,11 +1,11 @@
 package com.github.intplex.earth.terrain;
 
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
 
 /** These pure decisions need neither Minecraft bootstrap nor a world. */
 class MappedWaterPolicyTest {
@@ -24,8 +24,9 @@ class MappedWaterPolicyTest {
         assertNull(MappedWaterPolicy.mappedWaterSurface(63, 63, true, null));
         assertFalse(MappedWaterPolicy.hasOceanWaterBand(62, 63, true));
         assertFalse(MappedWaterPolicy.hasOceanWaterBand(61, 63, false));
-        assertEquals(MappedWaterPolicy.NO_SURFACE_WATER,
-            MappedWaterPolicy.mappedWaterSurfaceY(62, 63, true, false, 100));
+        assertEquals(
+                MappedWaterPolicy.NO_SURFACE_WATER,
+                MappedWaterPolicy.mappedWaterSurfaceY(62, 63, true, false, 100));
     }
 
     @Test
@@ -76,12 +77,24 @@ class MappedWaterPolicyTest {
         for (int seaLevel : new int[] {-128, 0, 63, 256}) {
             for (int solidTopY = seaLevel - 3; solidTopY <= seaLevel + 3; solidTopY++) {
                 for (boolean ocean : new boolean[] {false, true}) {
-                    for (Integer inland : new Integer[] {null, seaLevel - 20, seaLevel - 1, seaLevel + 20}) {
-                        Integer expected = previousDiagnosticSurface(solidTopY, seaLevel, ocean, inland);
-                        assertEquals(expected, MappedWaterPolicy.mappedWaterSurface(solidTopY, seaLevel, ocean, inland));
-                        assertEquals(expected == null ? MappedWaterPolicy.NO_SURFACE_WATER : expected.intValue(),
-                            MappedWaterPolicy.mappedWaterSurfaceY(solidTopY, seaLevel, ocean,
-                                inland != null, inland == null ? 0 : inland));
+                    for (Integer inland :
+                            new Integer[] {null, seaLevel - 20, seaLevel - 1, seaLevel + 20}) {
+                        Integer expected =
+                                previousDiagnosticSurface(solidTopY, seaLevel, ocean, inland);
+                        assertEquals(
+                                expected,
+                                MappedWaterPolicy.mappedWaterSurface(
+                                        solidTopY, seaLevel, ocean, inland));
+                        assertEquals(
+                                expected == null
+                                        ? MappedWaterPolicy.NO_SURFACE_WATER
+                                        : expected.intValue(),
+                                MappedWaterPolicy.mappedWaterSurfaceY(
+                                        solidTopY,
+                                        seaLevel,
+                                        ocean,
+                                        inland != null,
+                                        inland == null ? 0 : inland));
                     }
                 }
             }
@@ -90,14 +103,20 @@ class MappedWaterPolicyTest {
 
     @Test
     void nullableDiagnosticFormPreservesAnExplicitValueEvenWhenItMatchesThePrimitiveSentinel() {
-        assertEquals(Integer.MIN_VALUE,
-            MappedWaterPolicy.mappedWaterSurface(0, 63, false, Integer.MIN_VALUE));
+        assertEquals(
+                Integer.MIN_VALUE,
+                MappedWaterPolicy.mappedWaterSurface(0, 63, false, Integer.MIN_VALUE));
     }
 
-    private static Integer previousDiagnosticSurface(int solidTopY, int seaLevel, boolean ocean, Integer inlandWaterY) {
+    private static Integer previousDiagnosticSurface(
+            int solidTopY, int seaLevel, boolean ocean, Integer inlandWaterY) {
         Integer surface = ocean && solidTopY < seaLevel - 1 ? seaLevel - 1 : null;
-        if (inlandWaterY == null) return surface;
-        if (surface == null) return inlandWaterY;
+        if (inlandWaterY == null) {
+            return surface;
+        }
+        if (surface == null) {
+            return inlandWaterY;
+        }
         return Math.max(surface, inlandWaterY);
     }
 }

@@ -1,6 +1,10 @@
 package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.io.IOException;
 import java.lang.ref.WeakReference;
 import java.net.URI;
@@ -21,8 +25,6 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 final class RemotePngTileStore<T extends WeightedCacheValue> {
     private static final Logger LOGGER = LoggerFactory.getLogger("terrarium_expanded.worldgen");
@@ -56,7 +58,8 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
     // Both datasets share request deduplication, atomic writes, retries and cache eviction.
     // Only PNG datasets can have a permanently absent tile (surface water).
     enum Format {
-        PNG(".png"), COASTLINE(".bin.gz");
+        PNG(".png"),
+        COASTLINE(".bin.gz");
 
         final String suffix;
 
@@ -73,7 +76,10 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
         this(config, Format.PNG, sourceDescriptor);
     }
 
-    RemotePngTileStore(StoreConfig<T> config, Format format, SourceInputObservation.Descriptor sourceDescriptor) {
+    RemotePngTileStore(
+            StoreConfig<T> config,
+            Format format,
+            SourceInputObservation.Descriptor sourceDescriptor) {
         Objects.requireNonNull(config, "config");
         this.format = Objects.requireNonNull(format, "format");
         this.diskCacheRoot = config.diskCacheRoot();
@@ -84,7 +90,9 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
         this.prefetchRadius = config.prefetchRadius();
         this.sourceDescriptor = sourceDescriptor;
         this.sourceIdentities = sourceDescriptor == null ? null : new ConcurrentHashMap<>();
-        this.memoryCache = new MemoryWeightedCache<>(config.memoryCacheMaxWeightBytes(), config.memoryCacheTtlSeconds());
+        this.memoryCache =
+                new MemoryWeightedCache<>(
+                        config.memoryCacheMaxWeightBytes(), config.memoryCacheTtlSeconds());
         this.inFlight = new ConcurrentHashMap<>();
     }
 
@@ -114,7 +122,9 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
         // This dependent future belongs to the caller. Cancelling it must not
         // cancel the shared load used by other callers and prefetches.
         CompletableFuture<T> load = getOrStartLoad(key);
-        if (scope != null && sourceDescriptor != null) load = load.whenComplete((tile, failure) -> observe(scope, key, tile, failure, false));
+        if (scope != null && sourceDescriptor != null) {
+            load = load.whenComplete((tile, failure) -> observe(scope, key, tile, failure, false));
+        }
         return load.thenApply(tile -> {
             prefetchNeighbors(key);
             return tile;
@@ -150,40 +160,69 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
         }
     }
 
-    private void observe(SourceInputObservation.Observer scope, TileKey key, T value, Throwable failure, boolean memory) {
-        if (scope == null || sourceDescriptor == null) return;
-        while (failure instanceof CompletionException && failure.getCause() != null) failure = failure.getCause();
+    private void observe(
+            SourceInputObservation.Observer scope,
+            TileKey key,
+            T value,
+            Throwable failure,
+            boolean memory) {
+        if (scope == null || sourceDescriptor == null) {
+            return;
+        }
+        while (failure instanceof CompletionException && failure.getCause() != null) {
+            failure = failure.getCause();
+        }
         CachedIdentity identity = sourceIdentities.get(key);
         // A newer reload must not supply the identity of an earlier waiter's value.
-        if (identity != null && identity.value().get() != value) identity = null;
+        if (identity != null && identity.value().get() != value) {
+            identity = null;
+        }
         if (failure != null) {
-            scope.observe(sourceDescriptor, key, null,
-                failure instanceof MissingTileException ? "missing" : "unavailable", "request");
+            scope.observe(
+                    sourceDescriptor,
+                    key,
+                    null,
+                    failure instanceof MissingTileException ? "missing" : "unavailable",
+                    "request");
         } else {
-            scope.observe(sourceDescriptor, key, identity == null ? null : identity.identity(),
-                identity == null ? "identity-unavailable" : "decoded", memory ? "memory" : identity == null ? "unknown" : identity.origin());
+            scope.observe(
+                    sourceDescriptor,
+                    key,
+                    identity == null ? null : identity.identity(),
+                    identity == null ? "identity-unavailable" : "decoded",
+                    memory ? "memory" : identity == null ? "unknown" : identity.origin());
         }
     }
 
-    private T decodeTracked(byte[] bytes, TileKey key, String origin, SourceInputObservation.Observer scope) {
+    private T decodeTracked(
+            byte[] bytes, TileKey key, String origin, SourceInputObservation.Observer scope) {
         long started = SourceInputObservation.ioStarted(scope);
         boolean decoded = false;
-        SourceInputObservation.Identity identity = sourceIdentities == null ? null
-            : new SourceInputObservation.Identity(SourceInputObservation.sha256(bytes), bytes.length);
+        SourceInputObservation.Identity identity =
+                sourceIdentities == null
+                        ? null
+                        : new SourceInputObservation.Identity(
+                                SourceInputObservation.sha256(bytes), bytes.length);
         try {
             T tile = decoder.decode(bytes, key);
             decoded = true;
-            if (identity != null) sourceIdentities.put(key, new CachedIdentity(identity, origin, new WeakReference<>(tile)));
+            if (identity != null) {
+                sourceIdentities.put(
+                        key, new CachedIdentity(identity, origin, new WeakReference<>(tile)));
+            }
             return tile;
         } catch (RuntimeException failure) {
-            if (scope != null && sourceDescriptor != null) scope.observe(sourceDescriptor, key, identity, "decode-failed", origin);
+            if (scope != null && sourceDescriptor != null) {
+                scope.observe(sourceDescriptor, key, identity, "decode-failed", origin);
+            }
             throw failure;
         } finally {
             SourceInputObservation.ioFinished(scope, "decode", started, bytes.length, decoded);
         }
     }
 
-    private record CachedIdentity(SourceInputObservation.Identity identity, String origin, WeakReference<?> value) { }
+    private record CachedIdentity(
+            SourceInputObservation.Identity identity, String origin, WeakReference<?> value) {}
 
     private CompletableFuture<T> getOrStartLoad(TileKey key) {
         CompletableFuture<T> future;
@@ -207,15 +246,15 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
         try {
             SourceInputObservation.Observer scope = SourceInputObservation.current();
             CompletableFuture.supplyAsync(() -> loadTileBlocking(key, scope), executor)
-                .whenComplete((tile, failure) -> {
-                    // Remove before waking waiters so a failed request can retry.
-                    inFlight.remove(key, future);
-                    if (failure == null) {
-                        future.complete(tile);
-                    } else {
-                        future.completeExceptionally(failure);
-                    }
-                });
+                    .whenComplete((tile, failure) -> {
+                        // Remove before waking waiters so a failed request can retry.
+                        inFlight.remove(key, future);
+                        if (failure == null) {
+                            future.complete(tile);
+                        } else {
+                            future.completeExceptionally(failure);
+                        }
+                    });
         } catch (RuntimeException | Error failure) {
             // Scheduling itself can fail, e.g. when the executor is shutting down.
             inFlight.remove(key, future);
@@ -289,7 +328,8 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
         }
     }
 
-    private T downloadAndPersistTile(TileKey key, Path tilePath, SourceInputObservation.Observer scope) {
+    private T downloadAndPersistTile(
+            TileKey key, Path tilePath, SourceInputObservation.Observer scope) {
         try {
             byte[] bytes = fetchSource(key, scope);
             T tile;
@@ -304,14 +344,19 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
                 persistTile(tilePath, bytes);
                 persisted = true;
             } finally {
-                SourceInputObservation.ioFinished(scope, "cacheWrite", writeStarted, bytes.length, persisted);
+                SourceInputObservation.ioFinished(
+                        scope, "cacheWrite", writeStarted, bytes.length, persisted);
             }
-            if (format == Format.PNG) deleteQuietly(missingTilePath(key));
+            if (format == Format.PNG) {
+                deleteQuietly(missingTilePath(key));
+            }
             return tile;
         } catch (HttpStatusException exception) {
-            if (format == Format.PNG && (exception.statusCode() == 404 || exception.statusCode() == 410)) {
+            if (format == Format.PNG
+                    && (exception.statusCode() == 404 || exception.statusCode() == 410)) {
                 persistMissingTileMarker(key, exception);
-                throw new MissingTileException(key, "HTTP " + exception.statusCode() + " while fetching tile", exception);
+                throw new MissingTileException(
+                        key, "HTTP " + exception.statusCode() + " while fetching tile", exception);
             }
             throw new TileUnavailableException("Unable to fetch tile " + key, exception);
         } catch (IOException exception) {
@@ -326,18 +371,21 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
             bytes = Files.readAllBytes(path);
             return bytes;
         } finally {
-            SourceInputObservation.ioFinished(scope, "diskRead", started, bytes == null ? 0 : bytes.length, bytes != null);
+            SourceInputObservation.ioFinished(
+                    scope, "diskRead", started, bytes == null ? 0 : bytes.length, bytes != null);
         }
     }
 
-    private byte[] fetchSource(TileKey key, SourceInputObservation.Observer scope) throws IOException {
+    private byte[] fetchSource(TileKey key, SourceInputObservation.Observer scope)
+            throws IOException {
         long started = SourceInputObservation.ioStarted(scope);
         byte[] bytes = null;
         try {
             bytes = downloader.fetch(key);
             return bytes;
         } finally {
-            SourceInputObservation.ioFinished(scope, "download", started, bytes == null ? 0 : bytes.length, bytes != null);
+            SourceInputObservation.ioFinished(
+                    scope, "download", started, bytes == null ? 0 : bytes.length, bytes != null);
         }
     }
 
@@ -346,7 +394,11 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
         Path tempFile = tilePath.resolveSibling(tilePath.getFileName() + ".part");
         Files.write(tempFile, bytes);
         try {
-            Files.move(tempFile, tilePath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            Files.move(
+                    tempFile,
+                    tilePath,
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
         } catch (AtomicMoveNotSupportedException exception) {
             Files.move(tempFile, tilePath, StandardCopyOption.REPLACE_EXISTING);
         }
@@ -382,17 +434,28 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
     }
 
     private Path missingTilePath(TileKey key) {
-        return diskCacheRoot.resolve(Integer.toString(key.x())).resolve(key.y() + ".png" + MISSING_TILE_SUFFIX);
+        return diskCacheRoot
+                .resolve(Integer.toString(key.x()))
+                .resolve(key.y() + ".png" + MISSING_TILE_SUFFIX);
     }
 
     private void persistMissingTileMarker(TileKey key, HttpStatusException exception) {
         Path markerPath = missingTilePath(key);
         try {
             Files.createDirectories(markerPath.getParent());
-            String markerBody = "status=" + exception.statusCode() + System.lineSeparator() + "uri=" + exception.uri() + System.lineSeparator();
+            String markerBody =
+                    "status="
+                            + exception.statusCode()
+                            + System.lineSeparator()
+                            + "uri="
+                            + exception.uri()
+                            + System.lineSeparator();
             Files.writeString(markerPath, markerBody);
         } catch (IOException markerWriteException) {
-            LOGGER.debug("Unable to persist missing-tile marker for {}: {}", key, markerWriteException.toString());
+            LOGGER.debug(
+                    "Unable to persist missing-tile marker for {}: {}",
+                    key,
+                    markerWriteException.toString());
         }
     }
 
@@ -435,11 +498,12 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
     static ExecutorService createDefaultExecutor(int ioThreads) {
         int threads = Math.max(1, ioThreads);
         NamingCounter counter = new NamingCounter();
-        ThreadFactory factory = runnable -> {
-            Thread thread = new Thread(runnable, "remote-png-tile-io-" + counter.next());
-            thread.setDaemon(true);
-            return thread;
-        };
+        ThreadFactory factory =
+                runnable -> {
+                    Thread thread = new Thread(runnable, "remote-png-tile-io-" + counter.next());
+                    thread.setDaemon(true);
+                    return thread;
+                };
         return Executors.newFixedThreadPool(threads, factory);
     }
 
@@ -460,21 +524,20 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
     }
 
     record StoreConfig<T>(
-        Path diskCacheRoot,
-        ExecutorService executor,
-        TileFetcher downloader,
-        TileDecoder<T> decoder,
-        TileValidator tileValidator,
-        long memoryCacheMaxWeightBytes,
-        int memoryCacheTtlSeconds,
-        int prefetchRadius
-    ) {
+            Path diskCacheRoot,
+            ExecutorService executor,
+            TileFetcher downloader,
+            TileDecoder<T> decoder,
+            TileValidator tileValidator,
+            long memoryCacheMaxWeightBytes,
+            int memoryCacheTtlSeconds,
+            int prefetchRadius) {
         StoreConfig {
-            diskCacheRoot = Objects.requireNonNull(diskCacheRoot, "diskCacheRoot");
-            executor = Objects.requireNonNull(executor, "executor");
-            downloader = Objects.requireNonNull(downloader, "downloader");
-            decoder = Objects.requireNonNull(decoder, "decoder");
-            tileValidator = Objects.requireNonNull(tileValidator, "tileValidator");
+            Objects.requireNonNull(diskCacheRoot, "diskCacheRoot");
+            Objects.requireNonNull(executor, "executor");
+            Objects.requireNonNull(downloader, "downloader");
+            Objects.requireNonNull(decoder, "decoder");
+            Objects.requireNonNull(tileValidator, "tileValidator");
             memoryCacheMaxWeightBytes = Math.max(1L, memoryCacheMaxWeightBytes);
             memoryCacheTtlSeconds = Math.max(0, memoryCacheTtlSeconds);
             prefetchRadius = Math.max(0, prefetchRadius);
@@ -483,12 +546,15 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
 
     record HttpFetchConfig(int maxFetchAttempts, Duration connectTimeout, Duration requestTimeout) {
         private static final HttpFetchConfig DEFAULT =
-            new HttpFetchConfig(DEFAULT_MAX_FETCH_ATTEMPTS, DEFAULT_CONNECT_TIMEOUT, DEFAULT_REQUEST_TIMEOUT);
+                new HttpFetchConfig(
+                        DEFAULT_MAX_FETCH_ATTEMPTS,
+                        DEFAULT_CONNECT_TIMEOUT,
+                        DEFAULT_REQUEST_TIMEOUT);
 
         HttpFetchConfig {
             maxFetchAttempts = Math.max(1, maxFetchAttempts);
-            connectTimeout = Objects.requireNonNull(connectTimeout, "connectTimeout");
-            requestTimeout = Objects.requireNonNull(requestTimeout, "requestTimeout");
+            Objects.requireNonNull(connectTimeout, "connectTimeout");
+            Objects.requireNonNull(requestTimeout, "requestTimeout");
         }
 
         static HttpFetchConfig defaults() {
@@ -507,7 +573,8 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
             this(urlBuilder, config, TileRetryPolicy::awaitRetry);
         }
 
-        HttpTileFetcher(TileUrlBuilder urlBuilder, HttpFetchConfig config, RetryWaiter retryWaiter) {
+        HttpTileFetcher(
+                TileUrlBuilder urlBuilder, HttpFetchConfig config, RetryWaiter retryWaiter) {
             this.urlBuilder = Objects.requireNonNull(urlBuilder);
             Objects.requireNonNull(config, "config");
             this.maxFetchAttempts = config.maxFetchAttempts();
@@ -525,10 +592,8 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
                 if (Thread.currentThread().isInterrupted()) {
                     throw new IOException("Interrupted while requesting " + uri);
                 }
-                HttpRequest request = HttpRequest.newBuilder(uri)
-                    .GET()
-                    .timeout(requestTimeout)
-                    .build();
+                HttpRequest request =
+                        HttpRequest.newBuilder(uri).GET().timeout(requestTimeout).build();
                 try {
                     HttpResponse<byte[]> response;
                     long requestStarted = SourceInputObservation.ioStarted(scope);
@@ -539,8 +604,12 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
                         responseBytes = response.body();
                         successful = response.statusCode() == 200;
                     } finally {
-                        SourceInputObservation.ioFinished(scope, "httpRequest", requestStarted,
-                            responseBytes == null ? 0 : responseBytes.length, successful);
+                        SourceInputObservation.ioFinished(
+                                scope,
+                                "httpRequest",
+                                requestStarted,
+                                responseBytes == null ? 0 : responseBytes.length,
+                                successful);
                     }
                     if (response.statusCode() == 200) {
                         return response.body();
@@ -550,34 +619,36 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
                     }
                     if (attempt == maxFetchAttempts) {
                         LOGGER.warn(
-                            "[TX-WORLDGEN] tile fetch failed with status {} key={} attempt={} uri={}",
-                            response.statusCode(),
-                            key,
-                            attempt,
-                            uri
-                        );
+                                "[TX-WORLDGEN] tile fetch failed with status {} key={} attempt={} uri={}",
+                                response.statusCode(),
+                                key,
+                                attempt,
+                                uri);
                     }
-                    lastException = new IOException("Unexpected HTTP status " + response.statusCode() + " for " + uri);
+                    lastException =
+                            new IOException(
+                                    "Unexpected HTTP status "
+                                            + response.statusCode()
+                                            + " for "
+                                            + uri);
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
                     throw new IOException("Interrupted while requesting " + uri, exception);
                 } catch (HttpStatusException exception) {
                     LOGGER.debug(
-                        "[TX-WORLDGEN] tile fetch returned non-retriable status {} key={} uri={}",
-                        exception.statusCode(),
-                        key,
-                        uri
-                    );
+                            "[TX-WORLDGEN] tile fetch returned non-retriable status {} key={} uri={}",
+                            exception.statusCode(),
+                            key,
+                            uri);
                     throw exception;
                 } catch (IOException exception) {
                     if (attempt == maxFetchAttempts) {
                         LOGGER.warn(
-                            "[TX-WORLDGEN] tile fetch IOException key={} attempt={} uri={} error={}",
-                            key,
-                            attempt,
-                            uri,
-                            exception.toString()
-                        );
+                                "[TX-WORLDGEN] tile fetch IOException key={} attempt={} uri={} error={}",
+                                key,
+                                attempt,
+                                uri,
+                                exception.toString());
                     }
                     lastException = exception;
                 }
@@ -589,13 +660,17 @@ final class RemotePngTileStore<T extends WeightedCacheValue> {
                         waited = true;
                     } catch (InterruptedException exception) {
                         Thread.currentThread().interrupt();
-                        throw new IOException("Interrupted while backing off for " + uri, exception);
+                        throw new IOException(
+                                "Interrupted while backing off for " + uri, exception);
                     } finally {
-                        SourceInputObservation.ioFinished(scope, "retryWait", retryStarted, 0, waited);
+                        SourceInputObservation.ioFinished(
+                                scope, "retryWait", retryStarted, 0, waited);
                     }
                 }
             }
-            throw new IOException("Failed to fetch tile " + key + " after " + maxFetchAttempts + " attempts", lastException);
+            throw new IOException(
+                    "Failed to fetch tile " + key + " after " + maxFetchAttempts + " attempts",
+                    lastException);
         }
 
         private static boolean isNonRetriableStatus(int statusCode) {

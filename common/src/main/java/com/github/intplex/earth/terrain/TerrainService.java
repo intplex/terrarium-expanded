@@ -1,41 +1,48 @@
 package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
+
+import net.minecraft.world.level.levelgen.DensityFunction;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiFunction;
-import net.minecraft.world.level.levelgen.DensityFunction;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 public final class TerrainService {
     private static final Logger LOGGER = LoggerFactory.getLogger("terrarium_expanded.worldgen");
     static final int CHUNK_WIDTH = 16;
     static final int OUT_OF_BOUNDS_SOLID_TOP_Y = EarthGenConfig.MIN_Y - 1;
-    private static volatile CaveBiomeDepthProfile caveBiomeDepthProfile = CaveBiomeDepthProfile.VANILLA_FALLBACK;
+    private static volatile CaveBiomeDepthProfile caveBiomeDepthProfile =
+            CaveBiomeDepthProfile.VANILLA_FALLBACK;
 
-    private TerrainService() {
-    }
+    private TerrainService() {}
 
     public static double continentalnessAtXZ(DensityFunction.FunctionContext functionContext) {
-        return snapshotFor(functionContext.blockX(), functionContext.blockZ()).resolveContinentalness(functionContext.blockX(), functionContext.blockZ());
+        return snapshotFor(functionContext.blockX(), functionContext.blockZ())
+                .resolveContinentalness(functionContext.blockX(), functionContext.blockZ());
     }
 
     public static double depthDensityAtY(DensityFunction.FunctionContext functionContext) {
-        int solidTopY = snapshotFor(functionContext.blockX(), functionContext.blockZ())
-            .effectiveSolidTopY(functionContext.blockX(), functionContext.blockZ());
+        int solidTopY =
+                snapshotFor(functionContext.blockX(), functionContext.blockZ())
+                        .effectiveSolidTopY(functionContext.blockX(), functionContext.blockZ());
         return biomeDepthAtY(functionContext.blockY(), solidTopY);
     }
 
     public static void syncCaveBiomeDepthProfile(CaveBiomeDepthProfile profile) {
-        caveBiomeDepthProfile = Objects.requireNonNullElse(profile, CaveBiomeDepthProfile.VANILLA_FALLBACK);
+        caveBiomeDepthProfile =
+                Objects.requireNonNullElse(profile, CaveBiomeDepthProfile.VANILLA_FALLBACK);
     }
 
     public static double envelopeDensityAtXYZ(DensityFunction.FunctionContext functionContext) {
-        int solidTopY = snapshotFor(functionContext.blockX(), functionContext.blockZ())
-            .effectiveSolidTopY(functionContext.blockX(), functionContext.blockZ());
+        int solidTopY =
+                snapshotFor(functionContext.blockX(), functionContext.blockZ())
+                        .effectiveSolidTopY(functionContext.blockX(), functionContext.blockZ());
         return functionContext.blockY() <= solidTopY ? 1.0 : -1.0;
     }
 
@@ -58,7 +65,9 @@ public final class TerrainService {
         return snapshotFor(blockX, blockZ).oceanAt(blockX, blockZ);
     }
 
-    /** Source-supported interiors, including certified complete-lake cores when infill is enabled. */
+    /**
+     * Source-supported interiors, including certified complete-lake cores when infill is enabled.
+     */
     public static boolean isInlandWaterInteriorAtXZ(int blockX, int blockZ) {
         return snapshotFor(blockX, blockZ).inlandWaterInteriorAt(blockX, blockZ);
     }
@@ -77,16 +86,21 @@ public final class TerrainService {
     }
 
     public static boolean inlandWaterEnabled() {
-        return TerrainServices.requireContext().terrainRuntimeState().inlandWaterSettings().enabled();
+        return TerrainServices.requireContext()
+                .terrainRuntimeState()
+                .inlandWaterSettings()
+                .enabled();
     }
 
     public static boolean waterInfillEnabled() {
-        InlandWaterSettings settings = TerrainServices.requireContext().terrainRuntimeState().inlandWaterSettings();
+        InlandWaterSettings settings =
+                TerrainServices.requireContext().terrainRuntimeState().inlandWaterSettings();
         return settings.enabled() && settings.waterInfill();
     }
 
     /** Raw mapped-water support for restoring one missing bed voxel after CARVERS. */
-    public static boolean hasRawShallowWaterSupportAtXZ(int blockX, int blockZ, int mappedWaterSurfaceY) {
+    public static boolean hasRawShallowWaterSupportAtXZ(
+            int blockX, int blockZ, int mappedWaterSurfaceY) {
         EarthRuntimeContext context = TerrainServices.requireContext();
         InlandWaterSettings settings = context.terrainRuntimeState().inlandWaterSettings();
         if (!settings.enabled() || !settings.waterInfill()) {
@@ -96,18 +110,19 @@ public final class TerrainService {
         // tile caches, never a refined snapshot or neighboring CARVERS blocks.
         EarthSamplingFacade.LocalTileCaches tileCaches = EarthSamplingFacade.chunkLocalCaches();
         return hasRawShallowWaterSupport(
-            blockX, blockZ, mappedWaterSurfaceY, settings,
-            (x, z) -> EarthSamplingFacade.sampleTerrain(context, x, z, tileCaches)
-        );
+                blockX,
+                blockZ,
+                mappedWaterSurfaceY,
+                settings,
+                (x, z) -> EarthSamplingFacade.sampleTerrain(context, x, z, tileCaches));
     }
 
     static boolean hasRawShallowWaterSupport(
-        int blockX,
-        int blockZ,
-        int mappedWaterSurfaceY,
-        InlandWaterSettings settings,
-        BiFunction<Integer, Integer, EarthSamplingResult.TerrainProbe> rawSampler
-    ) {
+            int blockX,
+            int blockZ,
+            int mappedWaterSurfaceY,
+            InlandWaterSettings settings,
+            BiFunction<Integer, Integer, EarthSamplingResult.TerrainProbe> rawSampler) {
         if (!settings.enabled() || !settings.waterInfill()) {
             return false;
         }
@@ -116,20 +131,26 @@ public final class TerrainService {
         }
         // At most five original source probes, independent of how much of the
         // surrounding water band survived carving. No component is expanded.
-        boolean opposedXPeersMatch = isKnownRawWaterAtHead(rawSampler.apply(blockX - 1, blockZ), mappedWaterSurfaceY)
-            && isKnownRawWaterAtHead(rawSampler.apply(blockX + 1, blockZ), mappedWaterSurfaceY);
+        boolean opposedXPeersMatch =
+                isKnownRawWaterAtHead(rawSampler.apply(blockX - 1, blockZ), mappedWaterSurfaceY)
+                        && isKnownRawWaterAtHead(
+                                rawSampler.apply(blockX + 1, blockZ), mappedWaterSurfaceY);
         if (opposedXPeersMatch) {
             return true;
         }
-        boolean opposedZPeersMatch = isKnownRawWaterAtHead(rawSampler.apply(blockX, blockZ - 1), mappedWaterSurfaceY)
-            && isKnownRawWaterAtHead(rawSampler.apply(blockX, blockZ + 1), mappedWaterSurfaceY);
+        boolean opposedZPeersMatch =
+                isKnownRawWaterAtHead(rawSampler.apply(blockX, blockZ - 1), mappedWaterSurfaceY)
+                        && isKnownRawWaterAtHead(
+                                rawSampler.apply(blockX, blockZ + 1), mappedWaterSurfaceY);
         return opposedZPeersMatch;
     }
 
     private static boolean isKnownRawWaterAtHead(
-        EarthSamplingResult.TerrainProbe probe, int mappedWaterSurfaceY
-    ) {
-        boolean knownSourceData = probe.inBounds() && probe.surfaceWaterDataAvailable() && probe.surfaceWaterPixelKnown();
+            EarthSamplingResult.TerrainProbe probe, int mappedWaterSurfaceY) {
+        boolean knownSourceData =
+                probe.inBounds()
+                        && probe.surfaceWaterDataAvailable()
+                        && probe.surfaceWaterPixelKnown();
         if (!knownSourceData) {
             return false;
         }
@@ -138,11 +159,13 @@ public final class TerrainService {
     }
 
     public static double erosionAtXZ(DensityFunction.FunctionContext functionContext) {
-        return snapshotFor(functionContext.blockX(), functionContext.blockZ()).resolveErosion(functionContext.blockX(), functionContext.blockZ());
+        return snapshotFor(functionContext.blockX(), functionContext.blockZ())
+                .resolveErosion(functionContext.blockX(), functionContext.blockZ());
     }
 
     public static double weirdnessAtXZ(DensityFunction.FunctionContext functionContext) {
-        return snapshotFor(functionContext.blockX(), functionContext.blockZ()).resolveWeirdness(functionContext.blockX(), functionContext.blockZ());
+        return snapshotFor(functionContext.blockX(), functionContext.blockZ())
+                .resolveWeirdness(functionContext.blockX(), functionContext.blockZ());
     }
 
     public static void clearCaches() {
@@ -154,9 +177,13 @@ public final class TerrainService {
     static double depthFromTerrainY(int terrainY) {
         int seaLevel = EarthGenConfig.activeSeaLevel();
         if (terrainY >= seaLevel) {
-            return clamp((terrainY - seaLevel) / (double) Math.max(1, EarthGenConfig.activeMaxTerrainY() - seaLevel));
+            return clamp(
+                    (terrainY - seaLevel)
+                            / (double) Math.max(1, EarthGenConfig.activeMaxTerrainY() - seaLevel));
         }
-        return clamp((terrainY - seaLevel) / (double) Math.max(1, seaLevel - EarthGenConfig.MIN_TERRAIN_Y));
+        return clamp(
+                (terrainY - seaLevel)
+                        / (double) Math.max(1, seaLevel - EarthGenConfig.MIN_TERRAIN_Y));
     }
 
     public static double biomeDepthAtY(int blockY, int solidTopY) {
@@ -167,37 +194,44 @@ public final class TerrainService {
         return caveBiomeDepthProfile.isUndergroundBiomeDepth(blockY, solidTopY);
     }
 
-    static RuntimeState newRuntimeState(TerrariumRuntimeConfig runtimeConfig, InlandWaterSettings inlandWater) {
+    static RuntimeState newRuntimeState(
+            TerrariumRuntimeConfig runtimeConfig, InlandWaterSettings inlandWater) {
         TerrariumRuntimeConfig.SamplingConfig samplingConfig = runtimeConfig.sampling();
-        long lakeBudgetBytes = Math.max(1L, Math.min(1_048_576L, runtimeConfig.snapshotBudgetBytes() / 16L));
+        long lakeBudgetBytes =
+                Math.max(1L, Math.min(1_048_576L, runtimeConfig.snapshotBudgetBytes() / 16L));
         return new RuntimeState(
-            inlandWater,
-            SurfaceWaterCoverageSettings.DEFAULT,
-            new BoundedDedupeSet<>(8192),
-            new BoundedDedupeSet<>(8192),
-            new BoundedDedupeSet<>(8192),
-            new BoundedDedupeSet<>(8192),
-            new BoundedDedupeSet<>(8192),
-            ThreadLocal.withInitial(HotSnapshotCache::new),
-            new ChunkSnapshotCache(
-                runtimeConfig.snapshotBudgetBytes() - lakeBudgetBytes,
-                runtimeConfig.snapshotTtlSeconds()
-            ),
-            new InlandLakeResolver(lakeBudgetBytes, runtimeConfig.snapshotTtlSeconds()),
-            samplingConfig.chunkLocalCacheEntries(),
-            samplingConfig.biomeLocalCacheEntries(),
-            samplingConfig.threadLocalIdleSeconds()
-        );
+                inlandWater,
+                SurfaceWaterCoverageSettings.DEFAULT,
+                new BoundedDedupeSet<>(8192),
+                new BoundedDedupeSet<>(8192),
+                new BoundedDedupeSet<>(8192),
+                new BoundedDedupeSet<>(8192),
+                new BoundedDedupeSet<>(8192),
+                ThreadLocal.withInitial(HotSnapshotCache::new),
+                new ChunkSnapshotCache(
+                        runtimeConfig.snapshotBudgetBytes() - lakeBudgetBytes,
+                        runtimeConfig.snapshotTtlSeconds()),
+                new InlandLakeResolver(lakeBudgetBytes, runtimeConfig.snapshotTtlSeconds()),
+                samplingConfig.chunkLocalCacheEntries(),
+                samplingConfig.biomeLocalCacheEntries(),
+                samplingConfig.threadLocalIdleSeconds());
     }
 
     static String sampleContextLabel(TileKey tileKey, int blockX, int blockZ) {
-        return "tile=" + tileKey
-            + " blockX=" + blockX
-            + " blockZ=" + blockZ
-            + " chunkX=" + Math.floorDiv(blockX, CHUNK_WIDTH)
-            + " chunkZ=" + Math.floorDiv(blockZ, CHUNK_WIDTH)
-            + " geo=" + geoDebugString(blockX, blockZ)
-            + " " + WorldgenPlayerDiagnostics.currentPlayerLabel();
+        return "tile="
+                + tileKey
+                + " blockX="
+                + blockX
+                + " blockZ="
+                + blockZ
+                + " chunkX="
+                + Math.floorDiv(blockX, CHUNK_WIDTH)
+                + " chunkZ="
+                + Math.floorDiv(blockZ, CHUNK_WIDTH)
+                + " geo="
+                + geoDebugString(blockX, blockZ)
+                + " "
+                + WorldgenPlayerDiagnostics.currentPlayerLabel();
     }
 
     static void logWarn(String message, Object arg1, Object arg2) {
@@ -216,11 +250,15 @@ public final class TerrainService {
         if (hot != null) {
             return hot;
         }
-        TerrainChunkSnapshot loaded = runtimeState.snapshotCache().getOrBuildFor(
-            blockX,
-            blockZ,
-            (chunkMinX, chunkMinZ) -> TerrainChunkSnapshotBuilder.build(chunkMinX, chunkMinZ, runtimeState, context)
-        );
+        TerrainChunkSnapshot loaded =
+                runtimeState
+                        .snapshotCache()
+                        .getOrBuildFor(
+                                blockX,
+                                blockZ,
+                                (chunkMinX, chunkMinZ) ->
+                                        TerrainChunkSnapshotBuilder.build(
+                                                chunkMinX, chunkMinZ, runtimeState, context));
         hotCache.put(loaded);
         return loaded;
     }
@@ -231,16 +269,17 @@ public final class TerrainService {
 
     private static String geoDebugString(int blockX, int blockZ) {
         return EarthGenConfig.blockToGeo(blockX, blockZ)
-            .map(geo -> String.format(Locale.ROOT, "lat=%.5f lon=%.5f", geo.latitude(), geo.longitude()))
-            .orElse("out-of-bounds");
+                .map(geo ->
+                        String.format(
+                                Locale.ROOT, "lat=%.5f lon=%.5f", geo.latitude(), geo.longitude()))
+                .orElse("out-of-bounds");
     }
 
     private static double clamp(double value) {
         return Math.max(-1.0, Math.min(1.0, value));
     }
 
-    record ColumnMetrics(float continentalness, float erosion, float weirdness, float depth) {
-    }
+    record ColumnMetrics(float continentalness, float erosion, float weirdness, float depth) {}
 
     static final class RuntimeState {
         private final InlandWaterSettings inlandWaterSettings;
@@ -249,7 +288,8 @@ public final class TerrainService {
         private final BoundedDedupeSet<TileKey> loggedFailedSurfaceWaterTiles;
         private final BoundedDedupeSet<TileKey> loggedTerrainTileFailures;
         private final BoundedDedupeSet<TileKey> loggedEcoregionTileFailures;
-        private final BoundedDedupeSet<BadTerrainTileRegistry.TargetTile> loggedBadTerrainReplacementFailures;
+        private final BoundedDedupeSet<BadTerrainTileRegistry.TargetTile>
+                loggedBadTerrainReplacementFailures;
         private final ThreadLocal<HotSnapshotCache> hotSnapshots;
         private final ChunkSnapshotCache snapshotCache;
         private final InlandLakeResolver inlandLakeResolver;
@@ -258,20 +298,20 @@ public final class TerrainService {
         private final int threadLocalIdleSeconds;
 
         RuntimeState(
-            InlandWaterSettings inlandWaterSettings,
-            SurfaceWaterCoverageSettings surfaceWaterCoverageSettings,
-            BoundedDedupeSet<TileKey> knownMissingSurfaceWaterTiles,
-            BoundedDedupeSet<TileKey> loggedFailedSurfaceWaterTiles,
-            BoundedDedupeSet<TileKey> loggedTerrainTileFailures,
-            BoundedDedupeSet<TileKey> loggedEcoregionTileFailures,
-            BoundedDedupeSet<BadTerrainTileRegistry.TargetTile> loggedBadTerrainReplacementFailures,
-            ThreadLocal<HotSnapshotCache> hotSnapshots,
-            ChunkSnapshotCache snapshotCache,
-            InlandLakeResolver inlandLakeResolver,
-            int chunkLocalCacheEntries,
-            int biomeLocalCacheEntries,
-            int threadLocalIdleSeconds
-        ) {
+                InlandWaterSettings inlandWaterSettings,
+                SurfaceWaterCoverageSettings surfaceWaterCoverageSettings,
+                BoundedDedupeSet<TileKey> knownMissingSurfaceWaterTiles,
+                BoundedDedupeSet<TileKey> loggedFailedSurfaceWaterTiles,
+                BoundedDedupeSet<TileKey> loggedTerrainTileFailures,
+                BoundedDedupeSet<TileKey> loggedEcoregionTileFailures,
+                BoundedDedupeSet<BadTerrainTileRegistry.TargetTile>
+                        loggedBadTerrainReplacementFailures,
+                ThreadLocal<HotSnapshotCache> hotSnapshots,
+                ChunkSnapshotCache snapshotCache,
+                InlandLakeResolver inlandLakeResolver,
+                int chunkLocalCacheEntries,
+                int biomeLocalCacheEntries,
+                int threadLocalIdleSeconds) {
             this.inlandWaterSettings = inlandWaterSettings;
             this.surfaceWaterCoverageSettings = surfaceWaterCoverageSettings;
             this.knownMissingSurfaceWaterTiles = knownMissingSurfaceWaterTiles;
@@ -363,8 +403,7 @@ public final class TerrainService {
         }
     }
 
-    private record ChunkKey(int chunkMinX, int chunkMinZ) {
-    }
+    private record ChunkKey(int chunkMinX, int chunkMinZ) {}
 
     private static final class HotSnapshotCache {
         private TerrainChunkSnapshot latest;
@@ -413,11 +452,15 @@ public final class TerrainService {
             // Count owners and waiters before acquiring the lock. Removing it
             // while another caller is waiting would allow two concurrent builds
             // for the same chunk after a failed build or cache eviction.
-            SnapshotLock reservation = inFlightLocks.compute(key, (ignored, current) -> {
-                SnapshotLock retained = current == null ? new SnapshotLock() : current;
-                retained.users++;
-                return retained;
-            });
+            SnapshotLock reservation =
+                    inFlightLocks.compute(
+                            key,
+                            (ignored, current) -> {
+                                SnapshotLock retained =
+                                        current == null ? new SnapshotLock() : current;
+                                retained.users++;
+                                return retained;
+                            });
 
             reservation.lock.lock();
             try {
@@ -434,7 +477,8 @@ public final class TerrainService {
                 return loaded;
             } finally {
                 reservation.lock.unlock();
-                inFlightLocks.computeIfPresent(key, (ignored, current) -> --current.users == 0 ? null : current);
+                inFlightLocks.computeIfPresent(
+                        key, (ignored, current) -> --current.users == 0 ? null : current);
             }
         }
 

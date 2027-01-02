@@ -11,28 +11,55 @@ final class PreviewSnapshotPool implements AutoCloseable {
     private final ExecutorService executor;
 
     PreviewSnapshotPool(int workers) {
-        if (workers < 1 || workers > 32) throw new IllegalArgumentException("Preview workers must be in 1..32");
+        if (workers < 1 || workers > 32) {
+            throw new IllegalArgumentException("Preview workers must be in 1..32");
+        }
         this.workers = workers;
         AtomicInteger sequence = new AtomicInteger();
-        executor = workers == 1 ? null : Executors.newFixedThreadPool(workers,
-            task -> new Thread(task, "preview-snapshot-" + sequence.incrementAndGet()));
+        executor =
+                workers == 1
+                        ? null
+                        : Executors.newFixedThreadPool(
+                                workers,
+                                task ->
+                                        new Thread(
+                                                task,
+                                                "preview-snapshot-" + sequence.incrementAndGet()));
     }
 
-    int workers() { return workers; }
-    ExecutorService executor() { return executor; }
+    int workers() {
+        return workers;
+    }
 
-    @Override public void close() {
-        if (executor == null) return;
+    ExecutorService executor() {
+        return executor;
+    }
+
+    @Override
+    public void close() {
+        if (executor == null) {
+            return;
+        }
         executor.shutdownNow();
         boolean interrupted = Thread.interrupted();
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         try {
             while (!executor.isTerminated()) {
                 long remaining = deadline - System.nanoTime();
-                if (remaining <= 0) throw new IllegalStateException("Preview sampling workers did not stop after cancellation");
-                try { executor.awaitTermination(remaining, TimeUnit.NANOSECONDS); }
-                catch (InterruptedException cancelled) { interrupted = true; }
+                if (remaining <= 0) {
+                    throw new IllegalStateException(
+                            "Preview sampling workers did not stop after cancellation");
+                }
+                try {
+                    executor.awaitTermination(remaining, TimeUnit.NANOSECONDS);
+                } catch (InterruptedException cancelled) {
+                    interrupted = true;
+                }
             }
-        } finally { if (interrupted) Thread.currentThread().interrupt(); }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 }

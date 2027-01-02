@@ -1,10 +1,7 @@
 package com.github.intplex.earth.terrain;
 
 import com.github.intplex.TerrariumExpanded;
-import java.util.Objects;
-import java.util.function.BiFunction;
-import java.util.function.BiPredicate;
-import java.util.function.IntBinaryOperator;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -21,6 +18,11 @@ import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.material.Fluids;
 
+import java.util.Objects;
+import java.util.function.BiFunction;
+import java.util.function.BiPredicate;
+import java.util.function.IntBinaryOperator;
+
 public final class InlandWaterChunkPostProcessor {
     static final int NO_SURFACE_WATER = MappedWaterPolicy.NO_SURFACE_WATER;
     private static final BlockState WATER = Blocks.WATER.defaultBlockState();
@@ -28,49 +30,47 @@ public final class InlandWaterChunkPostProcessor {
     private static final int[] NEIGHBOR_X = {0, -1, 1, 0, 0};
     private static final int[] NEIGHBOR_Y = {-1, 0, 0, 0, 0};
     private static final int[] NEIGHBOR_Z = {0, 0, 0, -1, 1};
-    static final ResourceKey<NoiseGeneratorSettings> EARTH_NOISE_SETTINGS = ResourceKey.create(
-        Registries.NOISE_SETTINGS,
-        TerrariumExpanded.id("earth_overworld")
-    );
+    static final ResourceKey<NoiseGeneratorSettings> EARTH_NOISE_SETTINGS =
+            ResourceKey.create(Registries.NOISE_SETTINGS, TerrariumExpanded.id("earth_overworld"));
 
-    private InlandWaterChunkPostProcessor() {
-    }
+    private InlandWaterChunkPostProcessor() {}
 
     public static boolean shouldProcess(NoiseBasedChunkGenerator generator) {
         boolean enabled = TerrainService.inlandWaterEnabled();
-        return MappedWaterPolicy.inlandWaterPlacementEnabled(enabled, enabled && generator.stable(EARTH_NOISE_SETTINGS));
+        return MappedWaterPolicy.inlandWaterPlacementEnabled(
+                enabled, enabled && generator.stable(EARTH_NOISE_SETTINGS));
     }
 
     /** Keep complete-lake cave openings dry through both NOISE and CARVERS. */
     public static void fillChunkBeforeFeatures(ChunkAccess chunkAccess) {
         TerrainChunkView view = terrainView(chunkAccess);
         fillChunkBeforeFeatures(
-            chunkAccess,
-            view::mappedInlandWaterY,
-            view::effectiveSolidTopY,
-            view::inlandWaterInteriorAt,
-            view::waterBodyKind
-        );
+                chunkAccess,
+                view::mappedInlandWaterY,
+                view::effectiveSolidTopY,
+                view::inlandWaterInteriorAt,
+                view::waterBodyKind);
     }
 
     static int fillChunkBeforeFeatures(
-        ChunkAccess chunkAccess,
-        IntBinaryOperator waterSurfaceAt,
-        IntBinaryOperator solidTopAt,
-        BiPredicate<Integer, Integer> interiorAt,
-        BiFunction<Integer, Integer, WaterBodyKind> waterKindAt
-    ) {
+            ChunkAccess chunkAccess,
+            IntBinaryOperator waterSurfaceAt,
+            IntBinaryOperator solidTopAt,
+            BiPredicate<Integer, Integer> interiorAt,
+            BiFunction<Integer, Integer, WaterBodyKind> waterKindAt) {
         Objects.requireNonNull(interiorAt, "interiorAt");
         Objects.requireNonNull(waterKindAt, "waterKindAt");
-        BiPredicate<Integer, Integer> earlyInteriorAt = (x, z) -> {
-            boolean supportedInterior = interiorAt.test(x, z);
-            if (!supportedInterior) {
-                return false;
-            }
-            WaterBodyKind kind = Objects.requireNonNull(waterKindAt.apply(x, z), "water kind");
-            boolean completeLake = kind == WaterBodyKind.LAKE;
-            return !completeLake;
-        };
+        BiPredicate<Integer, Integer> earlyInteriorAt =
+                (x, z) -> {
+                    boolean supportedInterior = interiorAt.test(x, z);
+                    if (!supportedInterior) {
+                        return false;
+                    }
+                    WaterBodyKind kind =
+                            Objects.requireNonNull(waterKindAt.apply(x, z), "water kind");
+                    boolean completeLake = kind == WaterBodyKind.LAKE;
+                    return !completeLake;
+                };
         return fillChunk(chunkAccess, waterSurfaceAt, solidTopAt, earlyInteriorAt);
     }
 
@@ -81,22 +81,21 @@ public final class InlandWaterChunkPostProcessor {
         }
         TerrainChunkView view = terrainView(chunkAccess);
         infillCompleteLakeCavesBeforeLighting(
-            chunkAccess, true,
-            view::mappedInlandWaterY,
-            view::effectiveSolidTopY,
-            view::inlandWaterInteriorAt,
-            view::waterBodyKind
-        );
+                chunkAccess,
+                true,
+                view::mappedInlandWaterY,
+                view::effectiveSolidTopY,
+                view::inlandWaterInteriorAt,
+                view::waterBodyKind);
     }
 
     static int infillCompleteLakeCavesBeforeLighting(
-        ChunkAccess chunkAccess,
-        boolean enabled,
-        IntBinaryOperator waterSurfaceAt,
-        IntBinaryOperator solidTopAt,
-        BiPredicate<Integer, Integer> interiorAt,
-        BiFunction<Integer, Integer, WaterBodyKind> waterKindAt
-    ) {
+            ChunkAccess chunkAccess,
+            boolean enabled,
+            IntBinaryOperator waterSurfaceAt,
+            IntBinaryOperator solidTopAt,
+            BiPredicate<Integer, Integer> interiorAt,
+            BiFunction<Integer, Integer, WaterBodyKind> waterKindAt) {
         if (!enabled || !isFreshChunkBeforeLighting(chunkAccess)) {
             return 0;
         }
@@ -104,15 +103,17 @@ public final class InlandWaterChunkPostProcessor {
         Objects.requireNonNull(solidTopAt, "solidTopAt");
         Objects.requireNonNull(interiorAt, "interiorAt");
         Objects.requireNonNull(waterKindAt, "waterKindAt");
-        IntBinaryOperator completeLakeWaterAt = (x, z) -> {
-            boolean supportedInterior = interiorAt.test(x, z);
-            if (!supportedInterior) {
-                return NO_SURFACE_WATER;
-            }
-            WaterBodyKind kind = Objects.requireNonNull(waterKindAt.apply(x, z), "water kind");
-            boolean completeLake = kind == WaterBodyKind.LAKE;
-            return completeLake ? waterSurfaceAt.applyAsInt(x, z) : NO_SURFACE_WATER;
-        };
+        IntBinaryOperator completeLakeWaterAt =
+                (x, z) -> {
+                    boolean supportedInterior = interiorAt.test(x, z);
+                    if (!supportedInterior) {
+                        return NO_SURFACE_WATER;
+                    }
+                    WaterBodyKind kind =
+                            Objects.requireNonNull(waterKindAt.apply(x, z), "water kind");
+                    boolean completeLake = kind == WaterBodyKind.LAKE;
+                    return completeLake ? waterSurfaceAt.applyAsInt(x, z) : NO_SURFACE_WATER;
+                };
         int changedBlocks = fillChunk(chunkAccess, completeLakeWaterAt, solidTopAt, interiorAt);
         scheduleFluidUpdates(chunkAccess, completeLakeWaterAt, solidTopAt, interiorAt);
         return changedBlocks;
@@ -129,20 +130,18 @@ public final class InlandWaterChunkPostProcessor {
     }
 
     static int fillChunk(
-        ChunkAccess chunkAccess,
-        IntBinaryOperator waterSurfaceAt,
-        IntBinaryOperator solidTopAt
-    ) {
+            ChunkAccess chunkAccess,
+            IntBinaryOperator waterSurfaceAt,
+            IntBinaryOperator solidTopAt) {
         return fillChunk(chunkAccess, waterSurfaceAt, solidTopAt, (x, z) -> false);
     }
 
     /** Preserves submerged interiors while exposed inland bed breaches remain open. */
     static int fillChunk(
-        ChunkAccess chunkAccess,
-        IntBinaryOperator waterSurfaceAt,
-        IntBinaryOperator solidTopAt,
-        BiPredicate<Integer, Integer> interiorAt
-    ) {
+            ChunkAccess chunkAccess,
+            IntBinaryOperator waterSurfaceAt,
+            IntBinaryOperator solidTopAt,
+            BiPredicate<Integer, Integer> interiorAt) {
         Objects.requireNonNull(chunkAccess, "chunkAccess");
         Objects.requireNonNull(waterSurfaceAt, "waterSurfaceAt");
         Objects.requireNonNull(solidTopAt, "solidTopAt");
@@ -152,12 +151,10 @@ public final class InlandWaterChunkPostProcessor {
         int chunkMinX = chunkAccess.getPos().getMinBlockX();
         int chunkMinZ = chunkAccess.getPos().getMinBlockZ();
         BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
-        Heightmap worldSurfaceHeightmap = chunkAccess.getOrCreateHeightmapUnprimed(
-            Heightmap.Types.WORLD_SURFACE_WG
-        );
-        Heightmap oceanFloorHeightmap = chunkAccess.getOrCreateHeightmapUnprimed(
-            Heightmap.Types.OCEAN_FLOOR_WG
-        );
+        Heightmap worldSurfaceHeightmap =
+                chunkAccess.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
+        Heightmap oceanFloorHeightmap =
+                chunkAccess.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
         int changedBlocks = 0;
 
         for (int localX = 0; localX < 16; localX++) {
@@ -175,9 +172,12 @@ public final class InlandWaterChunkPostProcessor {
                 }
                 boolean interior = interiorAt.test(blockX, blockZ);
                 mutablePos.set(blockX, solidTopY, blockZ);
-                boolean closedBed = Block.isFaceFull(
-                    chunkAccess.getBlockState(mutablePos).getCollisionShape(chunkAccess, mutablePos), Direction.UP
-                );
+                boolean closedBed =
+                        Block.isFaceFull(
+                                chunkAccess
+                                        .getBlockState(mutablePos)
+                                        .getCollisionShape(chunkAccess, mutablePos),
+                                Direction.UP);
                 int startY = Math.max(minY, solidTopY + 1);
                 for (int y = startY; y <= waterSurfaceY; y++) {
                     mutablePos.set(blockX, y, blockZ);
@@ -211,10 +211,12 @@ public final class InlandWaterChunkPostProcessor {
                     for (int y = solidTopY; y >= minY; y--) {
                         mutablePos.set(blockX, y, blockZ);
                         BlockState currentState = chunkAccess.getBlockState(mutablePos);
-                        if (!currentState.isAir() && !hasPassableWater(currentState, chunkAccess, mutablePos)) {
+                        if (!currentState.isAir()
+                                && !hasPassableWater(currentState, chunkAccess, mutablePos)) {
                             break;
                         }
-                        if ((!currentState.isAir() && !currentState.is(Blocks.WATER)) || currentState.equals(WATER)) {
+                        if ((!currentState.isAir() && !currentState.is(Blocks.WATER))
+                                || currentState.equals(WATER)) {
                             continue;
                         }
                         chunkAccess.setBlockState(mutablePos, WATER, 0);
@@ -235,20 +237,19 @@ public final class InlandWaterChunkPostProcessor {
         }
         TerrainChunkView view = terrainView(chunkAccess);
         infillShallowBedsAfterCarvers(
-            chunkAccess, true,
-            view::mappedInlandWaterY,
-            view::effectiveSolidTopY,
-            TerrainService::hasRawShallowWaterSupportAtXZ
-        );
+                chunkAccess,
+                true,
+                view::mappedInlandWaterY,
+                view::effectiveSolidTopY,
+                TerrainService::hasRawShallowWaterSupportAtXZ);
     }
 
     static int infillShallowBedsAfterCarvers(
-        ChunkAccess chunkAccess,
-        boolean enabled,
-        IntBinaryOperator waterSurfaceAt,
-        IntBinaryOperator solidTopAt,
-        RawWaterHeadSupport rawWaterSupportAt
-    ) {
+            ChunkAccess chunkAccess,
+            boolean enabled,
+            IntBinaryOperator waterSurfaceAt,
+            IntBinaryOperator solidTopAt,
+            RawWaterHeadSupport rawWaterSupportAt) {
         if (!enabled) {
             return 0;
         }
@@ -261,8 +262,10 @@ public final class InlandWaterChunkPostProcessor {
         int chunkMinX = chunkAccess.getPos().getMinBlockX();
         int chunkMinZ = chunkAccess.getPos().getMinBlockZ();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        Heightmap worldSurfaceHeightmap = chunkAccess.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
-        Heightmap oceanFloorHeightmap = chunkAccess.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
+        Heightmap worldSurfaceHeightmap =
+                chunkAccess.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
+        Heightmap oceanFloorHeightmap =
+                chunkAccess.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
         int changedBlocks = 0;
         for (int localX = 0; localX < 16; localX++) {
             int blockX = chunkMinX + localX;
@@ -287,8 +290,9 @@ public final class InlandWaterChunkPostProcessor {
                 }
                 pos.set(blockX, bedY - 1, blockZ);
                 BlockState floor = chunkAccess.getBlockState(pos);
-                boolean drySolidFloor = floor.getFluidState().isEmpty()
-                    && floor.isCollisionShapeFullBlock(chunkAccess, pos);
+                boolean drySolidFloor =
+                        floor.getFluidState().isEmpty()
+                                && floor.isCollisionShapeFullBlock(chunkAccess, pos);
                 if (!drySolidFloor) {
                     continue;
                 }
@@ -317,28 +321,25 @@ public final class InlandWaterChunkPostProcessor {
     public static void scheduleFluidUpdates(ChunkAccess chunkAccess) {
         TerrainChunkView view = terrainView(chunkAccess);
         scheduleFluidUpdates(
-            chunkAccess,
-            view::mappedInlandWaterY,
-            view::effectiveSolidTopY,
-            view::inlandWaterInteriorAt
-        );
+                chunkAccess,
+                view::mappedInlandWaterY,
+                view::effectiveSolidTopY,
+                view::inlandWaterInteriorAt);
     }
 
     /** Schedules retained lake rims after every owned band has been filled/drained. */
     static int scheduleFluidUpdates(
-        ChunkAccess chunkAccess,
-        IntBinaryOperator waterSurfaceAt,
-        IntBinaryOperator solidTopAt
-    ) {
+            ChunkAccess chunkAccess,
+            IntBinaryOperator waterSurfaceAt,
+            IntBinaryOperator solidTopAt) {
         return scheduleFluidUpdates(chunkAccess, waterSurfaceAt, solidTopAt, (x, z) -> false);
     }
 
     static int scheduleFluidUpdates(
-        ChunkAccess chunkAccess,
-        IntBinaryOperator waterSurfaceAt,
-        IntBinaryOperator solidTopAt,
-        BiPredicate<Integer, Integer> interiorAt
-    ) {
+            ChunkAccess chunkAccess,
+            IntBinaryOperator waterSurfaceAt,
+            IntBinaryOperator solidTopAt,
+            BiPredicate<Integer, Integer> interiorAt) {
         Objects.requireNonNull(chunkAccess, "chunkAccess");
         Objects.requireNonNull(waterSurfaceAt, "waterSurfaceAt");
         Objects.requireNonNull(solidTopAt, "solidTopAt");
@@ -369,7 +370,8 @@ public final class InlandWaterChunkPostProcessor {
                     // exposed deep faces also receive normal fluid updates.
                     for (int y = solidTopY; y >= minY; y--) {
                         mutablePos.set(blockX, y, blockZ);
-                        if (!hasPassableWater(chunkAccess.getBlockState(mutablePos), chunkAccess, mutablePos)) {
+                        if (!hasPassableWater(
+                                chunkAccess.getBlockState(mutablePos), chunkAccess, mutablePos)) {
                             break;
                         }
                         startY = y;
@@ -378,7 +380,8 @@ public final class InlandWaterChunkPostProcessor {
                 for (int y = startY; y <= surfaceY; y++) {
                     mutablePos.set(blockX, y, blockZ);
                     BlockState currentState = chunkAccess.getBlockState(mutablePos);
-                    if (!currentState.is(Blocks.WATER) || !currentState.getFluidState().isSource()) {
+                    if (!currentState.is(Blocks.WATER)
+                            || !currentState.getFluidState().isSource()) {
                         continue;
                     }
                     // Neighbor CARVERS data is not guaranteed. Its mapped lake
@@ -392,13 +395,16 @@ public final class InlandWaterChunkPostProcessor {
                                 continue;
                             }
                             mutablePos.set(
-                                blockX + NEIGHBOR_X[direction],
-                                neighborY,
-                                blockZ + NEIGHBOR_Z[direction]
-                            );
+                                    blockX + NEIGHBOR_X[direction],
+                                    neighborY,
+                                    blockZ + NEIGHBOR_Z[direction]);
                             BlockState neighborState = chunkAccess.getBlockState(mutablePos);
-                            if (neighborState.isAir() || (!neighborState.getFluidState().isEmpty()
-                                && !neighborState.getFluidState().getType().isSame(Fluids.WATER))) {
+                            if (neighborState.isAir()
+                                    || (!neighborState.getFluidState().isEmpty()
+                                            && !neighborState
+                                                    .getFluidState()
+                                                    .getType()
+                                                    .isSame(Fluids.WATER))) {
                                 exposed = true;
                                 break;
                             }
@@ -416,13 +422,16 @@ public final class InlandWaterChunkPostProcessor {
         return scheduledUpdates;
     }
 
-    private static boolean hasPassableWater(BlockState state, ChunkAccess chunkAccess, BlockPos pos) {
-        return state.is(Blocks.WATER) || (!state.getFluidState().isEmpty()
-            && state.getFluidState().getType().isSame(Fluids.WATER)
-            && state.getCollisionShape(chunkAccess, pos).isEmpty());
+    private static boolean hasPassableWater(
+            BlockState state, ChunkAccess chunkAccess, BlockPos pos) {
+        return state.is(Blocks.WATER)
+                || (!state.getFluidState().isEmpty()
+                        && state.getFluidState().getType().isSame(Fluids.WATER)
+                        && state.getCollisionShape(chunkAccess, pos).isEmpty());
     }
 
     private static TerrainChunkView terrainView(ChunkAccess chunk) {
-        return TerrainService.chunkViewAt(chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ());
+        return TerrainService.chunkViewAt(
+                chunk.getPos().getMinBlockX(), chunk.getPos().getMinBlockZ());
     }
 }

@@ -6,10 +6,9 @@ final class EarthRuntimeContext {
     private final TerrainService.RuntimeState terrainRuntimeState;
 
     EarthRuntimeContext(
-        EarthGenerationProfile profile,
-        EarthRuntimeServices services,
-        TerrainService.RuntimeState terrainRuntimeState
-    ) {
+            EarthGenerationProfile profile,
+            EarthRuntimeServices services,
+            TerrainService.RuntimeState terrainRuntimeState) {
         this.profile = profile;
         this.services = services;
         this.terrainRuntimeState = terrainRuntimeState;
@@ -29,6 +28,8 @@ final class EarthRuntimeContext {
 
     void clearCaches() {
         terrainRuntimeState.clear();
-        if (services.coastline() != null) services.coastline().clear();
+        if (services.coastline() != null) {
+            services.coastline().clear();
+        }
     }
 }

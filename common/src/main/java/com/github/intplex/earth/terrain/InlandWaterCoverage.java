@@ -11,12 +11,11 @@ final class InlandWaterCoverage {
     private static final int MIN_CENTER = 64;
     private static final int MIN_CHANNEL_SUPPORT = 32;
 
-    private InlandWaterCoverage() {
-    }
+    private InlandWaterCoverage() {}
 
     /**
-     * The center has already passed the month threshold. Neighbors supply
-     * original seasonally eligible opacity, never another filtered decision.
+     * The center has already passed the month threshold. Neighbors supply original seasonally
+     * eligible opacity, never another filtered decision.
      */
     static boolean accepts(int zoom, int center, IntBinaryOperator opacity) {
         if (zoom >= FIRST_FINE_ZOOM || center >= STRONG) {
@@ -37,14 +36,22 @@ final class InlandWaterCoverage {
         int ne = opacity.applyAsInt(1, -1);
         int sw = opacity.applyAsInt(-1, 1);
         int se = opacity.applyAsInt(1, 1);
-        if (n == UNAVAILABLE || s == UNAVAILABLE || w == UNAVAILABLE || e == UNAVAILABLE
-            || nw == UNAVAILABLE || ne == UNAVAILABLE || sw == UNAVAILABLE || se == UNAVAILABLE) {
+        if (n == UNAVAILABLE
+                || s == UNAVAILABLE
+                || w == UNAVAILABLE
+                || e == UNAVAILABLE
+                || nw == UNAVAILABLE
+                || ne == UNAVAILABLE
+                || sw == UNAVAILABLE
+                || se == UNAVAILABLE) {
             return false;
         }
 
         // A thin channel has support along its axis and weaker banks across it.
-        if (channel(center, n, s, w, e) || channel(center, w, e, n, s)
-            || channel(center, nw, se, ne, sw) || channel(center, ne, sw, nw, se)) {
+        if (channel(center, n, s, w, e)
+                || channel(center, w, e, n, s)
+                || channel(center, nw, se, ne, sw)
+                || channel(center, ne, sw, nw, se)) {
             return true;
         }
 
@@ -63,6 +70,8 @@ final class InlandWaterCoverage {
         }
         // A two-pixel-wide channel can tie on one side. Require both
         // longitudinal neighbors to be strong enough to qualify as centers.
-        return support >= MIN_CENTER && Math.max(left, right) == center && Math.min(left, right) < center;
+        return support >= MIN_CENTER
+                && Math.max(left, right) == center
+                && Math.min(left, right) < center;
     }
 }

@@ -15,43 +15,83 @@ final class InlandWaterPlateauRefinement {
     private static final int[] DX = {1, -1, 0, 0};
     private static final int[] DZ = {0, 0, 1, -1};
 
-    private InlandWaterPlateauRefinement() {
-    }
+    private InlandWaterPlateauRefinement() {}
 
     static InlandWaterRefinement.Result refine(
-        boolean[] inBounds, boolean[] available, boolean[] knownPixel,
-        int[] acceptedY, boolean[] acceptedOcean, boolean[] rawWater,
-        int stride, int centerX, int centerZ, InlandWaterRefinement.Column current,
-        boolean suppression, boolean infill, int minY, int maxYExclusive
-    ) {
+            boolean[] inBounds,
+            boolean[] available,
+            boolean[] knownPixel,
+            int[] acceptedY,
+            boolean[] acceptedOcean,
+            boolean[] rawWater,
+            int stride,
+            int centerX,
+            int centerZ,
+            InlandWaterRefinement.Column current,
+            boolean suppression,
+            boolean infill,
+            int minY,
+            int maxYExclusive) {
         return refine(
-            inBounds, available, knownPixel, acceptedY, acceptedOcean, rawWater, null,
-            stride, centerX, centerZ, current, suppression, infill, minY, maxYExclusive
-        );
+                inBounds,
+                available,
+                knownPixel,
+                acceptedY,
+                acceptedOcean,
+                rawWater,
+                null,
+                stride,
+                centerX,
+                centerZ,
+                current,
+                suppression,
+                infill,
+                minY,
+                maxYExclusive);
     }
 
     static InlandWaterRefinement.Result refine(
-        boolean[] inBounds, boolean[] available, boolean[] knownPixel,
-        int[] acceptedY, boolean[] acceptedOcean, boolean[] rawWater, int[] initialSolidTopY,
-        int stride, int centerX, int centerZ, InlandWaterRefinement.Column current,
-        boolean suppression, boolean infill, int minY, int maxYExclusive
-    ) {
+            boolean[] inBounds,
+            boolean[] available,
+            boolean[] knownPixel,
+            int[] acceptedY,
+            boolean[] acceptedOcean,
+            boolean[] rawWater,
+            int[] initialSolidTopY,
+            int stride,
+            int centerX,
+            int centerZ,
+            InlandWaterRefinement.Column current,
+            boolean suppression,
+            boolean infill,
+            int minY,
+            int maxYExclusive) {
         Objects.requireNonNull(current, "current");
-        InlandWaterRefinement.Result unchanged = new InlandWaterRefinement.Result(current, InlandWaterRefinement.Change.NONE);
+        InlandWaterRefinement.Result unchanged =
+                new InlandWaterRefinement.Result(current, InlandWaterRefinement.Change.NONE);
         boolean refinementEnabled = suppression || infill;
         boolean riverColumn = current.kind() == WaterBodyKind.RIVER;
         if (!refinementEnabled || !riverColumn) {
             return unchanged;
         }
-        boolean sourceLayoutValid = validLayout(
-            inBounds, available, knownPixel, acceptedY, acceptedOcean, rawWater, stride, centerX, centerZ
-        );
+        boolean sourceLayoutValid =
+                validLayout(
+                        inBounds,
+                        available,
+                        knownPixel,
+                        acceptedY,
+                        acceptedOcean,
+                        rawWater,
+                        stride,
+                        centerX,
+                        centerZ);
         if (!sourceLayoutValid) {
             return unchanged;
         }
         boolean heightRangeValid = minY < maxYExclusive;
-        boolean columnHeightsInRange = inRange(current.terrainY(), minY, maxYExclusive)
-            && inRange(current.solidTopY(), minY, maxYExclusive);
+        boolean columnHeightsInRange =
+                inRange(current.terrainY(), minY, maxYExclusive)
+                        && inRange(current.solidTopY(), minY, maxYExclusive);
         boolean bedBelowSurface = current.solidTopY() < current.surfaceY();
         if (!heightRangeValid || !columnHeightsInRange || !bedBelowSurface) {
             return unchanged;
@@ -67,54 +107,101 @@ final class InlandWaterPlateauRefinement {
 
         boolean lowerHeadWithinWaterRange = (long) head - 1 > minY;
         boolean canLowerHead = suppression && lowerHeadWithinWaterRange;
-        boolean shouldLowerPlateau = canLowerHead && plan(
-            inBounds, available, knownPixel, acceptedY, acceptedOcean, rawWater, stride, center,
-            head, head - 1, MAX_SUPPRESSION_CELLS, false, minY, maxYExclusive
-        );
+        boolean shouldLowerPlateau =
+                canLowerHead
+                        && plan(
+                                inBounds,
+                                available,
+                                knownPixel,
+                                acceptedY,
+                                acceptedOcean,
+                                rawWater,
+                                stride,
+                                center,
+                                head,
+                                head - 1,
+                                MAX_SUPPRESSION_CELLS,
+                                false,
+                                minY,
+                                maxYExclusive);
         if (shouldLowerPlateau) {
             int lowerHead = head - 1;
-            InlandWaterRefinement.Column refinedColumn = InlandWaterRefinement.lowerWaterPreservingBed(
-                current, lowerHead, minY
-            );
-            InlandWaterRefinement.Change change = refinedColumn.water()
-                ? InlandWaterRefinement.Change.PERCHED_WATER_LOWERED
-                : InlandWaterRefinement.Change.PERCHED_WATER_SUPPRESSED;
+            InlandWaterRefinement.Column refinedColumn =
+                    InlandWaterRefinement.lowerWaterPreservingBed(current, lowerHead, minY);
+            InlandWaterRefinement.Change change =
+                    refinedColumn.water()
+                            ? InlandWaterRefinement.Change.PERCHED_WATER_LOWERED
+                            : InlandWaterRefinement.Change.PERCHED_WATER_SUPPRESSED;
             return new InlandWaterRefinement.Result(refinedColumn, change);
         }
-        boolean initialBedPlaneAvailable = initialSolidTopY != null && initialSolidTopY.length == acceptedY.length;
+        boolean initialBedPlaneAvailable =
+                initialSolidTopY != null && initialSolidTopY.length == acceptedY.length;
         if (suppression && initialBedPlaneAvailable) {
-            int lowerBodyHead = perchedLowerBodyHead(
-                inBounds, available, knownPixel, acceptedY, acceptedOcean, rawWater, initialSolidTopY,
-                stride, center, current, infill, minY, maxYExclusive
-            );
+            int lowerBodyHead =
+                    perchedLowerBodyHead(
+                            inBounds,
+                            available,
+                            knownPixel,
+                            acceptedY,
+                            acceptedOcean,
+                            rawWater,
+                            initialSolidTopY,
+                            stride,
+                            center,
+                            current,
+                            infill,
+                            minY,
+                            maxYExclusive);
             if (lowerBodyHead > minY) {
                 return new InlandWaterRefinement.Result(
-                    new InlandWaterRefinement.Column(WaterBodyKind.NONE, current.terrainY(), minY, current.solidTopY()),
-                    InlandWaterRefinement.Change.PERCHED_WATER_SUPPRESSED
-                );
+                        new InlandWaterRefinement.Column(
+                                WaterBodyKind.NONE, current.terrainY(), minY, current.solidTopY()),
+                        InlandWaterRefinement.Change.PERCHED_WATER_SUPPRESSED);
             }
         }
         boolean roomForHigherWater = (long) head + 1 < maxYExclusive;
         boolean canRaiseHead = infill && roomForHigherWater;
-        boolean shouldRaisePlateau = canRaiseHead && plan(
-            inBounds, available, knownPixel, acceptedY, acceptedOcean, rawWater, stride, center,
-            head, head + 1, MAX_INFILL_CELLS, true, minY, maxYExclusive
-        );
+        boolean shouldRaisePlateau =
+                canRaiseHead
+                        && plan(
+                                inBounds,
+                                available,
+                                knownPixel,
+                                acceptedY,
+                                acceptedOcean,
+                                rawWater,
+                                stride,
+                                center,
+                                head,
+                                head + 1,
+                                MAX_INFILL_CELLS,
+                                true,
+                                minY,
+                                maxYExclusive);
         if (shouldRaisePlateau) {
             return new InlandWaterRefinement.Result(
-                new InlandWaterRefinement.Column(WaterBodyKind.RIVER, current.terrainY(), head + 1, current.solidTopY()),
-                InlandWaterRefinement.Change.ENCLOSED_WATER_RAISED
-            );
+                    new InlandWaterRefinement.Column(
+                            WaterBodyKind.RIVER, current.terrainY(), head + 1, current.solidTopY()),
+                    InlandWaterRefinement.Change.ENCLOSED_WATER_RAISED);
         }
         return unchanged;
     }
 
     /** Find the highest observed lower body that can remove only a perched band. */
     private static int perchedLowerBodyHead(
-        boolean[] inBounds, boolean[] available, boolean[] knownPixel, int[] y,
-        boolean[] ocean, boolean[] water, int[] initialBeds, int stride, int center,
-        InlandWaterRefinement.Column current, boolean infill, int minY, int maxYExclusive
-    ) {
+            boolean[] inBounds,
+            boolean[] available,
+            boolean[] knownPixel,
+            int[] y,
+            boolean[] ocean,
+            boolean[] water,
+            int[] initialBeds,
+            int stride,
+            int center,
+            InlandWaterRefinement.Column current,
+            boolean infill,
+            int minY,
+            int maxYExclusive) {
         if (current.solidTopY() != initialBeds[center]) {
             return minY;
         }
@@ -133,8 +220,10 @@ final class InlandWaterPlateauRefinement {
                 boolean inlandWater = !ocean[next] && water[next];
                 boolean observedWet = positivelyObserved && inlandWater;
                 int target = y[next];
-                boolean lowerHeadInRange = target > minY && target < current.surfaceY()
-                    && inRange(target, minY, maxYExclusive);
+                boolean lowerHeadInRange =
+                        target > minY
+                                && target < current.surfaceY()
+                                && inRange(target, minY, maxYExclusive);
                 boolean fitsWithoutChangingBed = target <= current.solidTopY();
                 if (!observedWet || !lowerHeadInRange || !fitsWithoutChangingBed) {
                     continue;
@@ -154,10 +243,21 @@ final class InlandWaterPlateauRefinement {
         Arrays.sort(targets, 0, targetCount);
         for (int i = targetCount - 1; i >= 0; i--) {
             int target = targets[i];
-            boolean supported = perchedComponentSupported(
-                inBounds, available, knownPixel, y, ocean, water, initialBeds,
-                stride, center, target, infill, minY, maxYExclusive
-            );
+            boolean supported =
+                    perchedComponentSupported(
+                            inBounds,
+                            available,
+                            knownPixel,
+                            y,
+                            ocean,
+                            water,
+                            initialBeds,
+                            stride,
+                            center,
+                            target,
+                            infill,
+                            minY,
+                            maxYExclusive);
             if (supported) {
                 return target;
             }
@@ -166,10 +266,19 @@ final class InlandWaterPlateauRefinement {
     }
 
     private static boolean perchedComponentSupported(
-        boolean[] inBounds, boolean[] available, boolean[] knownPixel, int[] y,
-        boolean[] ocean, boolean[] water, int[] initialBeds, int stride,
-        int center, int target, boolean infill, int minY, int maxYExclusive
-    ) {
+            boolean[] inBounds,
+            boolean[] available,
+            boolean[] knownPixel,
+            int[] y,
+            boolean[] ocean,
+            boolean[] water,
+            int[] initialBeds,
+            int stride,
+            int center,
+            int target,
+            boolean infill,
+            int minY,
+            int maxYExclusive) {
         int rows = y.length / stride;
         int[] members = new int[MAX_SUPPRESSION_CELLS];
         int[] lowerWetContacts = new int[MAX_SUPPRESSION_CELLS * 4];
@@ -180,8 +289,10 @@ final class InlandWaterPlateauRefinement {
         int minZ = center % stride, maxZ = minZ;
         for (int cursor = 0; cursor < memberCount; cursor++) {
             int member = members[cursor];
-            boolean originalPerchedBed = inRange(initialBeds[member], minY, maxYExclusive)
-                && initialBeds[member] >= target && initialBeds[member] < y[member];
+            boolean originalPerchedBed =
+                    inRange(initialBeds[member], minY, maxYExclusive)
+                            && initialBeds[member] >= target
+                            && initialBeds[member] < y[member];
             if (!originalPerchedBed) {
                 return false;
             }
@@ -202,10 +313,21 @@ final class InlandWaterPlateauRefinement {
                     if (unknownLowOutlet) {
                         return false;
                     }
-                    boolean upperInfillFeeder = infill && couldInfillUpperHead(
-                        inBounds, available, knownPixel, y, ocean, water, initialBeds,
-                        stride, next, target, minY, maxYExclusive
-                    );
+                    boolean upperInfillFeeder =
+                            infill
+                                    && couldInfillUpperHead(
+                                            inBounds,
+                                            available,
+                                            knownPixel,
+                                            y,
+                                            ocean,
+                                            water,
+                                            initialBeds,
+                                            stride,
+                                            next,
+                                            target,
+                                            minY,
+                                            maxYExclusive);
                     if (upperInfillFeeder) {
                         return false;
                     }
@@ -223,8 +345,10 @@ final class InlandWaterPlateauRefinement {
                     if (memberCount == MAX_SUPPRESSION_CELLS) {
                         return false;
                     }
-                    minX = Math.min(minX, nx); maxX = Math.max(maxX, nx);
-                    minZ = Math.min(minZ, nz); maxZ = Math.max(maxZ, nz);
+                    minX = Math.min(minX, nx);
+                    maxX = Math.max(maxX, nx);
+                    minZ = Math.min(minZ, nz);
+                    maxZ = Math.max(maxZ, nz);
                     boolean boundedWidth = maxX - minX + 1 <= MAX_PLATEAU_SPAN;
                     boolean boundedDepth = maxZ - minZ + 1 <= MAX_PLATEAU_SPAN;
                     if (!boundedWidth || !boundedDepth) {
@@ -249,16 +373,28 @@ final class InlandWaterPlateauRefinement {
         int windowMaxX = minX + PERCHED_OBSERVATION_RADIUS;
         int windowMinZ = maxZ - PERCHED_OBSERVATION_RADIUS;
         int windowMaxZ = minZ + PERCHED_OBSERVATION_RADIUS;
-        boolean completeWindow = isWithinGrid(windowMinX, windowMinZ, rows, stride)
-            && isWithinGrid(windowMaxX, windowMaxZ, rows, stride);
+        boolean completeWindow =
+                isWithinGrid(windowMinX, windowMinZ, rows, stride)
+                        && isWithinGrid(windowMaxX, windowMaxZ, rows, stride);
         if (!completeWindow) {
             return false;
         }
         for (int i = 0; i < exactCount; i++) {
-            boolean supported = hasPerchedLowerBodySupport(
-                inBounds, available, knownPixel, y, ocean, water, stride, exactContacts[i], target,
-                windowMinX, windowMinZ, windowMaxX, windowMaxZ
-            );
+            boolean supported =
+                    hasPerchedLowerBodySupport(
+                            inBounds,
+                            available,
+                            knownPixel,
+                            y,
+                            ocean,
+                            water,
+                            stride,
+                            exactContacts[i],
+                            target,
+                            windowMinX,
+                            windowMinZ,
+                            windowMaxX,
+                            windowMaxZ);
             if (supported) {
                 return true;
             }
@@ -268,10 +404,18 @@ final class InlandWaterPlateauRefinement {
 
     /** The existing eight-neighbor infill must not leave an inferred upper feeder. */
     private static boolean couldInfillUpperHead(
-        boolean[] inBounds, boolean[] available, boolean[] knownPixel, int[] y,
-        boolean[] ocean, boolean[] water, int[] initialBeds, int stride,
-        int center, int lowerBodyHead, int minY, int maxYExclusive
-    ) {
+            boolean[] inBounds,
+            boolean[] available,
+            boolean[] knownPixel,
+            int[] y,
+            boolean[] ocean,
+            boolean[] water,
+            int[] initialBeds,
+            int stride,
+            int center,
+            int lowerBodyHead,
+            int minY,
+            int maxYExclusive) {
         int rows = y.length / stride;
         int x = center / stride, z = center % stride;
         int commonHead = minY;
@@ -304,16 +448,26 @@ final class InlandWaterPlateauRefinement {
         }
         boolean higherWaterHead = commonHead > lowerBodyHead && commonHead > minY;
         boolean centerBelowHead = y[center] <= commonHead;
-        boolean roomAboveOriginalBed = inRange(initialBeds[center], minY, maxYExclusive)
-            && initialBeds[center] < commonHead;
+        boolean roomAboveOriginalBed =
+                inRange(initialBeds[center], minY, maxYExclusive)
+                        && initialBeds[center] < commonHead;
         return higherWaterHead && centerBelowHead && roomAboveOriginalBed;
     }
 
     private static boolean hasPerchedLowerBodySupport(
-        boolean[] inBounds, boolean[] available, boolean[] knownPixel, int[] y,
-        boolean[] ocean, boolean[] water, int stride, int seed, int target,
-        int minX, int minZ, int maxX, int maxZ
-    ) {
+            boolean[] inBounds,
+            boolean[] available,
+            boolean[] knownPixel,
+            int[] y,
+            boolean[] ocean,
+            boolean[] water,
+            int stride,
+            int seed,
+            int target,
+            int minX,
+            int minZ,
+            int maxX,
+            int maxZ) {
         int[] queue = new int[PERCHED_SUPPORT_CELLS];
         queue[0] = seed;
         int count = 1;
@@ -328,7 +482,8 @@ final class InlandWaterPlateauRefinement {
                 int next = nx * stride + nz;
                 boolean positivelyObserved = inBounds[next] && available[next] && knownPixel[next];
                 boolean inlandWaterAtTarget = !ocean[next] && water[next] && y[next] == target;
-                boolean newSupportCell = positivelyObserved && inlandWaterAtTarget && !contains(queue, count, next);
+                boolean newSupportCell =
+                        positivelyObserved && inlandWaterAtTarget && !contains(queue, count, next);
                 if (newSupportCell) {
                     queue[count++] = next;
                     if (count == PERCHED_SUPPORT_CELLS) {
@@ -342,10 +497,20 @@ final class InlandWaterPlateauRefinement {
 
     /** Every decision reads the same input plane; the whole plateau must fit its bounds. */
     private static boolean plan(
-        boolean[] inBounds, boolean[] available, boolean[] knownPixel, int[] y,
-        boolean[] ocean, boolean[] water, int stride, int center, int head, int target,
-        int maxCells, boolean raising, int minY, int maxYExclusive
-    ) {
+            boolean[] inBounds,
+            boolean[] available,
+            boolean[] knownPixel,
+            int[] y,
+            boolean[] ocean,
+            boolean[] water,
+            int stride,
+            int center,
+            int head,
+            int target,
+            int maxCells,
+            boolean raising,
+            int minY,
+            int maxYExclusive) {
         int rows = y.length / stride;
         int[] cells = new int[maxCells];
         int[] contacts = new int[maxCells * 4];
@@ -393,8 +558,9 @@ final class InlandWaterPlateauRefinement {
                         maxZ = Math.max(maxZ, nz);
                         int plateauWidth = maxX - minX + 1;
                         int plateauDepth = maxZ - minZ + 1;
-                        boolean withinAllowedSpan = plateauWidth <= MAX_PLATEAU_SPAN
-                            && plateauDepth <= MAX_PLATEAU_SPAN;
+                        boolean withinAllowedSpan =
+                                plateauWidth <= MAX_PLATEAU_SPAN
+                                        && plateauDepth <= MAX_PLATEAU_SPAN;
                         if (!withinAllowedSpan) {
                             return false;
                         }
@@ -413,7 +579,17 @@ final class InlandWaterPlateauRefinement {
         }
         int supportNeeded = raising ? 16 : Math.max(8, count * 2);
         for (int i = 0; i < contactCount; i++) {
-            if (hasSupport(inBounds, available, knownPixel, y, ocean, water, stride, contacts[i], target, supportNeeded)) {
+            if (hasSupport(
+                    inBounds,
+                    available,
+                    knownPixel,
+                    y,
+                    ocean,
+                    water,
+                    stride,
+                    contacts[i],
+                    target,
+                    supportNeeded)) {
                 return true;
             }
         }
@@ -422,9 +598,16 @@ final class InlandWaterPlateauRefinement {
 
     /** A positive connected support certificate; unobserved cells never add area. */
     private static boolean hasSupport(
-        boolean[] inBounds, boolean[] available, boolean[] knownPixel, int[] y,
-        boolean[] ocean, boolean[] water, int stride, int seed, int target, int needed
-    ) {
+            boolean[] inBounds,
+            boolean[] available,
+            boolean[] knownPixel,
+            int[] y,
+            boolean[] ocean,
+            boolean[] water,
+            int stride,
+            int seed,
+            int target,
+            int needed) {
         int rows = y.length / stride;
         int seedX = seed / stride;
         int seedZ = seed % stride;
@@ -472,9 +655,15 @@ final class InlandWaterPlateauRefinement {
     }
 
     private static boolean validLayout(
-        boolean[] inBounds, boolean[] available, boolean[] knownPixel, int[] y,
-        boolean[] ocean, boolean[] water, int stride, int x, int z
-    ) {
+            boolean[] inBounds,
+            boolean[] available,
+            boolean[] knownPixel,
+            int[] y,
+            boolean[] ocean,
+            boolean[] water,
+            int stride,
+            int x,
+            int z) {
         boolean terrainArraysPresent = inBounds != null && available != null && y != null;
         boolean waterArraysPresent = knownPixel != null && ocean != null && water != null;
         if (!terrainArraysPresent || !waterArraysPresent || stride <= 0) {
@@ -486,7 +675,8 @@ final class InlandWaterPlateauRefinement {
         }
         int size = y.length;
         boolean terrainArraySizesMatch = inBounds.length == size && available.length == size;
-        boolean waterArraySizesMatch = knownPixel.length == size && ocean.length == size && water.length == size;
+        boolean waterArraySizesMatch =
+                knownPixel.length == size && ocean.length == size && water.length == size;
         boolean centerWithinGrid = isWithinGrid(x, z, size / stride, stride);
         return terrainArraySizesMatch && waterArraySizesMatch && centerWithinGrid;
     }

@@ -1,21 +1,23 @@
 package com.github.intplex.earth.terrain;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import com.github.intplex.earth.EarthGenConfig;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.concurrent.Executors;
-import javax.imageio.ImageIO;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import javax.imageio.ImageIO;
 
 class TerrainServiceSeamPatchTest {
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @AfterEach
     void tearDown() {
@@ -56,55 +58,64 @@ class TerrainServiceSeamPatchTest {
         installServices(zoom, shallowMeters, seamMeters, seamMeters);
     }
 
-    private void installServices(int zoom, double shallowMeters, double outerSeamMeters, double innerSeamMeters) {
+    private void installServices(
+            int zoom, double shallowMeters, double outerSeamMeters, double innerSeamMeters) {
         EarthGenConfig.setActiveZoom(zoom);
 
-        TerrariumTileService activeTerrainService = TerrariumTileService.forTesting(
-            new TerrariumTileService.Config(
-                tempDir.resolve("terrarium-active"),
-                Executors.newSingleThreadExecutor(),
-                key -> createTerrariumSeamPng(zoom, key, shallowMeters, outerSeamMeters, innerSeamMeters),
-                64,
-                0,
-                zoom
-            )
-        );
-        TerrariumTileService recoveryTerrainService = TerrariumTileService.forTesting(
-            new TerrariumTileService.Config(
-                tempDir.resolve("terrarium-recovery"),
-                Executors.newSingleThreadExecutor(),
-                key -> createFlatTerrariumPng(shallowMeters),
-                64,
-                0,
-                OceanBathymetryRecovery.SOURCE_ZOOM
-            )
-        );
-        SurfaceWaterTileService surfaceWaterTileService = SurfaceWaterTileService.forTesting(
-            new SurfaceWaterTileService.Config(
-                tempDir.resolve("surface-water"),
-                Executors.newSingleThreadExecutor(),
-                key -> createSurfaceWaterPng(0xFFFFFFFF),
-                64,
-                0,
-                EarthGenConfig.waterSourceZoomForWorldZoom(zoom)
-            )
-        );
+        TerrariumTileService activeTerrainService =
+                TerrariumTileService.forTesting(
+                        new TerrariumTileService.Config(
+                                tempDir.resolve("terrarium-active"),
+                                Executors.newSingleThreadExecutor(),
+                                key ->
+                                        createTerrariumSeamPng(
+                                                zoom,
+                                                key,
+                                                shallowMeters,
+                                                outerSeamMeters,
+                                                innerSeamMeters),
+                                64,
+                                0,
+                                zoom));
+        TerrariumTileService recoveryTerrainService =
+                TerrariumTileService.forTesting(
+                        new TerrariumTileService.Config(
+                                tempDir.resolve("terrarium-recovery"),
+                                Executors.newSingleThreadExecutor(),
+                                key -> createFlatTerrariumPng(shallowMeters),
+                                64,
+                                0,
+                                OceanBathymetryRecovery.SOURCE_ZOOM));
+        SurfaceWaterTileService surfaceWaterTileService =
+                SurfaceWaterTileService.forTesting(
+                        new SurfaceWaterTileService.Config(
+                                tempDir.resolve("surface-water"),
+                                Executors.newSingleThreadExecutor(),
+                                key -> createSurfaceWaterPng(0xFFFFFFFF),
+                                64,
+                                0,
+                                EarthGenConfig.waterSourceZoomForWorldZoom(zoom)));
 
-        TerrainServices.overrideServicesForTesting(activeTerrainService, recoveryTerrainService, null, surfaceWaterTileService);
+        TerrainServices.overrideServicesForTesting(
+                activeTerrainService, recoveryTerrainService, null, surfaceWaterTileService);
         TerrainService.clearCaches();
     }
 
     private static byte[] createTerrariumSeamPng(
-        int zoom,
-        TileKey key,
-        double shallowMeters,
-        double outerSeamMeters,
-        double innerSeamMeters
-    ) throws IOException {
+            int zoom,
+            TileKey key,
+            double shallowMeters,
+            double outerSeamMeters,
+            double innerSeamMeters)
+            throws IOException {
         int shallowRgb = encodeTerrariumRgb(shallowMeters);
         int outerSeamRgb = encodeTerrariumRgb(outerSeamMeters);
         int innerSeamRgb = encodeTerrariumRgb(innerSeamMeters);
-        BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_RGB);
+        BufferedImage image =
+                new BufferedImage(
+                        EarthGenConfig.TILE_SIZE,
+                        EarthGenConfig.TILE_SIZE,
+                        BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < EarthGenConfig.TILE_SIZE; y++) {
             for (int x = 0; x < EarthGenConfig.TILE_SIZE; x++) {
                 image.setRGB(x, y, shallowRgb);
@@ -135,7 +146,11 @@ class TerrainServiceSeamPatchTest {
 
     private static byte[] createFlatTerrariumPng(double meters) throws IOException {
         int rgb = encodeTerrariumRgb(meters);
-        BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_RGB);
+        BufferedImage image =
+                new BufferedImage(
+                        EarthGenConfig.TILE_SIZE,
+                        EarthGenConfig.TILE_SIZE,
+                        BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < EarthGenConfig.TILE_SIZE; y++) {
             for (int x = 0; x < EarthGenConfig.TILE_SIZE; x++) {
                 image.setRGB(x, y, rgb);
@@ -147,7 +162,11 @@ class TerrainServiceSeamPatchTest {
     }
 
     private static byte[] createSurfaceWaterPng(int argb) throws IOException {
-        BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage image =
+                new BufferedImage(
+                        EarthGenConfig.TILE_SIZE,
+                        EarthGenConfig.TILE_SIZE,
+                        BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < EarthGenConfig.TILE_SIZE; y++) {
             for (int x = 0; x < EarthGenConfig.TILE_SIZE; x++) {
                 image.setRGB(x, y, argb);

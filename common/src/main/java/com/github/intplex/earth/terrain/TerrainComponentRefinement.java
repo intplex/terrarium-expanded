@@ -18,25 +18,48 @@ final class TerrainComponentRefinement {
     private static final int[] SUPPORT_X = {1, -1, 0, 0};
     private static final int[] SUPPORT_Z = {0, 0, 1, -1};
 
-    private TerrainComponentRefinement() {
-    }
+    private TerrainComponentRefinement() {}
 
     /** Return the current height unless a complete small island supports a shared cap. */
     static int capHeight(
-        boolean[] inBounds, int[] terrainY, boolean[] ocean, int stride,
-        int centerX, int centerZ, int currentY, int minY, int maxYExclusive
-    ) {
-        return capHeight(inBounds, terrainY, ocean, null, null, stride,
-            centerX, centerZ, currentY, minY, maxYExclusive);
+            boolean[] inBounds,
+            int[] terrainY,
+            boolean[] ocean,
+            int stride,
+            int centerX,
+            int centerZ,
+            int currentY,
+            int minY,
+            int maxYExclusive) {
+        return capHeight(
+                inBounds,
+                terrainY,
+                ocean,
+                null,
+                null,
+                stride,
+                centerX,
+                centerZ,
+                currentY,
+                minY,
+                maxYExclusive);
     }
 
     /** Positive known-water support permits a smaller isolated source peak. */
     static int capHeight(
-        boolean[] inBounds, int[] terrainY, boolean[] ocean,
-        boolean[] waterKnown, boolean[] rawWater, int stride,
-        int centerX, int centerZ, int currentY, int minY, int maxYExclusive
-    ) {
-        boolean validSourceLayout = validLayout(inBounds, terrainY, ocean, stride, centerX, centerZ);
+            boolean[] inBounds,
+            int[] terrainY,
+            boolean[] ocean,
+            boolean[] waterKnown,
+            boolean[] rawWater,
+            int stride,
+            int centerX,
+            int centerZ,
+            int currentY,
+            int minY,
+            int maxYExclusive) {
+        boolean validSourceLayout =
+                validLayout(inBounds, terrainY, ocean, stride, centerX, centerZ);
         boolean validHeightRange = minY < maxYExclusive && inRange(currentY, minY, maxYExclusive);
         if (!validSourceLayout || !validHeightRange) {
             return currentY;
@@ -49,25 +72,38 @@ final class TerrainComponentRefinement {
         }
         // A single low observation on a slope does not imply an elevated median.
         // Reject these windows before allocating and sorting the 25 heights.
-        if (!hasLowerMedian(inBounds, terrainY, stride, centerX, centerZ, currentY, minY, maxYExclusive)) {
+        if (!hasLowerMedian(
+                inBounds, terrainY, stride, centerX, centerZ, currentY, minY, maxYExclusive)) {
             return currentY;
         }
-        Integer ambient = medianHeight(inBounds, terrainY, stride, centerX, centerZ, minY, maxYExclusive);
+        Integer ambient =
+                medianHeight(inBounds, terrainY, stride, centerX, centerZ, minY, maxYExclusive);
         boolean elevatedAboveAmbient = ambient != null && (long) currentY > (long) ambient + 1;
         if (!elevatedAboveAmbient) {
             return currentY;
         }
-        Component component = collect(
-            inBounds, terrainY, ocean, stride, centerX, centerZ, ambient, minY, maxYExclusive
-        );
+        Component component =
+                collect(
+                        inBounds,
+                        terrainY,
+                        ocean,
+                        stride,
+                        centerX,
+                        centerZ,
+                        ambient,
+                        minY,
+                        maxYExclusive);
         if (component == null) {
             return currentY;
         }
         boolean tallPeakPresent = (long) component.maxHeight() - component.capY() >= MIN_PEAK_RISE;
-        boolean minimumWetPeakRise = (long) component.maxHeight() - component.capY() >= MIN_WET_PEAK_RISE;
-        boolean lowerWetPeakPresent = minimumWetPeakRise
-            && hasModifiedKnownWetMember(component, terrainY, waterKnown, rawWater);
-        boolean membersSeparatedFromPerimeter = (long) component.minHeight() - component.capY() >= MIN_MEMBER_RISE;
+        boolean minimumWetPeakRise =
+                (long) component.maxHeight() - component.capY() >= MIN_WET_PEAK_RISE;
+        boolean lowerWetPeakPresent =
+                minimumWetPeakRise
+                        && hasModifiedKnownWetMember(component, terrainY, waterKnown, rawWater);
+        boolean membersSeparatedFromPerimeter =
+                (long) component.minHeight() - component.capY() >= MIN_MEMBER_RISE;
         if (!tallPeakPresent && !lowerWetPeakPresent) {
             return currentY;
         }
@@ -75,27 +111,39 @@ final class TerrainComponentRefinement {
         if (!stablePerimeter) {
             return currentY;
         }
-        AmbientSupport ambientSupport = inspectMemberMedians(component, inBounds, terrainY, stride, minY, maxYExclusive);
+        AmbientSupport ambientSupport =
+                inspectMemberMedians(component, inBounds, terrainY, stride, minY, maxYExclusive);
         boolean completeSharedAmbient = ambientSupport != AmbientSupport.NONE;
         boolean strictComponent = membersSeparatedFromPerimeter && completeSharedAmbient;
         boolean membersAbovePerimeter = (long) component.minHeight() - component.capY() >= 1;
-        boolean exactAmbientShoulderComponent = membersAbovePerimeter && ambientSupport == AmbientSupport.EXACTLY_BELOW_CAP;
+        boolean exactAmbientShoulderComponent =
+                membersAbovePerimeter && ambientSupport == AmbientSupport.EXACTLY_BELOW_CAP;
         boolean certifiedMembership = strictComponent || exactAmbientShoulderComponent;
         boolean queryAboveProtectedShoulder = (long) currentY - component.capY() >= MIN_MEMBER_RISE;
         if (!certifiedMembership || !queryAboveProtectedShoulder) {
             return currentY;
         }
         if (!tallPeakPresent) {
-            boolean canonicalAmbient = ambientSupport == AmbientSupport.EXACTLY_BELOW_CAP
-                || ambientSupport == AmbientSupport.EXACTLY_AT_CAP;
+            boolean canonicalAmbient =
+                    ambientSupport == AmbientSupport.EXACTLY_BELOW_CAP
+                            || ambientSupport == AmbientSupport.EXACTLY_AT_CAP;
             if (!canonicalAmbient) {
                 return currentY;
             }
-            int waterHead = ambientSupport == AmbientSupport.EXACTLY_BELOW_CAP
-                ? component.capY() - 1 : component.capY();
-            boolean connectedWetSupport = hasConnectedWetSupport(
-                component, inBounds, terrainY, ocean, waterKnown, rawWater, stride, waterHead
-            );
+            int waterHead =
+                    ambientSupport == AmbientSupport.EXACTLY_BELOW_CAP
+                            ? component.capY() - 1
+                            : component.capY();
+            boolean connectedWetSupport =
+                    hasConnectedWetSupport(
+                            component,
+                            inBounds,
+                            terrainY,
+                            ocean,
+                            waterKnown,
+                            rawWater,
+                            stride,
+                            waterHead);
             if (!connectedWetSupport) {
                 return currentY;
             }
@@ -104,13 +152,13 @@ final class TerrainComponentRefinement {
     }
 
     private static boolean hasModifiedKnownWetMember(
-        Component component, int[] terrainY, boolean[] known, boolean[] water
-    ) {
+            Component component, int[] terrainY, boolean[] known, boolean[] water) {
         boolean waterPlanesPresent = known != null && water != null;
         if (!waterPlanesPresent) {
             return false;
         }
-        boolean waterPlaneSizesMatch = known.length == terrainY.length && water.length == terrainY.length;
+        boolean waterPlaneSizesMatch =
+                known.length == terrainY.length && water.length == terrainY.length;
         if (!waterPlaneSizesMatch) {
             return false;
         }
@@ -126,9 +174,14 @@ final class TerrainComponentRefinement {
     }
 
     private static boolean hasConnectedWetSupport(
-        Component component, boolean[] inBounds, int[] terrainY, boolean[] ocean,
-        boolean[] known, boolean[] water, int stride, int head
-    ) {
+            Component component,
+            boolean[] inBounds,
+            int[] terrainY,
+            boolean[] ocean,
+            boolean[] known,
+            boolean[] water,
+            int stride,
+            int head) {
         int minMemberX = Integer.MAX_VALUE, minMemberZ = Integer.MAX_VALUE;
         int maxMemberX = Integer.MIN_VALUE, maxMemberZ = Integer.MIN_VALUE;
         for (int i = 0; i < component.memberCount(); i++) {
@@ -172,9 +225,9 @@ final class TerrainComponentRefinement {
                             continue;
                         }
                         int next = nextX * stride + nextZ;
-                        boolean observedWetSupport = isKnownWetAtHead(
-                            next, inBounds, terrainY, ocean, known, water, head
-                        );
+                        boolean observedWetSupport =
+                                isKnownWetAtHead(
+                                        next, inBounds, terrainY, ocean, known, water, head);
                         if (observedWetSupport && !contains(queue, count, next)) {
                             queue[count++] = next;
                             if (count == WET_SUPPORT_CELLS) {
@@ -189,18 +242,28 @@ final class TerrainComponentRefinement {
     }
 
     private static boolean isKnownWetAtHead(
-        int index, boolean[] inBounds, int[] terrainY, boolean[] ocean,
-        boolean[] known, boolean[] water, int head
-    ) {
+            int index,
+            boolean[] inBounds,
+            int[] terrainY,
+            boolean[] ocean,
+            boolean[] known,
+            boolean[] water,
+            int head) {
         boolean positivelyObserved = inBounds[index] && known[index] && water[index];
         boolean inlandAtAmbient = !ocean[index] && terrainY[index] == head;
         return positivelyObserved && inlandAtAmbient;
     }
 
     private static Component collect(
-        boolean[] inBounds, int[] terrainY, boolean[] ocean, int stride,
-        int centerX, int centerZ, int ambient, int minY, int maxYExclusive
-    ) {
+            boolean[] inBounds,
+            int[] terrainY,
+            boolean[] ocean,
+            int stride,
+            int centerX,
+            int centerZ,
+            int ambient,
+            int minY,
+            int maxYExclusive) {
         int[] members = new int[MAX_COMPONENT_CELLS];
         int[] perimeter = new int[MAX_COMPONENT_CELLS * 8];
         members[0] = centerX * stride + centerZ;
@@ -259,7 +322,8 @@ final class TerrainComponentRefinement {
         if (perimeterCount == 0) {
             return null;
         }
-        return new Component(members, memberCount, perimeter, perimeterCount, minHeight, maxHeight, capY);
+        return new Component(
+                members, memberCount, perimeter, perimeterCount, minHeight, maxHeight, capY);
     }
 
     private static boolean hasStablePerimeter(Component component, int[] terrainY) {
@@ -275,13 +339,25 @@ final class TerrainComponentRefinement {
     }
 
     private static AmbientSupport inspectMemberMedians(
-        Component component, boolean[] inBounds, int[] terrainY, int stride, int minY, int maxYExclusive
-    ) {
+            Component component,
+            boolean[] inBounds,
+            int[] terrainY,
+            int stride,
+            int minY,
+            int maxYExclusive) {
         boolean everyMedianExactlyBelowCap = true;
         boolean everyMedianExactlyAtCap = true;
         for (int i = 0; i < component.memberCount(); i++) {
             int member = component.members()[i];
-            Integer median = medianHeight(inBounds, terrainY, stride, member / stride, member % stride, minY, maxYExclusive);
+            Integer median =
+                    medianHeight(
+                            inBounds,
+                            terrainY,
+                            stride,
+                            member / stride,
+                            member % stride,
+                            minY,
+                            maxYExclusive);
             if (median == null) {
                 return AmbientSupport.NONE;
             }
@@ -300,12 +376,20 @@ final class TerrainComponentRefinement {
         if (everyMedianExactlyBelowCap) {
             return AmbientSupport.EXACTLY_BELOW_CAP;
         }
-        return everyMedianExactlyAtCap ? AmbientSupport.EXACTLY_AT_CAP : AmbientSupport.WITHIN_CAP_RANGE;
+        return everyMedianExactlyAtCap
+                ? AmbientSupport.EXACTLY_AT_CAP
+                : AmbientSupport.WITHIN_CAP_RANGE;
     }
 
     private static boolean hasLowerMedian(
-        boolean[] inBounds, int[] terrainY, int stride, int x, int z, int currentY, int minY, int maxYExclusive
-    ) {
+            boolean[] inBounds,
+            int[] terrainY,
+            int stride,
+            int x,
+            int z,
+            int currentY,
+            int minY,
+            int maxYExclusive) {
         if (!completeMedianWindow(x, z, terrainY.length / stride, stride)) {
             return false;
         }
@@ -320,7 +404,9 @@ final class TerrainComponentRefinement {
                 // Once a majority is too high, no remaining value can allow it.
                 if ((long) currentY - terrainY[index] < MIN_MEMBER_RISE) {
                     tooHigh++;
-                    if (tooHigh > MEDIAN_WIDTH * MEDIAN_WIDTH / 2) return false;
+                    if (tooHigh > MEDIAN_WIDTH * MEDIAN_WIDTH / 2) {
+                        return false;
+                    }
                 }
             }
         }
@@ -328,8 +414,13 @@ final class TerrainComponentRefinement {
     }
 
     private static Integer medianHeight(
-        boolean[] inBounds, int[] terrainY, int stride, int x, int z, int minY, int maxYExclusive
-    ) {
+            boolean[] inBounds,
+            int[] terrainY,
+            int stride,
+            int x,
+            int z,
+            int minY,
+            int maxYExclusive) {
         if (!completeMedianWindow(x, z, terrainY.length / stride, stride)) {
             return null;
         }
@@ -354,12 +445,14 @@ final class TerrainComponentRefinement {
         return completeX && completeZ;
     }
 
-    private static boolean validLayout(boolean[] inBounds, int[] terrainY, boolean[] ocean, int stride, int x, int z) {
+    private static boolean validLayout(
+            boolean[] inBounds, int[] terrainY, boolean[] ocean, int stride, int x, int z) {
         boolean missingSource = inBounds == null || terrainY == null || ocean == null;
         if (missingSource || stride <= 0) {
             return false;
         }
-        boolean matchingSizes = inBounds.length == terrainY.length && ocean.length == terrainY.length;
+        boolean matchingSizes =
+                inBounds.length == terrainY.length && ocean.length == terrainY.length;
         boolean completeRows = terrainY.length % stride == 0;
         return matchingSizes && completeRows && withinGrid(x, z, terrainY.length / stride, stride);
     }
@@ -384,10 +477,13 @@ final class TerrainComponentRefinement {
     }
 
     private record Component(
-        int[] members, int memberCount, int[] perimeter, int perimeterCount,
-        int minHeight, int maxHeight, int capY
-    ) {
-    }
+            int[] members,
+            int memberCount,
+            int[] perimeter,
+            int perimeterCount,
+            int minHeight,
+            int maxHeight,
+            int capY) {}
 
     private enum AmbientSupport {
         NONE,

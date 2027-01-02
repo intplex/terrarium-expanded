@@ -1,22 +1,25 @@
 package com.github.intplex.earth.terrain;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import com.github.intplex.earth.EarthGenConfig;
+
+import net.minecraft.world.level.levelgen.DensityFunction;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.concurrent.Executors;
-import javax.imageio.ImageIO;
-import net.minecraft.world.level.levelgen.DensityFunction;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import javax.imageio.ImageIO;
 
 class TerrainServiceGoldenCoordinatesTest {
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @AfterEach
     void tearDown() {
@@ -58,32 +61,35 @@ class TerrainServiceGoldenCoordinatesTest {
 
     private void installFlatServices(double meters) {
         EarthGenConfig.setActiveZoom(EarthGenConfig.DEFAULT_ZOOM);
-        TerrariumTileService terrariumTileService = TerrariumTileService.forTesting(
-            new TerrariumTileService.Config(
-                tempDir.resolve("terrarium"),
-                Executors.newSingleThreadExecutor(),
-                key -> createTerrariumPngForMeters(meters),
-                64,
-                0,
-                EarthGenConfig.activeZoom()
-            )
-        );
-        SurfaceWaterTileService surfaceWaterTileService = SurfaceWaterTileService.forTesting(
-            new SurfaceWaterTileService.Config(
-                tempDir.resolve("surface-water"),
-                Executors.newSingleThreadExecutor(),
-                key -> createSurfaceWaterPng(0xFFFFFFFF),
-                64,
-                0,
-                EarthGenConfig.activeWaterZoom()
-            )
-        );
-        TerrainServices.overrideServicesForTesting(terrariumTileService, null, null, surfaceWaterTileService);
+        TerrariumTileService terrariumTileService =
+                TerrariumTileService.forTesting(
+                        new TerrariumTileService.Config(
+                                tempDir.resolve("terrarium"),
+                                Executors.newSingleThreadExecutor(),
+                                key -> createTerrariumPngForMeters(meters),
+                                64,
+                                0,
+                                EarthGenConfig.activeZoom()));
+        SurfaceWaterTileService surfaceWaterTileService =
+                SurfaceWaterTileService.forTesting(
+                        new SurfaceWaterTileService.Config(
+                                tempDir.resolve("surface-water"),
+                                Executors.newSingleThreadExecutor(),
+                                key -> createSurfaceWaterPng(0xFFFFFFFF),
+                                64,
+                                0,
+                                EarthGenConfig.activeWaterZoom()));
+        TerrainServices.overrideServicesForTesting(
+                terrariumTileService, null, null, surfaceWaterTileService);
     }
 
     private static byte[] createTerrariumPngForMeters(double meters) throws IOException {
         int rgb = encodeTerrariumRgb(meters);
-        BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_RGB);
+        BufferedImage image =
+                new BufferedImage(
+                        EarthGenConfig.TILE_SIZE,
+                        EarthGenConfig.TILE_SIZE,
+                        BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < EarthGenConfig.TILE_SIZE; y++) {
             for (int x = 0; x < EarthGenConfig.TILE_SIZE; x++) {
                 image.setRGB(x, y, rgb);
@@ -95,7 +101,11 @@ class TerrainServiceGoldenCoordinatesTest {
     }
 
     private static byte[] createSurfaceWaterPng(int argb) throws IOException {
-        BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage image =
+                new BufferedImage(
+                        EarthGenConfig.TILE_SIZE,
+                        EarthGenConfig.TILE_SIZE,
+                        BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < EarthGenConfig.TILE_SIZE; y++) {
             for (int x = 0; x < EarthGenConfig.TILE_SIZE; x++) {
                 image.setRGB(x, y, argb);

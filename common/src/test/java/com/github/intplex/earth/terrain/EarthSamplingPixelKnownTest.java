@@ -1,24 +1,26 @@
 package com.github.intplex.earth.terrain;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.github.intplex.earth.EarthGenConfig;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
-import javax.imageio.ImageIO;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import javax.imageio.ImageIO;
 
 class EarthSamplingPixelKnownTest {
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @AfterEach
     void tearDown() {
@@ -36,7 +38,9 @@ class EarthSamplingPixelKnownTest {
         assertTrue(mutable.surfaceWaterPixelKnown());
         assertTrue(mutable.toProbe().surfaceWaterPixelKnown());
         mutable.set(true, 65, false, true, true);
-        assertFalse(mutable.surfaceWaterPixelKnown(), "A legacy write must clear prior scratch evidence");
+        assertFalse(
+                mutable.surfaceWaterPixelKnown(),
+                "A legacy write must clear prior scratch evidence");
         assertFalse(mutable.toProbe().surfaceWaterPixelKnown());
         assertTrue(mutable.toProbe().rawSurfaceWater());
         assertTrue(mutable.toProbe().surfaceWaterDataAvailable());
@@ -44,7 +48,8 @@ class EarthSamplingPixelKnownTest {
     }
 
     @Test
-    void decodedLoadedTilePreservesTileAvailabilityWhileSeparatingUnknownPixelsWithoutExtraFetches() throws Exception {
+    void decodedLoadedTilePreservesTileAvailabilityWhileSeparatingUnknownPixelsWithoutExtraFetches()
+            throws Exception {
         AtomicInteger terrainFetches = new AtomicInteger();
         AtomicInteger waterFetches = new AtomicInteger();
         installServices(terrainFetches, waterFetches);
@@ -56,9 +61,14 @@ class EarthSamplingPixelKnownTest {
         var partial = EarthSamplingFacade.sampleTerrain(3, 0, caches);
         var unsupportedColor = EarthSamplingFacade.sampleTerrain(4, 0, caches);
 
-        for (var probe : new EarthSamplingResult.TerrainProbe[] {dry, noData, water, partial, unsupportedColor}) {
+        for (var probe :
+                new EarthSamplingResult.TerrainProbe[] {
+                    dry, noData, water, partial, unsupportedColor
+                }) {
             assertTrue(probe.inBounds());
-            assertTrue(probe.surfaceWaterDataAvailable(), "Tile availability is independent of pixel validity");
+            assertTrue(
+                    probe.surfaceWaterDataAvailable(),
+                    "Tile availability is independent of pixel validity");
         }
         assertTrue(dry.surfaceWaterPixelKnown());
         assertFalse(dry.rawSurfaceWater());
@@ -71,7 +81,8 @@ class EarthSamplingPixelKnownTest {
         assertFalse(unsupportedColor.surfaceWaterPixelKnown());
         assertFalse(unsupportedColor.rawSurfaceWater());
         assertEquals(1, terrainFetches.get());
-        assertEquals(1, waterFetches.get(), "The known-pixel bit must use the already decoded tile");
+        assertEquals(
+                1, waterFetches.get(), "The known-pixel bit must use the already decoded tile");
     }
 
     @Test
@@ -109,30 +120,47 @@ class EarthSamplingPixelKnownTest {
         assertTrue(out.surfaceWaterDataAvailable());
         EarthSamplingFacade.sampleTerrainInto(context, 0, 0, caches, out);
         assertTrue(out.surfaceWaterPixelKnown());
-        EarthSamplingFacade.sampleTerrainInto(context, EarthGenConfig.halfSpan() + 16, 0, caches, out);
+        EarthSamplingFacade.sampleTerrainInto(
+                context, EarthGenConfig.halfSpan() + 16, 0, caches, out);
         assertFalse(out.inBounds());
         assertFalse(out.surfaceWaterPixelKnown());
         assertFalse(out.toProbe().surfaceWaterPixelKnown());
     }
 
-    private void installServices(AtomicInteger terrainFetches, AtomicInteger waterFetches) throws IOException {
+    private void installServices(AtomicInteger terrainFetches, AtomicInteger waterFetches)
+            throws IOException {
         byte[] terrain = png(false);
         byte[] water = png(true);
-        var terrainService = TerrariumTileService.forTesting(new TerrariumTileService.Config(
-            tempDir.resolve("terrain"), Executors.newSingleThreadExecutor(),
-            key -> { terrainFetches.incrementAndGet(); return terrain; },
-            64, 0, EarthGenConfig.activeZoom()
-        ));
-        var waterService = SurfaceWaterTileService.forTesting(new SurfaceWaterTileService.Config(
-            tempDir.resolve("water"), Executors.newSingleThreadExecutor(),
-            key -> { waterFetches.incrementAndGet(); return water; },
-            64, 0, EarthGenConfig.activeWaterZoom()
-        ));
+        var terrainService =
+                TerrariumTileService.forTesting(
+                        new TerrariumTileService.Config(
+                                tempDir.resolve("terrain"),
+                                Executors.newSingleThreadExecutor(),
+                                key -> {
+                                    terrainFetches.incrementAndGet();
+                                    return terrain;
+                                },
+                                64,
+                                0,
+                                EarthGenConfig.activeZoom()));
+        var waterService =
+                SurfaceWaterTileService.forTesting(
+                        new SurfaceWaterTileService.Config(
+                                tempDir.resolve("water"),
+                                Executors.newSingleThreadExecutor(),
+                                key -> {
+                                    waterFetches.incrementAndGet();
+                                    return water;
+                                },
+                                64,
+                                0,
+                                EarthGenConfig.activeWaterZoom()));
         TerrainServices.overrideServicesForTesting(terrainService, null, null, waterService);
     }
 
     @Test
-    void previewReplayRetainsObservedUnknownWaterPixelWithoutClaimingMissingTile() throws Exception {
+    void previewReplayRetainsObservedUnknownWaterPixelWithoutClaimingMissingTile()
+            throws Exception {
         AtomicInteger terrainFetches = new AtomicInteger();
         AtomicInteger waterFetches = new AtomicInteger();
         installServices(terrainFetches, waterFetches);

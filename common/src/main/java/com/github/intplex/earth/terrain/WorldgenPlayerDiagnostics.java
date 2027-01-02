@@ -7,8 +7,7 @@ import net.minecraft.server.level.ServerPlayer;
 public final class WorldgenPlayerDiagnostics {
     private static volatile PlayerSnapshot latest = PlayerSnapshot.NONE;
 
-    private WorldgenPlayerDiagnostics() {
-    }
+    private WorldgenPlayerDiagnostics() {}
 
     public static void updateFromServer(MinecraftServer server) {
         if (server == null) {
@@ -23,13 +22,13 @@ public final class WorldgenPlayerDiagnostics {
         }
 
         ServerPlayer player = overworld.players().get(0);
-        latest = new PlayerSnapshot(
-            true,
-            player.getScoreboardName(),
-            player.getBlockX(),
-            player.getBlockY(),
-            player.getBlockZ()
-        );
+        latest =
+                new PlayerSnapshot(
+                        true,
+                        player.getScoreboardName(),
+                        player.getBlockX(),
+                        player.getBlockY(),
+                        player.getBlockZ());
     }
 
     public static String currentPlayerLabel() {
@@ -37,17 +36,22 @@ public final class WorldgenPlayerDiagnostics {
         if (!snapshot.available()) {
             return "player=<none>";
         }
-        return "player=" + snapshot.name()
-            + " playerBlockX=" + snapshot.blockX()
-            + " playerBlockY=" + snapshot.blockY()
-            + " playerBlockZ=" + snapshot.blockZ();
+        return "player="
+                + snapshot.name()
+                + " playerBlockX="
+                + snapshot.blockX()
+                + " playerBlockY="
+                + snapshot.blockY()
+                + " playerBlockZ="
+                + snapshot.blockZ();
     }
 
     public static void clear() {
         latest = PlayerSnapshot.NONE;
     }
 
-    private record PlayerSnapshot(boolean available, String name, int blockX, int blockY, int blockZ) {
+    private record PlayerSnapshot(
+            boolean available, String name, int blockX, int blockY, int blockZ) {
         private static final PlayerSnapshot NONE = new PlayerSnapshot(false, "", 0, 0, 0);
     }
 }

@@ -1,5 +1,16 @@
 package com.github.intplex.earth.terrain;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -12,50 +23,52 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RemotePngTileStoreTest {
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @Test
     void immediateCompletionSucceedsAndEvictedTilesReloadFromDisk() {
         AtomicInteger downloads = new AtomicInteger();
-        RemotePngTileStore<TestTile> store = store(new ImmediateExecutor(), key -> {
-            downloads.incrementAndGet();
-            return new byte[] {1};
-        }, (bytes, key) -> new TestTile(), 0);
+        RemotePngTileStore<TestTile> store =
+                store(
+                        new ImmediateExecutor(),
+                        key -> {
+                            downloads.incrementAndGet();
+                            return new byte[] {1};
+                        },
+                        (bytes, key) -> new TestTile(),
+                        0);
         TileKey firstKey = new TileKey(1, 1);
 
         TestTile first = store.getOrLoad(firstKey);
         assertSame(first, store.getOrLoad(firstKey));
         store.getOrLoad(new TileKey(1, 2));
         assertNotSame(first, store.getOrLoad(firstKey));
-        assertEquals(2, downloads.get(), "evicted tile should reload from disk, not a retained future");
+        assertEquals(
+                2, downloads.get(), "evicted tile should reload from disk, not a retained future");
     }
 
     @Test
     void failedFetchCanBeRetriedImmediately() {
         AtomicInteger downloads = new AtomicInteger();
         IOException failure = new IOException("temporary outage");
-        RemotePngTileStore<TestTile> store = store(new ImmediateExecutor(), key -> {
-            if (downloads.incrementAndGet() == 1) {
-                throw failure;
-            }
-            return new byte[] {1};
-        }, (bytes, key) -> new TestTile(), 0);
+        RemotePngTileStore<TestTile> store =
+                store(
+                        new ImmediateExecutor(),
+                        key -> {
+                            if (downloads.incrementAndGet() == 1) {
+                                throw failure;
+                            }
+                            return new byte[] {1};
+                        },
+                        (bytes, key) -> new TestTile(),
+                        0);
         TileKey key = new TileKey(1, 1);
 
-        assertSame(failure, assertThrows(IllegalStateException.class, () -> store.getOrLoad(key)).getCause());
+        assertSame(
+                failure,
+                assertThrows(IllegalStateException.class, () -> store.getOrLoad(key)).getCause());
         store.getOrLoad(key);
         assertEquals(2, downloads.get());
     }
@@ -64,15 +77,23 @@ class RemotePngTileStoreTest {
     void failedDecodeCanBeRetriedImmediately() {
         AtomicInteger decodes = new AtomicInteger();
         IllegalArgumentException failure = new IllegalArgumentException("invalid PNG");
-        RemotePngTileStore<TestTile> store = store(new ImmediateExecutor(), key -> new byte[] {1}, (bytes, key) -> {
-            if (decodes.incrementAndGet() == 1) {
-                throw failure;
-            }
-            return new TestTile();
-        }, 0);
+        RemotePngTileStore<TestTile> store =
+                store(
+                        new ImmediateExecutor(),
+                        key -> new byte[] {1},
+                        (bytes, key) -> {
+                            if (decodes.incrementAndGet() == 1) {
+                                throw failure;
+                            }
+                            return new TestTile();
+                        },
+                        0);
         TileKey key = new TileKey(1, 1);
 
-        assertSame(failure, assertThrows(TileUnavailableException.class, () -> store.getOrLoad(key)).getCause());
+        assertSame(
+                failure,
+                assertThrows(TileUnavailableException.class, () -> store.getOrLoad(key))
+                        .getCause());
         store.getOrLoad(key);
         assertEquals(2, decodes.get());
     }
@@ -81,7 +102,8 @@ class RemotePngTileStoreTest {
     void rejectedSubmissionDoesNotLeaveAnUnfinishedFuture() {
         ImmediateExecutor executor = new ImmediateExecutor();
         executor.rejectNext = true;
-        RemotePngTileStore<TestTile> store = store(executor, key -> new byte[] {1}, (bytes, key) -> new TestTile(), 0);
+        RemotePngTileStore<TestTile> store =
+                store(executor, key -> new byte[] {1}, (bytes, key) -> new TestTile(), 0);
         TileKey key = new TileKey(1, 1);
 
         assertThrows(RejectedExecutionException.class, () -> store.getOrLoad(key));
@@ -93,12 +115,17 @@ class RemotePngTileStoreTest {
         TileKey center = new TileKey(1, 1);
         TileKey neighbor = new TileKey(0, 0);
         AtomicInteger neighborDownloads = new AtomicInteger();
-        RemotePngTileStore<TestTile> store = store(new ImmediateExecutor(), key -> {
-            if (key.equals(neighbor) && neighborDownloads.incrementAndGet() == 1) {
-                throw new IOException("temporary prefetch outage");
-            }
-            return new byte[] {1};
-        }, (bytes, key) -> new TestTile(), 1);
+        RemotePngTileStore<TestTile> store =
+                store(
+                        new ImmediateExecutor(),
+                        key -> {
+                            if (key.equals(neighbor) && neighborDownloads.incrementAndGet() == 1) {
+                                throw new IOException("temporary prefetch outage");
+                            }
+                            return new byte[] {1};
+                        },
+                        (bytes, key) -> new TestTile(),
+                        1);
 
         store.requireTile(center);
         store.getOrLoad(neighbor);
@@ -109,10 +136,15 @@ class RemotePngTileStoreTest {
     void asyncRequestsShareLoadAndCancellationDoesNotAffectOtherCallers() {
         QueuedExecutor executor = new QueuedExecutor();
         AtomicInteger downloads = new AtomicInteger();
-        RemotePngTileStore<TestTile> store = store(executor, key -> {
-            downloads.incrementAndGet();
-            return new byte[] {1};
-        }, (bytes, key) -> new TestTile(), 0);
+        RemotePngTileStore<TestTile> store =
+                store(
+                        executor,
+                        key -> {
+                            downloads.incrementAndGet();
+                            return new byte[] {1};
+                        },
+                        (bytes, key) -> new TestTile(),
+                        0);
         TileKey key = new TileKey(1, 1);
 
         CompletableFuture<TestTile> cancelled = store.requireTileAsync(key);
@@ -132,7 +164,8 @@ class RemotePngTileStoreTest {
     @Test
     void completingCallerFutureDoesNotCompleteSharedLoad() {
         QueuedExecutor executor = new QueuedExecutor();
-        RemotePngTileStore<TestTile> store = store(executor, key -> new byte[] {1}, (bytes, key) -> new TestTile(), 0);
+        RemotePngTileStore<TestTile> store =
+                store(executor, key -> new byte[] {1}, (bytes, key) -> new TestTile(), 0);
         TileKey key = new TileKey(1, 1);
         CompletableFuture<TestTile> first = store.requireTileAsync(key);
         CompletableFuture<TestTile> second = store.requireTileAsync(key);
@@ -148,60 +181,81 @@ class RemotePngTileStoreTest {
     void closeFailsQueuedRequestsEvenWhenExecutorDiscardsTasks() {
         QueuedExecutor executor = new QueuedExecutor();
         AtomicInteger downloads = new AtomicInteger();
-        RemotePngTileStore<TestTile> store = store(executor, key -> {
-            downloads.incrementAndGet();
-            return new byte[] {1};
-        }, (bytes, key) -> new TestTile(), 0);
+        RemotePngTileStore<TestTile> store =
+                store(
+                        executor,
+                        key -> {
+                            downloads.incrementAndGet();
+                            return new byte[] {1};
+                        },
+                        (bytes, key) -> new TestTile(),
+                        0);
         CompletableFuture<TestTile> first = store.requireTileAsync(new TileKey(1, 1));
         CompletableFuture<TestTile> second = store.requireTileAsync(new TileKey(1, 2));
 
         store.close();
         executor.shutdownNow();
-        assertInstanceOf(TileUnavailableException.class, assertThrows(CompletionException.class, first::join).getCause());
-        assertInstanceOf(TileUnavailableException.class, assertThrows(CompletionException.class, second::join).getCause());
+        assertInstanceOf(
+                TileUnavailableException.class,
+                assertThrows(CompletionException.class, first::join).getCause());
+        assertInstanceOf(
+                TileUnavailableException.class,
+                assertThrows(CompletionException.class, second::join).getCause());
         assertEquals(0, downloads.get());
-        assertInstanceOf(TileUnavailableException.class, assertThrows(
-            CompletionException.class, () -> store.requireTileAsync(new TileKey(1, 3)).join()
-        ).getCause());
+        assertInstanceOf(
+                TileUnavailableException.class,
+                assertThrows(
+                                CompletionException.class,
+                                () -> store.requireTileAsync(new TileKey(1, 3)).join())
+                        .getCause());
     }
 
     @Test
     void closedStoreRejectsCachedTilesOnAllAccessPaths() {
-        RemotePngTileStore<TestTile> store = store(new ImmediateExecutor(), key -> new byte[] {1}, (bytes, key) -> new TestTile(), 0);
+        RemotePngTileStore<TestTile> store =
+                store(
+                        new ImmediateExecutor(),
+                        key -> new byte[] {1},
+                        (bytes, key) -> new TestTile(),
+                        0);
         TileKey key = new TileKey(1, 1);
         store.requireTile(key);
         store.close();
 
         assertThrows(TileUnavailableException.class, () -> store.requireTile(key));
         assertThrows(TileUnavailableException.class, () -> store.getOrLoad(key));
-        assertInstanceOf(TileUnavailableException.class, assertThrows(
-            CompletionException.class, () -> store.requireTileAsync(key).join()
-        ).getCause());
+        assertInstanceOf(
+                TileUnavailableException.class,
+                assertThrows(CompletionException.class, () -> store.requireTileAsync(key).join())
+                        .getCause());
     }
 
     @Test
     void closingRasterServiceFailsLoadsWithoutShuttingDownSharedExecutor() {
         QueuedExecutor executor = new QueuedExecutor();
-        EcoregionTileService service = new EcoregionTileService(new EcoregionTileService.Config(
-            tempDir, executor, key -> new byte[] {1}, 1024L, 0, 0, false
-        ));
-        CompletableFuture<EcoregionTile> pending = service.requireTileAsync(new TileKey(1, 1)).toCompletableFuture();
+        EcoregionTileService service =
+                new EcoregionTileService(
+                        new EcoregionTileService.Config(
+                                tempDir, executor, key -> new byte[] {1}, 1024L, 0, 0, false));
+        CompletableFuture<EcoregionTile> pending =
+                service.requireTileAsync(new TileKey(1, 1)).toCompletableFuture();
 
         service.close();
         assertFalse(executor.isShutdown());
-        assertInstanceOf(TileUnavailableException.class, assertThrows(CompletionException.class, pending::join).getCause());
+        assertInstanceOf(
+                TileUnavailableException.class,
+                assertThrows(CompletionException.class, pending::join).getCause());
         executor.runAll();
     }
 
     private RemotePngTileStore<TestTile> store(
-        ExecutorService executor,
-        RemotePngTileStore.TileFetcher fetcher,
-        RemotePngTileStore.TileDecoder<TestTile> decoder,
-        int prefetchRadius
-    ) {
-        return new RemotePngTileStore<>(new RemotePngTileStore.StoreConfig<>(
-            tempDir, executor, fetcher, decoder, key -> true, 1, 0, prefetchRadius
-        ));
+            ExecutorService executor,
+            RemotePngTileStore.TileFetcher fetcher,
+            RemotePngTileStore.TileDecoder<TestTile> decoder,
+            int prefetchRadius) {
+        return new RemotePngTileStore<>(
+                new RemotePngTileStore.StoreConfig<>(
+                        tempDir, executor, fetcher, decoder, key -> true, 1, 0, prefetchRadius));
     }
 
     private static final class TestTile implements WeightedCacheValue {

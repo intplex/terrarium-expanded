@@ -1,18 +1,22 @@
 package com.github.intplex.earth.terrain;
 
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
 
 class SurfaceWaterCoverageSettingsTest {
     @Test
     void defaultsAreFixedInCode() {
         assertEquals(-60.0, SurfaceWaterCoverageSettings.DEFAULT.minLatitude());
         assertEquals(77.0, SurfaceWaterCoverageSettings.DEFAULT.maxLatitude());
-        assertEquals(SurfaceWaterCoverageSettings.DEFAULT_MIN_LATITUDE, SurfaceWaterCoverageSettings.DEFAULT.minLatitude());
-        assertEquals(SurfaceWaterCoverageSettings.DEFAULT_MAX_LATITUDE, SurfaceWaterCoverageSettings.DEFAULT.maxLatitude());
+        assertEquals(
+                SurfaceWaterCoverageSettings.DEFAULT_MIN_LATITUDE,
+                SurfaceWaterCoverageSettings.DEFAULT.minLatitude());
+        assertEquals(
+                SurfaceWaterCoverageSettings.DEFAULT_MAX_LATITUDE,
+                SurfaceWaterCoverageSettings.DEFAULT.maxLatitude());
     }
 
     @Test

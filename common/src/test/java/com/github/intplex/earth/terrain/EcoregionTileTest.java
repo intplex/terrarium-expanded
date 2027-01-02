@@ -1,18 +1,26 @@
 package com.github.intplex.earth.terrain;
 
-import com.github.intplex.earth.EarthGenConfig;
-import java.awt.image.BufferedImage;
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.github.intplex.earth.EarthGenConfig;
+
+import org.junit.jupiter.api.Test;
+
+import java.awt.image.BufferedImage;
+
 class EcoregionTileTest {
     @Test
     void rejectsUnexpectedTileDimensions() {
-        BufferedImage invalid = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_RGB);
-        assertThrows(IllegalArgumentException.class, () -> new EcoregionTile(new TileKey(0, 0), invalid));
+        BufferedImage invalid =
+                new BufferedImage(
+                        EarthGenConfig.TILE_SIZE,
+                        EarthGenConfig.TILE_SIZE,
+                        BufferedImage.TYPE_INT_RGB);
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new EcoregionTile(new TileKey(0, 0), invalid));
     }
 
     @Test
@@ -43,7 +51,8 @@ class EcoregionTileTest {
 
         EcoregionTile tile = new EcoregionTile(new TileKey(1, 1), image);
         for (int i = 0; i < 300; i++) {
-            int expected = (((i & 0xFF) << 16) | (((i * 3) & 0xFF) << 8) | ((i * 7) & 0xFF)) & 0x00FFFFFF;
+            int expected =
+                    (((i & 0xFF) << 16) | (((i * 3) & 0xFF) << 8) | ((i * 7) & 0xFF)) & 0x00FFFFFF;
             assertEquals(expected, tile.sampleColorRgb(i, 0));
         }
     }

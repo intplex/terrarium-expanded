@@ -1,9 +1,13 @@
 package com.github.intplex.earth.terrain;
 
-import java.util.Arrays;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.Arrays;
 
 class InlandWaterSuppressionBedPreservationTest {
     private static final int MIN_Y = -64;
@@ -72,7 +76,8 @@ class InlandWaterSuppressionBedPreservationTest {
         grid.y[grid.index(4, 4)] = 86;
         var result = grid.plateauAt(4, 4, wet(86, 84), false, true);
         assertEquals(InlandWaterRefinement.Change.ENCLOSED_WATER_RAISED, result.change());
-        assertEquals(new InlandWaterRefinement.Column(WaterBodyKind.RIVER, 86, 87, 84), result.column());
+        assertEquals(
+                new InlandWaterRefinement.Column(WaterBodyKind.RIVER, 86, 87, 84), result.column());
     }
 
     @Test
@@ -106,7 +111,8 @@ class InlandWaterSuppressionBedPreservationTest {
         grid.y[grid.index(4, 4)] = 86;
         var result = grid.pixelAt(4, 4, dryBed(86, 86), false, true);
         assertEquals(InlandWaterRefinement.Change.WATER_INFILLED, result.change());
-        assertEquals(new InlandWaterRefinement.Column(WaterBodyKind.RIVER, 86, 87, 86), result.column());
+        assertEquals(
+                new InlandWaterRefinement.Column(WaterBodyKind.RIVER, 86, 87, 86), result.column());
     }
 
     private static Grid headGrid() {
@@ -152,16 +158,50 @@ class InlandWaterSuppressionBedPreservationTest {
             return x * stride + z;
         }
 
-        InlandWaterRefinement.Result pixelAt(int x, int z, InlandWaterRefinement.Column current,
-                                             boolean suppression, boolean infill) {
-            return InlandWaterRefinement.refine(bounds, available, known, y, ocean, water,
-                stride, x, z, current, suppression, infill, MIN_Y, MAX_Y);
+        InlandWaterRefinement.Result pixelAt(
+                int x,
+                int z,
+                InlandWaterRefinement.Column current,
+                boolean suppression,
+                boolean infill) {
+            return InlandWaterRefinement.refine(
+                    bounds,
+                    available,
+                    known,
+                    y,
+                    ocean,
+                    water,
+                    stride,
+                    x,
+                    z,
+                    current,
+                    suppression,
+                    infill,
+                    MIN_Y,
+                    MAX_Y);
         }
 
-        InlandWaterRefinement.Result plateauAt(int x, int z, InlandWaterRefinement.Column current,
-                                               boolean suppression, boolean infill) {
-            return InlandWaterPlateauRefinement.refine(bounds, available, known, y, ocean, water,
-                stride, x, z, current, suppression, infill, MIN_Y, MAX_Y);
+        InlandWaterRefinement.Result plateauAt(
+                int x,
+                int z,
+                InlandWaterRefinement.Column current,
+                boolean suppression,
+                boolean infill) {
+            return InlandWaterPlateauRefinement.refine(
+                    bounds,
+                    available,
+                    known,
+                    y,
+                    ocean,
+                    water,
+                    stride,
+                    x,
+                    z,
+                    current,
+                    suppression,
+                    infill,
+                    MIN_Y,
+                    MAX_Y);
         }
 
         Grid window(int originX, int originZ, int size) {

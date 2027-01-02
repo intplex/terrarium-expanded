@@ -1,15 +1,16 @@
 package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
+
 import java.util.Objects;
 
 final class TileProjection {
-    private TileProjection() {
-    }
+    private TileProjection() {}
 
     static boolean projectTerrain(int blockX, int blockZ, int zoom, MutablePoint out) {
         int validatedZoom = EarthGenConfig.validateZoom(zoom);
-        return projectInternal(blockX, blockZ, validatedZoom, validatedZoom, EarthGenConfig.TILE_SIZE, out);
+        return projectInternal(
+                blockX, blockZ, validatedZoom, validatedZoom, EarthGenConfig.TILE_SIZE, out);
     }
 
     static boolean projectSurfaceWater(int blockX, int blockZ, int zoom, MutablePoint out) {
@@ -19,26 +20,20 @@ final class TileProjection {
     static boolean projectEcoregion(int blockX, int blockZ, int zoom, MutablePoint out) {
         int validatedZoom = EarthGenConfig.validateZoom(zoom);
         return projectInternal(
-            blockX,
-            blockZ,
-            validatedZoom,
-            EarthGenConfig.ECOREGION_SOURCE_ZOOM,
-            EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE,
-            out
-        );
+                blockX,
+                blockZ,
+                validatedZoom,
+                EarthGenConfig.ECOREGION_SOURCE_ZOOM,
+                EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE,
+                out);
     }
 
     private static boolean projectInternal(
-        int blockX,
-        int blockZ,
-        int worldZoom,
-        int sourceZoom,
-        int tileSize,
-        MutablePoint out
-    ) {
+            int blockX, int blockZ, int worldZoom, int sourceZoom, int tileSize, MutablePoint out) {
         Objects.requireNonNull(out, "out");
         if (sourceZoom > worldZoom) {
-            throw new IllegalArgumentException("Source zoom " + sourceZoom + " cannot exceed world zoom " + worldZoom);
+            throw new IllegalArgumentException(
+                    "Source zoom " + sourceZoom + " cannot exceed world zoom " + worldZoom);
         }
         int halfSpan = EarthGenConfig.halfSpanForZoom(worldZoom);
         int span = EarthGenConfig.blockSpanForZoom(worldZoom);

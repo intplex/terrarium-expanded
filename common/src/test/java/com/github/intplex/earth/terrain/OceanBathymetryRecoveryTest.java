@@ -1,6 +1,14 @@
 package com.github.intplex.earth.terrain;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.github.intplex.earth.EarthGenConfig;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -11,12 +19,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OceanBathymetryRecoveryTest {
     @AfterEach
@@ -46,16 +48,16 @@ class OceanBathymetryRecoveryTest {
         int blockX = blockFromGlobalPixel(200, zoom);
         int blockZ = blockFromGlobalPixel(400, zoom);
 
-        OptionalDouble recovered = OceanBathymetryRecovery.sampleZoom10BilinearMeters(
-            blockX,
-            blockZ,
-            zoom,
-            (tileKey, localX, localY) -> {
-                int sourceGlobalX = tileKey.x() * EarthGenConfig.TILE_SIZE + localX;
-                int sourceGlobalY = tileKey.y() * EarthGenConfig.TILE_SIZE + localY;
-                return -(sourceGlobalX * 1000.0 + sourceGlobalY);
-            }
-        );
+        OptionalDouble recovered =
+                OceanBathymetryRecovery.sampleZoom10BilinearMeters(
+                        blockX,
+                        blockZ,
+                        zoom,
+                        (tileKey, localX, localY) -> {
+                            int sourceGlobalX = tileKey.x() * EarthGenConfig.TILE_SIZE + localX;
+                            int sourceGlobalY = tileKey.y() * EarthGenConfig.TILE_SIZE + localY;
+                            return -(sourceGlobalX * 1000.0 + sourceGlobalY);
+                        });
 
         assertTrue(recovered.isPresent());
         assertEquals(-100_200.0, recovered.getAsDouble(), 1e-9);
@@ -72,16 +74,16 @@ class OceanBathymetryRecoveryTest {
         sourceMeters.put(pixelKey(10, 21), -300.0);
         sourceMeters.put(pixelKey(11, 21), -500.0);
 
-        OptionalDouble recovered = OceanBathymetryRecovery.sampleZoom10BilinearMeters(
-            blockX,
-            blockZ,
-            zoom,
-            (tileKey, localX, localY) -> {
-                int sourceGlobalX = tileKey.x() * EarthGenConfig.TILE_SIZE + localX;
-                int sourceGlobalY = tileKey.y() * EarthGenConfig.TILE_SIZE + localY;
-                return sourceMeters.get(pixelKey(sourceGlobalX, sourceGlobalY));
-            }
-        );
+        OptionalDouble recovered =
+                OceanBathymetryRecovery.sampleZoom10BilinearMeters(
+                        blockX,
+                        blockZ,
+                        zoom,
+                        (tileKey, localX, localY) -> {
+                            int sourceGlobalX = tileKey.x() * EarthGenConfig.TILE_SIZE + localX;
+                            int sourceGlobalY = tileKey.y() * EarthGenConfig.TILE_SIZE + localY;
+                            return sourceMeters.get(pixelKey(sourceGlobalX, sourceGlobalY));
+                        });
 
         assertTrue(recovered.isPresent());
         assertEquals(-275.0, recovered.getAsDouble(), 1e-9);
@@ -94,18 +96,18 @@ class OceanBathymetryRecoveryTest {
         int blockX = blockFromGlobalPixel(200, worldZoom);
         int blockZ = blockFromGlobalPixel(400, worldZoom);
 
-        OptionalDouble recovered = OceanBathymetryRecovery.sampleBilinearMeters(
-            blockX,
-            blockZ,
-            worldZoom,
-            sourceZoom,
-            (tileKey, localX, localY) -> {
-                int sourceGlobalX = tileKey.x() * EarthGenConfig.TILE_SIZE + localX;
-                int sourceGlobalY = tileKey.y() * EarthGenConfig.TILE_SIZE + localY;
-                return sourceGlobalX * 10.0 + sourceGlobalY;
-            },
-            OceanBathymetryRecovery.InterpolationClamp.UNCLAMPED
-        );
+        OptionalDouble recovered =
+                OceanBathymetryRecovery.sampleBilinearMeters(
+                        blockX,
+                        blockZ,
+                        worldZoom,
+                        sourceZoom,
+                        (tileKey, localX, localY) -> {
+                            int sourceGlobalX = tileKey.x() * EarthGenConfig.TILE_SIZE + localX;
+                            int sourceGlobalY = tileKey.y() * EarthGenConfig.TILE_SIZE + localY;
+                            return sourceGlobalX * 10.0 + sourceGlobalY;
+                        },
+                        OceanBathymetryRecovery.InterpolationClamp.UNCLAMPED);
 
         assertTrue(recovered.isPresent());
         assertEquals(1200.0, recovered.getAsDouble(), 1e-9);
@@ -115,18 +117,23 @@ class OceanBathymetryRecoveryTest {
     void worldZoomEightInterpolatesZoomSevenAcrossSourceTileEdges() {
         int zoom = 8;
         Set<TileKey> tiles = new HashSet<>();
-        OptionalDouble recovered = OceanBathymetryRecovery.sampleBilinearMeters(
-            blockFromGlobalPixel(511, zoom), blockFromGlobalPixel(511, zoom), zoom, 7,
-            (tileKey, localX, localY) -> {
-                tiles.add(tileKey);
-                int x = tileKey.x() * EarthGenConfig.TILE_SIZE + localX;
-                int y = tileKey.y() * EarthGenConfig.TILE_SIZE + localY;
-                return -(x + 2.0 * y);
-            },
-            OceanBathymetryRecovery.InterpolationClamp.OCEAN_ONLY
-        );
+        OptionalDouble recovered =
+                OceanBathymetryRecovery.sampleBilinearMeters(
+                        blockFromGlobalPixel(511, zoom),
+                        blockFromGlobalPixel(511, zoom),
+                        zoom,
+                        7,
+                        (tileKey, localX, localY) -> {
+                            tiles.add(tileKey);
+                            int x = tileKey.x() * EarthGenConfig.TILE_SIZE + localX;
+                            int y = tileKey.y() * EarthGenConfig.TILE_SIZE + localY;
+                            return -(x + 2.0 * y);
+                        },
+                        OceanBathymetryRecovery.InterpolationClamp.OCEAN_ONLY);
         assertEquals(-766.5, recovered.orElseThrow(), 1e-9);
-        assertEquals(Set.of(new TileKey(0, 0), new TileKey(1, 0), new TileKey(0, 1), new TileKey(1, 1)), tiles);
+        assertEquals(
+                Set.of(new TileKey(0, 0), new TileKey(1, 0), new TileKey(0, 1), new TileKey(1, 1)),
+                tiles);
     }
 
     @Test
@@ -141,17 +148,17 @@ class OceanBathymetryRecoveryTest {
         sourceMeters.put(pixelKey(256, 256), -400.0);
         Set<TileKey> sampledTiles = new HashSet<>();
 
-        OptionalDouble recovered = OceanBathymetryRecovery.sampleZoom10BilinearMeters(
-            blockX,
-            blockZ,
-            zoom,
-            (tileKey, localX, localY) -> {
-                sampledTiles.add(tileKey);
-                int sourceGlobalX = tileKey.x() * EarthGenConfig.TILE_SIZE + localX;
-                int sourceGlobalY = tileKey.y() * EarthGenConfig.TILE_SIZE + localY;
-                return sourceMeters.get(pixelKey(sourceGlobalX, sourceGlobalY));
-            }
-        );
+        OptionalDouble recovered =
+                OceanBathymetryRecovery.sampleZoom10BilinearMeters(
+                        blockX,
+                        blockZ,
+                        zoom,
+                        (tileKey, localX, localY) -> {
+                            sampledTiles.add(tileKey);
+                            int sourceGlobalX = tileKey.x() * EarthGenConfig.TILE_SIZE + localX;
+                            int sourceGlobalY = tileKey.y() * EarthGenConfig.TILE_SIZE + localY;
+                            return sourceMeters.get(pixelKey(sourceGlobalX, sourceGlobalY));
+                        });
 
         assertTrue(recovered.isPresent());
         assertEquals(-200.0, recovered.getAsDouble(), 1e-9);
@@ -167,12 +174,9 @@ class OceanBathymetryRecoveryTest {
         int blockX = blockFromGlobalPixel(21, zoom);
         int blockZ = blockFromGlobalPixel(41, zoom);
 
-        OptionalDouble recovered = OceanBathymetryRecovery.sampleZoom10BilinearMeters(
-            blockX,
-            blockZ,
-            zoom,
-            (tileKey, localX, localY) -> 120.0
-        );
+        OptionalDouble recovered =
+                OceanBathymetryRecovery.sampleZoom10BilinearMeters(
+                        blockX, blockZ, zoom, (tileKey, localX, localY) -> 120.0);
 
         assertTrue(recovered.isPresent());
         assertEquals(0.0, recovered.getAsDouble(), 1e-9);
@@ -184,12 +188,13 @@ class OceanBathymetryRecoveryTest {
         int blockX = blockFromGlobalPixel(84, zoom);
         int blockZ = blockFromGlobalPixel(164, zoom);
 
-        OptionalDouble recovered = OceanBathymetryRecovery.sampleRecoveryChainMeters(
-            blockX,
-            blockZ,
-            zoom,
-            (sourceZoom, tileKey, localX, localY) -> sourceZoom == OceanBathymetryRecovery.SOURCE_ZOOM ? 0.0 : -800.0
-        );
+        OptionalDouble recovered =
+                OceanBathymetryRecovery.sampleRecoveryChainMeters(
+                        blockX,
+                        blockZ,
+                        zoom,
+                        (sourceZoom, tileKey, localX, localY) ->
+                                sourceZoom == OceanBathymetryRecovery.SOURCE_ZOOM ? 0.0 : -800.0);
 
         assertTrue(recovered.isPresent());
         assertEquals(-800.0, recovered.getAsDouble(), 1e-9);
@@ -201,12 +206,9 @@ class OceanBathymetryRecoveryTest {
         int blockX = blockFromGlobalPixel(84, zoom);
         int blockZ = blockFromGlobalPixel(164, zoom);
 
-        OptionalDouble recovered = OceanBathymetryRecovery.sampleRecoveryChainMeters(
-            blockX,
-            blockZ,
-            zoom,
-            (sourceZoom, tileKey, localX, localY) -> 120.0
-        );
+        OptionalDouble recovered =
+                OceanBathymetryRecovery.sampleRecoveryChainMeters(
+                        blockX, blockZ, zoom, (sourceZoom, tileKey, localX, localY) -> 120.0);
 
         assertTrue(recovered.isEmpty());
     }
@@ -214,29 +216,30 @@ class OceanBathymetryRecoveryTest {
     @Test
     void recoveryChainMemoizesSourceNeighborhoodSamples() {
         int zoom = 12;
-        OceanBathymetryRecovery.RecoverySampleCache cache = new OceanBathymetryRecovery.RecoverySampleCache(16);
+        OceanBathymetryRecovery.RecoverySampleCache cache =
+                new OceanBathymetryRecovery.RecoverySampleCache(16);
         AtomicInteger sourceCalls = new AtomicInteger();
 
-        OptionalDouble first = OceanBathymetryRecovery.sampleRecoveryChainMeters(
-            blockFromGlobalPixel(84, zoom),
-            blockFromGlobalPixel(164, zoom),
-            zoom,
-            (sourceZoom, tileKey, localX, localY) -> {
-                sourceCalls.incrementAndGet();
-                return -100.0;
-            },
-            cache
-        );
-        OptionalDouble second = OceanBathymetryRecovery.sampleRecoveryChainMeters(
-            blockFromGlobalPixel(85, zoom),
-            blockFromGlobalPixel(165, zoom),
-            zoom,
-            (sourceZoom, tileKey, localX, localY) -> {
-                sourceCalls.incrementAndGet();
-                return -100.0;
-            },
-            cache
-        );
+        OptionalDouble first =
+                OceanBathymetryRecovery.sampleRecoveryChainMeters(
+                        blockFromGlobalPixel(84, zoom),
+                        blockFromGlobalPixel(164, zoom),
+                        zoom,
+                        (sourceZoom, tileKey, localX, localY) -> {
+                            sourceCalls.incrementAndGet();
+                            return -100.0;
+                        },
+                        cache);
+        OptionalDouble second =
+                OceanBathymetryRecovery.sampleRecoveryChainMeters(
+                        blockFromGlobalPixel(85, zoom),
+                        blockFromGlobalPixel(165, zoom),
+                        zoom,
+                        (sourceZoom, tileKey, localX, localY) -> {
+                            sourceCalls.incrementAndGet();
+                            return -100.0;
+                        },
+                        cache);
 
         assertTrue(first.isPresent());
         assertTrue(second.isPresent());
@@ -247,33 +250,35 @@ class OceanBathymetryRecoveryTest {
     @Test
     void recoveryChainSkipsMemoizedZeroPrimaryNeighborhood() {
         int zoom = 12;
-        OceanBathymetryRecovery.RecoverySampleCache cache = new OceanBathymetryRecovery.RecoverySampleCache(16);
+        OceanBathymetryRecovery.RecoverySampleCache cache =
+                new OceanBathymetryRecovery.RecoverySampleCache(16);
         AtomicInteger zoomTenCalls = new AtomicInteger();
         AtomicInteger zoomEightCalls = new AtomicInteger();
 
-        OceanBathymetryRecovery.SourceZoomMetersSampler sampler = (sourceZoom, tileKey, localX, localY) -> {
-            if (sourceZoom == OceanBathymetryRecovery.SOURCE_ZOOM) {
-                zoomTenCalls.incrementAndGet();
-                return 0.0;
-            }
-            zoomEightCalls.incrementAndGet();
-            return -700.0;
-        };
+        OceanBathymetryRecovery.SourceZoomMetersSampler sampler =
+                (sourceZoom, tileKey, localX, localY) -> {
+                    if (sourceZoom == OceanBathymetryRecovery.SOURCE_ZOOM) {
+                        zoomTenCalls.incrementAndGet();
+                        return 0.0;
+                    }
+                    zoomEightCalls.incrementAndGet();
+                    return -700.0;
+                };
 
-        OptionalDouble first = OceanBathymetryRecovery.sampleRecoveryChainMeters(
-            blockFromGlobalPixel(84, zoom),
-            blockFromGlobalPixel(164, zoom),
-            zoom,
-            sampler,
-            cache
-        );
-        OptionalDouble second = OceanBathymetryRecovery.sampleRecoveryChainMeters(
-            blockFromGlobalPixel(85, zoom),
-            blockFromGlobalPixel(165, zoom),
-            zoom,
-            sampler,
-            cache
-        );
+        OptionalDouble first =
+                OceanBathymetryRecovery.sampleRecoveryChainMeters(
+                        blockFromGlobalPixel(84, zoom),
+                        blockFromGlobalPixel(164, zoom),
+                        zoom,
+                        sampler,
+                        cache);
+        OptionalDouble second =
+                OceanBathymetryRecovery.sampleRecoveryChainMeters(
+                        blockFromGlobalPixel(85, zoom),
+                        blockFromGlobalPixel(165, zoom),
+                        zoom,
+                        sampler,
+                        cache);
 
         assertTrue(first.isPresent());
         assertTrue(second.isPresent());
@@ -282,7 +287,8 @@ class OceanBathymetryRecoveryTest {
         assertEquals(4, zoomTenCalls.get());
         assertEquals(4, zoomEightCalls.get());
 
-        OceanBathymetryRecovery.DiagnosticsSnapshot snapshot = OceanBathymetryRecovery.diagnosticsSnapshotForTesting();
+        OceanBathymetryRecovery.DiagnosticsSnapshot snapshot =
+                OceanBathymetryRecovery.diagnosticsSnapshotForTesting();
         assertEquals(1L, snapshot.sourceZoom10Zero());
         assertEquals(1L, snapshot.sourceZoom10ZeroNeighborhoodSkipped());
         assertEquals(2L, snapshot.sourceZoom8Useful());
@@ -294,14 +300,14 @@ class OceanBathymetryRecoveryTest {
         int blockX = blockFromGlobalPixel(21, zoom);
         int blockZ = blockFromGlobalPixel(41, zoom);
 
-        OptionalDouble recovered = OceanBathymetryRecovery.sampleBilinearMeters(
-            blockX,
-            blockZ,
-            zoom,
-            10,
-            (tileKey, localX, localY) -> 120.0,
-            OceanBathymetryRecovery.InterpolationClamp.UNCLAMPED
-        );
+        OptionalDouble recovered =
+                OceanBathymetryRecovery.sampleBilinearMeters(
+                        blockX,
+                        blockZ,
+                        zoom,
+                        10,
+                        (tileKey, localX, localY) -> 120.0,
+                        OceanBathymetryRecovery.InterpolationClamp.UNCLAMPED);
 
         assertTrue(recovered.isPresent());
         assertEquals(120.0, recovered.getAsDouble(), 1e-9);
@@ -317,16 +323,16 @@ class OceanBathymetryRecoveryTest {
         sourceMeters.put(pixelKey(11, 20), -200.0);
         sourceMeters.put(pixelKey(10, 21), -300.0);
 
-        OptionalDouble recovered = OceanBathymetryRecovery.sampleZoom10BilinearMeters(
-            blockX,
-            blockZ,
-            zoom,
-            (tileKey, localX, localY) -> {
-                int sourceGlobalX = tileKey.x() * EarthGenConfig.TILE_SIZE + localX;
-                int sourceGlobalY = tileKey.y() * EarthGenConfig.TILE_SIZE + localY;
-                return sourceMeters.get(pixelKey(sourceGlobalX, sourceGlobalY));
-            }
-        );
+        OptionalDouble recovered =
+                OceanBathymetryRecovery.sampleZoom10BilinearMeters(
+                        blockX,
+                        blockZ,
+                        zoom,
+                        (tileKey, localX, localY) -> {
+                            int sourceGlobalX = tileKey.x() * EarthGenConfig.TILE_SIZE + localX;
+                            int sourceGlobalY = tileKey.y() * EarthGenConfig.TILE_SIZE + localY;
+                            return sourceMeters.get(pixelKey(sourceGlobalX, sourceGlobalY));
+                        });
 
         assertTrue(recovered.isEmpty());
     }
@@ -342,12 +348,15 @@ class OceanBathymetryRecoveryTest {
         try {
             CompletableFuture<?>[] futures = new CompletableFuture<?>[threads];
             for (int thread = 0; thread < threads; thread++) {
-                futures[thread] = CompletableFuture.runAsync(() -> {
-                    for (int i = 0; i < attemptsPerThread; i++) {
-                        OceanBathymetryRecovery.recordRecoveryAttempted();
-                        OceanBathymetryRecovery.recordGateFailedTile();
-                    }
-                }, pool);
+                futures[thread] =
+                        CompletableFuture.runAsync(
+                                () -> {
+                                    for (int i = 0; i < attemptsPerThread; i++) {
+                                        OceanBathymetryRecovery.recordRecoveryAttempted();
+                                        OceanBathymetryRecovery.recordGateFailedTile();
+                                    }
+                                },
+                                pool);
             }
             CompletableFuture.allOf(futures).join();
         } finally {
@@ -359,7 +368,8 @@ class OceanBathymetryRecoveryTest {
             }
         }
 
-        OceanBathymetryRecovery.DiagnosticsSnapshot snapshot = OceanBathymetryRecovery.diagnosticsSnapshotForTesting();
+        OceanBathymetryRecovery.DiagnosticsSnapshot snapshot =
+                OceanBathymetryRecovery.diagnosticsSnapshotForTesting();
         assertEquals(expectedAttempts, snapshot.recoveryAttempted());
         assertEquals(expectedAttempts, snapshot.gateFailedTile());
         assertEquals(1L, snapshot.lastPoorGenWarningWindow());
@@ -373,7 +383,9 @@ class OceanBathymetryRecoveryTest {
         try {
             CompletableFuture<?>[] futures = new CompletableFuture<?>[threads];
             for (int thread = 0; thread < threads; thread++) {
-                futures[thread] = CompletableFuture.runAsync(() -> OceanBathymetryRecovery.logModeIfActive(11), pool);
+                futures[thread] =
+                        CompletableFuture.runAsync(
+                                () -> OceanBathymetryRecovery.logModeIfActive(11), pool);
             }
             CompletableFuture.allOf(futures).join();
         } finally {

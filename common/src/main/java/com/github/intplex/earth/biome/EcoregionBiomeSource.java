@@ -9,31 +9,24 @@ import com.github.intplex.earth.terrain.EarthSamplingFacade;
 import com.github.intplex.earth.terrain.EarthSamplingResult;
 import com.github.intplex.earth.terrain.EarthWorldgenToggles;
 import com.github.intplex.earth.terrain.OceanSurfaceTemperatureService;
+import com.github.intplex.earth.terrain.TerrainHeightMode;
 import com.github.intplex.earth.terrain.TerrainService;
 import com.github.intplex.earth.terrain.TerrainServices;
-import com.github.intplex.earth.terrain.TerrainHeightMode;
 import com.github.intplex.earth.terrain.TerrariumRuntimeConfig;
 import com.github.intplex.earth.terrain.TileKey;
 import com.github.intplex.earth.terrain.WaterBodyKind;
 import com.mojang.datafixers.util.Pair;
 import com.mojang.serialization.MapCodec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Objects;
-import java.util.OptionalDouble;
-import java.util.function.Predicate;
-import java.util.stream.Stream;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.QuartPos;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.RegistryOps;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.biome.Biome;
@@ -43,22 +36,38 @@ import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterList;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.OptionalDouble;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 public final class EcoregionBiomeSource extends BiomeSource {
     private static final Logger LOGGER = LoggerFactory.getLogger("terrarium_expanded.worldgen");
     public static final TagKey<Biome> UNDERGROUND_BIOMES =
-        TagKey.create(Registries.BIOME, TerrariumExpanded.id("is_underground"));
+            TagKey.create(Registries.BIOME, TerrariumExpanded.id("is_underground"));
     public static final TagKey<Biome> COMMON_CAVE_BIOMES =
-        TagKey.create(Registries.BIOME, Identifier.fromNamespaceAndPath("c", "is_cave"));
-    public static final MapCodec<EcoregionBiomeSource> CODEC = RecordCodecBuilder.mapCodec(instance -> instance.group(
-        RegistryOps.retrieveGetter(Registries.BIOME),
-        RegistryOps.retrieveGetter(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST),
-        EarthGenerationProfile.CODEC.forGetter(EcoregionBiomeSource::generationProfile),
-        BiomeIntegrationMode.CODEC.optionalFieldOf("biome_integration", BiomeIntegrationMode.AUTO)
-            .forGetter(EcoregionBiomeSource::biomeIntegration)
-    ).apply(instance, EcoregionBiomeSource::new));
+            TagKey.create(Registries.BIOME, Identifier.fromNamespaceAndPath("c", "is_cave"));
+    public static final MapCodec<EcoregionBiomeSource> CODEC =
+            RecordCodecBuilder.mapCodec(instance ->
+                    instance.group(
+                                    RegistryOps.retrieveGetter(Registries.BIOME),
+                                    RegistryOps.retrieveGetter(
+                                            Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST),
+                                    EarthGenerationProfile.CODEC.forGetter(
+                                            EcoregionBiomeSource::generationProfile),
+                                    BiomeIntegrationMode.CODEC
+                                            .optionalFieldOf(
+                                                    "biome_integration", BiomeIntegrationMode.AUTO)
+                                            .forGetter(EcoregionBiomeSource::biomeIntegration))
+                            .apply(instance, EcoregionBiomeSource::new));
     static final int DEEP_OCEAN_TERRAIN_Y_THRESHOLD = EarthGenConfig.mapMetersToTerrainY(-1000.0);
     static final double POLAR_SST_THRESHOLD_C = 2.0;
     static final double COLD_SST_THRESHOLD_C = 10.0;
@@ -66,11 +75,11 @@ public final class EcoregionBiomeSource extends BiomeSource {
     static final double WARM_SST_THRESHOLD_C = 26.0;
     private static final int LOGGED_UNMAPPED_COLORS_CAPACITY = 8192;
     private static final BoundedLogSet<UnmappedColorKey> LOGGED_UNMAPPED_COLORS =
-        new BoundedLogSet<>(LOGGED_UNMAPPED_COLORS_CAPACITY);
+            new BoundedLogSet<>(LOGGED_UNMAPPED_COLORS_CAPACITY);
     private static final ColorSample OUT_OF_BOUNDS_COLOR_SAMPLE =
-        new ColorSample(0, FallbackReason.OUT_OF_BOUNDS, null, -1, -1);
+            new ColorSample(0, FallbackReason.OUT_OF_BOUNDS, null, -1, -1);
     private static final ThreadLocal<SamplingCacheState> SAMPLING_CACHES =
-        ThreadLocal.withInitial(SamplingCacheState::new);
+            ThreadLocal.withInitial(SamplingCacheState::new);
 
     private final ResolvedBiomeMapping mappings;
     private final ColorSampler colorSampler;
@@ -86,72 +95,70 @@ public final class EcoregionBiomeSource extends BiomeSource {
         this(biomeLookup, profile, BiomeIntegrationMode.AUTO);
     }
 
-    public EcoregionBiomeSource(HolderGetter<Biome> biomeLookup, EarthGenerationProfile profile, BiomeIntegrationMode biomeIntegration) {
+    public EcoregionBiomeSource(
+            HolderGetter<Biome> biomeLookup,
+            EarthGenerationProfile profile,
+            BiomeIntegrationMode biomeIntegration) {
         this(
-            EcoregionBiomeMappings.resolveForBiomeLookup(biomeLookup, biomeIntegration),
-            SamplingAdapters.defaults(),
-            profile,
-            biomeIntegration,
-            UndergroundBiomeDelegate.NONE
-        );
+                EcoregionBiomeMappings.resolveForBiomeLookup(biomeLookup, biomeIntegration),
+                SamplingAdapters.defaults(),
+                profile,
+                biomeIntegration,
+                UndergroundBiomeDelegate.NONE);
     }
 
     public EcoregionBiomeSource(
-        HolderGetter<Biome> biomeLookup,
-        HolderGetter<MultiNoiseBiomeSourceParameterList> biomeSourceParameterListLookup,
-        EarthGenerationProfile profile
-    ) {
+            HolderGetter<Biome> biomeLookup,
+            HolderGetter<MultiNoiseBiomeSourceParameterList> biomeSourceParameterListLookup,
+            EarthGenerationProfile profile) {
         this(biomeLookup, biomeSourceParameterListLookup, profile, BiomeIntegrationMode.AUTO);
     }
 
     public EcoregionBiomeSource(
-        HolderGetter<Biome> biomeLookup,
-        HolderGetter<MultiNoiseBiomeSourceParameterList> biomeSourceParameterListLookup,
-        EarthGenerationProfile profile,
-        BiomeIntegrationMode biomeIntegration
-    ) {
+            HolderGetter<Biome> biomeLookup,
+            HolderGetter<MultiNoiseBiomeSourceParameterList> biomeSourceParameterListLookup,
+            EarthGenerationProfile profile,
+            BiomeIntegrationMode biomeIntegration) {
         this(
-            EcoregionBiomeMappings.resolveForBiomeLookup(biomeLookup, biomeIntegration),
-            SamplingAdapters.defaults(),
-            profile,
-            biomeIntegration,
-            createUndergroundBiomeDelegate(biomeSourceParameterListLookup)
-        );
+                EcoregionBiomeMappings.resolveForBiomeLookup(biomeLookup, biomeIntegration),
+                SamplingAdapters.defaults(),
+                profile,
+                biomeIntegration,
+                createUndergroundBiomeDelegate(biomeSourceParameterListLookup));
     }
 
     public EcoregionBiomeSource(
-        ResolvedBiomeMapping mappings,
-        SamplingAdapters samplingAdapters,
-        EarthGenerationProfile profile
-    ) {
+            ResolvedBiomeMapping mappings,
+            SamplingAdapters samplingAdapters,
+            EarthGenerationProfile profile) {
         this(mappings, samplingAdapters, profile, BiomeIntegrationMode.AUTO);
     }
 
     public EcoregionBiomeSource(
-        ResolvedBiomeMapping mappings,
-        SamplingAdapters samplingAdapters,
-        EarthGenerationProfile profile,
-        BiomeIntegrationMode biomeIntegration
-    ) {
+            ResolvedBiomeMapping mappings,
+            SamplingAdapters samplingAdapters,
+            EarthGenerationProfile profile,
+            BiomeIntegrationMode biomeIntegration) {
         this(mappings, samplingAdapters, profile, biomeIntegration, UndergroundBiomeDelegate.NONE);
     }
 
     EcoregionBiomeSource(
-        ResolvedBiomeMapping mappings,
-        SamplingAdapters samplingAdapters,
-        EarthGenerationProfile profile,
-        BiomeIntegrationMode biomeIntegration,
-        UndergroundBiomeDelegate undergroundBiomeDelegate
-    ) {
+            ResolvedBiomeMapping mappings,
+            SamplingAdapters samplingAdapters,
+            EarthGenerationProfile profile,
+            BiomeIntegrationMode biomeIntegration,
+            UndergroundBiomeDelegate undergroundBiomeDelegate) {
         this.profile = Objects.requireNonNull(profile, "profile");
-        this.biomeIntegration = biomeIntegration == null ? BiomeIntegrationMode.AUTO : biomeIntegration;
+        this.biomeIntegration =
+                biomeIntegration == null ? BiomeIntegrationMode.AUTO : biomeIntegration;
         this.mappings = mappings;
         this.colorSampler = samplingAdapters.colorSampler();
         this.terrainYSampler = samplingAdapters.terrainYSampler();
         this.inlandWaterSampler = samplingAdapters.inlandWaterSampler();
         this.biomeColdSampler = samplingAdapters.biomeColdSampler();
         this.biomeHotCache = ThreadLocal.withInitial(BiomeHotCache::new);
-        this.undergroundBiomeDelegate = Objects.requireNonNull(undergroundBiomeDelegate, "undergroundBiomeDelegate");
+        this.undergroundBiomeDelegate =
+                Objects.requireNonNull(undergroundBiomeDelegate, "undergroundBiomeDelegate");
         TerrainServices.syncEarthProfile(this.profile);
     }
 
@@ -250,19 +257,22 @@ public final class EcoregionBiomeSource extends BiomeSource {
     protected Stream<Holder<Biome>> collectPossibleBiomes() {
         Stream<Holder<Biome>> surfaceBiomes = mappings.possibleBiomes().stream();
         return usesUndergroundBiomeSource()
-            ? Stream.concat(surfaceBiomes, undergroundBiomeDelegate.possibleBiomes()).distinct()
-            : surfaceBiomes;
+                ? Stream.concat(surfaceBiomes, undergroundBiomeDelegate.possibleBiomes()).distinct()
+                : surfaceBiomes;
     }
 
     @Override
-    public Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ, Climate.Sampler sampler) {
+    public Holder<Biome> getNoiseBiome(
+            int quartX, int quartY, int quartZ, Climate.Sampler sampler) {
         int blockX = QuartPos.toBlock(quartX);
         int blockZ = QuartPos.toBlock(quartZ);
         if (usesUndergroundBiomeSource()) {
             syncCaveBiomeDepthProfile();
         }
-        if (usesUndergroundBiomeSource() && isSurfaceRelativeUndergroundCell(quartX, quartY, quartZ)) {
-            Holder<Biome> undergroundBiome = sampleTaggedUndergroundBiome(quartX, quartY, quartZ, sampler);
+        if (usesUndergroundBiomeSource()
+                && isSurfaceRelativeUndergroundCell(quartX, quartY, quartZ)) {
+            Holder<Biome> undergroundBiome =
+                    sampleTaggedUndergroundBiome(quartX, quartY, quartZ, sampler);
             if (undergroundBiome != null) {
                 return undergroundBiome;
             }
@@ -273,32 +283,38 @@ public final class EcoregionBiomeSource extends BiomeSource {
 
     @Override
     public Pair<BlockPos, Holder<Biome>> findClosestBiome3d(
-        BlockPos blockPos,
-        int radius,
-        int horizontalStep,
-        int verticalStep,
-        Predicate<Holder<Biome>> predicate,
-        Climate.Sampler sampler,
-        LevelReader levelReader
-    ) {
+            BlockPos blockPos,
+            int radius,
+            int horizontalStep,
+            int verticalStep,
+            Predicate<Holder<Biome>> predicate,
+            Climate.Sampler sampler,
+            LevelReader levelReader) {
         if (!usesUndergroundBiomeSource() || sampler == null) {
-            return super.findClosestBiome3d(blockPos, radius, horizontalStep, verticalStep, predicate, sampler, levelReader);
+            return super.findClosestBiome3d(
+                    blockPos,
+                    radius,
+                    horizontalStep,
+                    verticalStep,
+                    predicate,
+                    sampler,
+                    levelReader);
         }
         syncCaveBiomeDepthProfile();
 
         if (!isUndergroundOnlyLocateTarget(predicate)) {
-            return super.findClosestBiome3d(blockPos, radius, horizontalStep, verticalStep, predicate, sampler, levelReader);
+            return super.findClosestBiome3d(
+                    blockPos,
+                    radius,
+                    horizontalStep,
+                    verticalStep,
+                    predicate,
+                    sampler,
+                    levelReader);
         }
 
         return undergroundBiomeDelegate.findClosestBiome3d(
-            blockPos,
-            radius,
-            horizontalStep,
-            verticalStep,
-            predicate,
-            sampler,
-            levelReader
-        );
+                blockPos, radius, horizontalStep, verticalStep, predicate, sampler, levelReader);
     }
 
     private boolean isUndergroundOnlyLocateTarget(Predicate<Holder<Biome>> predicate) {
@@ -319,34 +335,34 @@ public final class EcoregionBiomeSource extends BiomeSource {
         ColorSample sample = colorSampler.sampleColor(blockX, blockZ);
         Holder<Biome> baseBiome = mappings.byColor().get(sample.colorRgb());
         if (baseBiome == null) {
-            int ecoregionColorForRecovery = sample.reason() == FallbackReason.UNMAPPED_COLOR ? sample.colorRgb() : -1;
+            int ecoregionColorForRecovery =
+                    sample.reason() == FallbackReason.UNMAPPED_COLOR ? sample.colorRgb() : -1;
             int terrainY = terrainYSampler.terrainYAtXZ(blockX, blockZ, ecoregionColorForRecovery);
             baseBiome = oceanFallbackForTerrainY(blockX, blockZ, terrainY);
-            logOceanFallback(blockX, blockZ, sample, terrainY, deepOceanTerrainYThreshold(), baseBiome);
+            logOceanFallback(
+                    blockX, blockZ, sample, terrainY, deepOceanTerrainYThreshold(), baseBiome);
         }
 
         InlandWaterSample inlandWater = inlandWaterSampler.sampleInlandWater(blockX, blockZ);
-        Holder<Biome> resolvedBiome = resolveInlandWaterBiomeOverride(
-            blockX,
-            blockZ,
-            baseBiome,
-            inlandWater,
-            hotCache.snowCheckPosition()
-        );
+        Holder<Biome> resolvedBiome =
+                resolveInlandWaterBiomeOverride(
+                        blockX, blockZ, baseBiome, inlandWater, hotCache.snowCheckPosition());
         hotCache.put(quartX, quartZ, resolvedBiome);
         return resolvedBiome;
     }
 
     private boolean usesUndergroundBiomeSource() {
         EarthWorldgenToggles toggles = profile.worldgenToggles();
-        return (toggles.caves() || toggles.extraUnderground()) && undergroundBiomeDelegate != UndergroundBiomeDelegate.NONE;
+        return (toggles.caves() || toggles.extraUnderground())
+                && undergroundBiomeDelegate != UndergroundBiomeDelegate.NONE;
     }
 
     private void syncCaveBiomeDepthProfile() {
         TerrainService.syncCaveBiomeDepthProfile(undergroundBiomeDelegate.depthProfile());
     }
 
-    public Holder<Biome> sampleTaggedUndergroundBiome(int quartX, int quartY, int quartZ, Climate.Sampler sampler) {
+    public Holder<Biome> sampleTaggedUndergroundBiome(
+            int quartX, int quartY, int quartZ, Climate.Sampler sampler) {
         if (sampler == null || undergroundBiomeDelegate == UndergroundBiomeDelegate.NONE) {
             return null;
         }
@@ -367,41 +383,33 @@ public final class EcoregionBiomeSource extends BiomeSource {
     }
 
     static UndergroundBiomeDelegate createUndergroundBiomeDelegate(
-        HolderGetter<MultiNoiseBiomeSourceParameterList> biomeSourceParameterListLookup
-    ) {
+            HolderGetter<MultiNoiseBiomeSourceParameterList> biomeSourceParameterListLookup) {
         Holder<MultiNoiseBiomeSourceParameterList> overworldParameters =
-            biomeSourceParameterListLookup.getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD);
+                biomeSourceParameterListLookup.getOrThrow(
+                        MultiNoiseBiomeSourceParameterLists.OVERWORLD);
         return new TaggedUndergroundBiomeDelegate(
-            MultiNoiseBiomeSource.createFromPreset(overworldParameters),
-            overworldParameters
-        );
+                MultiNoiseBiomeSource.createFromPreset(overworldParameters), overworldParameters);
     }
 
     private static ColorSample sampleEcoregionColor(int blockX, int blockZ) {
-        EarthSamplingResult.EcoregionProbe probe = EarthSamplingFacade.sampleEcoregionColor(
-            blockX,
-            blockZ,
-            samplingCaches()
-        );
+        EarthSamplingResult.EcoregionProbe probe =
+                EarthSamplingFacade.sampleEcoregionColor(blockX, blockZ, samplingCaches());
         return switch (probe.status()) {
             case OUT_OF_BOUNDS -> OUT_OF_BOUNDS_COLOR_SAMPLE;
-            case SAMPLED -> new ColorSample(
-                probe.colorRgb(),
-                FallbackReason.UNMAPPED_COLOR,
-                probe.tileKey(),
-                probe.pixelX(),
-                probe.pixelY()
-            );
+            case SAMPLED ->
+                    new ColorSample(
+                            probe.colorRgb(),
+                            FallbackReason.UNMAPPED_COLOR,
+                            probe.tileKey(),
+                            probe.pixelX(),
+                            probe.pixelY());
         };
     }
 
     private static int sampleTerrainYFromTerrarium(int blockX, int blockZ, int ecoregionColorRgb) {
-        EarthSamplingResult.TerrainProbe probe = EarthSamplingFacade.sampleTerrainWithEcoregionColorHint(
-            blockX,
-            blockZ,
-            ecoregionColorRgb,
-            samplingCaches()
-        );
+        EarthSamplingResult.TerrainProbe probe =
+                EarthSamplingFacade.sampleTerrainWithEcoregionColorHint(
+                        blockX, blockZ, ecoregionColorRgb, samplingCaches());
         if (!probe.inBounds()) {
             return EarthGenConfig.MIN_TERRAIN_Y;
         }
@@ -410,32 +418,31 @@ public final class EcoregionBiomeSource extends BiomeSource {
 
     private static InlandWaterSample sampleInlandWater(int blockX, int blockZ) {
         return new InlandWaterSample(
-            TerrainService.inlandWaterKindAtXZ(blockX, blockZ),
-            TerrainService.inlandWaterSurfaceYAtXZ(blockX, blockZ)
-        );
+                TerrainService.inlandWaterKindAtXZ(blockX, blockZ),
+                TerrainService.inlandWaterSurfaceYAtXZ(blockX, blockZ));
     }
 
     private Holder<Biome> resolveInlandWaterBiomeOverride(
-        int blockX,
-        int blockZ,
-        Holder<Biome> baseBiome,
-        InlandWaterSample inlandWaterSample,
-        BlockPos.MutableBlockPos snowCheckPos
-    ) {
+            int blockX,
+            int blockZ,
+            Holder<Biome> baseBiome,
+            InlandWaterSample inlandWaterSample,
+            BlockPos.MutableBlockPos snowCheckPos) {
         if (inlandWaterSample.kind() == WaterBodyKind.NONE) {
             return baseBiome;
         }
-        boolean frozen = biomeColdSampler.isFrozen(baseBiome, blockX, inlandWaterSample.waterSurfaceY(), blockZ, snowCheckPos);
+        boolean frozen =
+                biomeColdSampler.isFrozen(
+                        baseBiome, blockX, inlandWaterSample.waterSurfaceY(), blockZ, snowCheckPos);
         return frozen ? mappings.frozenRiverBiome() : mappings.riverBiome();
     }
 
     private static boolean isColdEnoughToSnowAt(
-        Holder<Biome> biome,
-        int blockX,
-        int blockY,
-        int blockZ,
-        BlockPos.MutableBlockPos reusablePos
-    ) {
+            Holder<Biome> biome,
+            int blockX,
+            int blockY,
+            int blockZ,
+            BlockPos.MutableBlockPos reusablePos) {
         reusablePos.set(blockX, blockY, blockZ);
         return biome.value().coldEnoughToSnow(reusablePos, blockY);
     }
@@ -443,17 +450,24 @@ public final class EcoregionBiomeSource extends BiomeSource {
     Holder<Biome> oceanFallbackForTerrainY(int blockX, int blockZ, int terrainY) {
         OptionalDouble sampledSst;
         try {
-            sampledSst = OceanSurfaceTemperatureService.sampleMeanAnnualSstAtBlock(blockX, blockZ, profile.zoom());
+            sampledSst =
+                    OceanSurfaceTemperatureService.sampleMeanAnnualSstAtBlock(
+                            blockX, blockZ, profile.zoom());
         } catch (RuntimeException exception) {
             throw new IllegalStateException(
-                "Required ocean temperature data unavailable; generation aborted: blockX=" + blockX
-                    + " blockZ=" + blockZ + " zoom=" + profile.zoom(),
-                exception
-            );
+                    "Required ocean temperature data unavailable; generation aborted: blockX="
+                            + blockX
+                            + " blockZ="
+                            + blockZ
+                            + " zoom="
+                            + profile.zoom(),
+                    exception);
         }
 
         if (sampledSst.isEmpty() || !Double.isFinite(sampledSst.getAsDouble())) {
-            return terrainY <= deepOceanTerrainYThreshold() ? mappings.deepOceanBiome() : mappings.oceanBiome();
+            return terrainY <= deepOceanTerrainYThreshold()
+                    ? mappings.deepOceanBiome()
+                    : mappings.oceanBiome();
         }
         return oceanFallbackForTerrainAndSst(terrainY, sampledSst.getAsDouble());
     }
@@ -504,13 +518,12 @@ public final class EcoregionBiomeSource extends BiomeSource {
     }
 
     private static void logOceanFallback(
-        int blockX,
-        int blockZ,
-        ColorSample sample,
-        int terrainY,
-        int deepOceanThreshold,
-        Holder<Biome> fallbackBiome
-    ) {
+            int blockX,
+            int blockZ,
+            ColorSample sample,
+            int terrainY,
+            int deepOceanThreshold,
+            Holder<Biome> fallbackBiome) {
         if (sample.reason() != FallbackReason.UNMAPPED_COLOR || sample.tileKey() == null) {
             return;
         }
@@ -520,19 +533,25 @@ public final class EcoregionBiomeSource extends BiomeSource {
             return;
         }
 
-        String pixelText = sample.pixelX() >= 0 && sample.pixelY() >= 0 ? sample.pixelX() + "," + sample.pixelY() : "<none>";
-        String fallbackBiomeId = fallbackBiome.unwrapKey().map(key -> key.identifier().toString()).orElse("<unbound>");
+        String pixelText =
+                sample.pixelX() >= 0 && sample.pixelY() >= 0
+                        ? sample.pixelX() + "," + sample.pixelY()
+                        : "<none>";
+        String fallbackBiomeId =
+                fallbackBiome
+                        .unwrapKey()
+                        .map(key -> key.identifier().toString())
+                        .orElse("<unbound>");
         LOGGER.warn(
-            "[TX-BIOME] no biome mapping for ecoregion color=#{} block=({}, {}) tile={} pixel={} terrainY={} deep_threshold={} fallback={}",
-            String.format("%06X", sample.colorRgb()),
-            blockX,
-            blockZ,
-            sample.tileKey(),
-            pixelText,
-            terrainY,
-            deepOceanThreshold,
-            fallbackBiomeId
-        );
+                "[TX-BIOME] no biome mapping for ecoregion color=#{} block=({}, {}) tile={} pixel={} terrainY={} deep_threshold={} fallback={}",
+                String.format("%06X", sample.colorRgb()),
+                blockX,
+                blockZ,
+                sample.tileKey(),
+                pixelText,
+                terrainY,
+                deepOceanThreshold,
+                fallbackBiomeId);
     }
 
     @FunctionalInterface
@@ -552,39 +571,45 @@ public final class EcoregionBiomeSource extends BiomeSource {
 
     @FunctionalInterface
     interface BiomeColdSampler {
-        boolean isFrozen(Holder<Biome> biome, int blockX, int blockY, int blockZ, BlockPos.MutableBlockPos reusablePos);
+        boolean isFrozen(
+                Holder<Biome> biome,
+                int blockX,
+                int blockY,
+                int blockZ,
+                BlockPos.MutableBlockPos reusablePos);
     }
 
     interface UndergroundBiomeDelegate {
-        UndergroundBiomeDelegate NONE = new UndergroundBiomeDelegate() {
-            @Override
-            public Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ, Climate.Sampler sampler) {
-                return null;
-            }
+        UndergroundBiomeDelegate NONE =
+                new UndergroundBiomeDelegate() {
+                    @Override
+                    public Holder<Biome> getNoiseBiome(
+                            int quartX, int quartY, int quartZ, Climate.Sampler sampler) {
+                        return null;
+                    }
 
-            @Override
-            public Stream<Holder<Biome>> possibleBiomes() {
-                return Stream.empty();
-            }
+                    @Override
+                    public Stream<Holder<Biome>> possibleBiomes() {
+                        return Stream.empty();
+                    }
 
-            @Override
-            public CaveBiomeDepthProfile depthProfile() {
-                return CaveBiomeDepthProfile.VANILLA_FALLBACK;
-            }
+                    @Override
+                    public CaveBiomeDepthProfile depthProfile() {
+                        return CaveBiomeDepthProfile.VANILLA_FALLBACK;
+                    }
 
-            @Override
-            public Pair<BlockPos, Holder<Biome>> findClosestBiome3d(
-                BlockPos blockPos,
-                int radius,
-                int horizontalStep,
-                int verticalStep,
-                Predicate<Holder<Biome>> predicate,
-                Climate.Sampler sampler,
-                LevelReader levelReader
-            ) {
-                return null;
-            }
-        };
+                    @Override
+                    public Pair<BlockPos, Holder<Biome>> findClosestBiome3d(
+                            BlockPos blockPos,
+                            int radius,
+                            int horizontalStep,
+                            int verticalStep,
+                            Predicate<Holder<Biome>> predicate,
+                            Climate.Sampler sampler,
+                            LevelReader levelReader) {
+                        return null;
+                    }
+                };
 
         Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ, Climate.Sampler sampler);
 
@@ -593,33 +618,32 @@ public final class EcoregionBiomeSource extends BiomeSource {
         CaveBiomeDepthProfile depthProfile();
 
         Pair<BlockPos, Holder<Biome>> findClosestBiome3d(
-            BlockPos blockPos,
-            int radius,
-            int horizontalStep,
-            int verticalStep,
-            Predicate<Holder<Biome>> predicate,
-            Climate.Sampler sampler,
-            LevelReader levelReader
-        );
+                BlockPos blockPos,
+                int radius,
+                int horizontalStep,
+                int verticalStep,
+                Predicate<Holder<Biome>> predicate,
+                Climate.Sampler sampler,
+                LevelReader levelReader);
     }
 
     private static final class TaggedUndergroundBiomeDelegate implements UndergroundBiomeDelegate {
-        private static final CaveBiomeDepthProfile UNBOUND_DEPTH_PROFILE = CaveBiomeDepthProfile.VANILLA_FALLBACK;
+        private static final CaveBiomeDepthProfile UNBOUND_DEPTH_PROFILE =
+                CaveBiomeDepthProfile.VANILLA_FALLBACK;
         private final BiomeSource biomeSource;
         private final Holder<MultiNoiseBiomeSourceParameterList> parameterList;
         private volatile CaveBiomeDepthProfile resolvedDepthProfile;
 
         private TaggedUndergroundBiomeDelegate(
-            BiomeSource biomeSource,
-            Holder<MultiNoiseBiomeSourceParameterList> parameterList
-        ) {
+                BiomeSource biomeSource, Holder<MultiNoiseBiomeSourceParameterList> parameterList) {
             this.biomeSource = Objects.requireNonNull(biomeSource, "biomeSource");
             this.parameterList = Objects.requireNonNull(parameterList, "parameterList");
             markDelegateAsOverworldBiomeSource(this.biomeSource);
         }
 
         @Override
-        public Holder<Biome> getNoiseBiome(int quartX, int quartY, int quartZ, Climate.Sampler sampler) {
+        public Holder<Biome> getNoiseBiome(
+                int quartX, int quartY, int quartZ, Climate.Sampler sampler) {
             if (sampler == null || !parameterList.isBound()) {
                 return null;
             }
@@ -632,12 +656,10 @@ public final class EcoregionBiomeSource extends BiomeSource {
             if (!parameterList.isBound()) {
                 return Stream.empty();
             }
-            return effectiveParameterList()
-                .values()
-                .stream()
-                .map(Pair::getSecond)
-                .filter(EcoregionBiomeSource::isTaggedUndergroundBiome)
-                .distinct();
+            return effectiveParameterList().values().stream()
+                    .map(Pair::getSecond)
+                    .filter(EcoregionBiomeSource::isTaggedUndergroundBiome)
+                    .distinct();
         }
 
         @Override
@@ -649,36 +671,34 @@ public final class EcoregionBiomeSource extends BiomeSource {
             if (!parameterList.isBound()) {
                 return UNBOUND_DEPTH_PROFILE;
             }
-            CaveBiomeDepthProfile resolved = CaveBiomeDepthProfile.fromParameterList(
-                effectiveParameterList(),
-                EcoregionBiomeSource::isTaggedUndergroundBiome
-            );
+            CaveBiomeDepthProfile resolved =
+                    CaveBiomeDepthProfile.fromParameterList(
+                            effectiveParameterList(),
+                            EcoregionBiomeSource::isTaggedUndergroundBiome);
             resolvedDepthProfile = resolved;
             return resolved;
         }
 
         @Override
         public Pair<BlockPos, Holder<Biome>> findClosestBiome3d(
-            BlockPos blockPos,
-            int radius,
-            int horizontalStep,
-            int verticalStep,
-            Predicate<Holder<Biome>> predicate,
-            Climate.Sampler sampler,
-            LevelReader levelReader
-        ) {
+                BlockPos blockPos,
+                int radius,
+                int horizontalStep,
+                int verticalStep,
+                Predicate<Holder<Biome>> predicate,
+                Climate.Sampler sampler,
+                LevelReader levelReader) {
             if (!parameterList.isBound()) {
                 return null;
             }
             return biomeSource.findClosestBiome3d(
-                blockPos,
-                radius,
-                horizontalStep,
-                verticalStep,
-                biome -> isTaggedUndergroundBiome(biome) && predicate.test(biome),
-                sampler,
-                levelReader
-            );
+                    blockPos,
+                    radius,
+                    horizontalStep,
+                    verticalStep,
+                    biome -> isTaggedUndergroundBiome(biome) && predicate.test(biome),
+                    sampler,
+                    levelReader);
         }
 
         @SuppressWarnings("unchecked")
@@ -695,9 +715,14 @@ public final class EcoregionBiomeSource extends BiomeSource {
                     return (Climate.ParameterList<Holder<Biome>>) parameterList;
                 }
             } catch (NoSuchMethodException ignored) {
-                // Biolith is not installed. Vanilla and other non-Biolith sources use the raw preset parameters.
-            } catch (IllegalAccessException | InvocationTargetException | RuntimeException exception) {
-                LOGGER.debug("[TX-BIOME] unable to read augmented underground biome parameters", exception);
+                // Biolith is not installed. Vanilla and other non-Biolith sources use the raw
+                // preset parameters.
+            } catch (IllegalAccessException
+                    | InvocationTargetException
+                    | RuntimeException exception) {
+                LOGGER.debug(
+                        "[TX-BIOME] unable to read augmented underground biome parameters",
+                        exception);
             }
             return rawParameters;
         }
@@ -707,19 +732,29 @@ public final class EcoregionBiomeSource extends BiomeSource {
                 biomeSource.possibleBiomes();
                 return true;
             } catch (RuntimeException exception) {
-                LOGGER.debug("[TX-BIOME] unable to hydrate underground biome delegate possible-biome cache", exception);
+                LOGGER.debug(
+                        "[TX-BIOME] unable to hydrate underground biome delegate possible-biome cache",
+                        exception);
                 return false;
             }
         }
 
         private static void markDelegateAsOverworldBiomeSource(BiomeSource biomeSource) {
             try {
-                Method method = biomeSource.getClass().getMethod("biolith$setDimensionType", ResourceKey.class);
+                Method method =
+                        biomeSource
+                                .getClass()
+                                .getMethod("biolith$setDimensionType", ResourceKey.class);
                 method.invoke(biomeSource, BuiltinDimensionTypes.OVERWORLD);
             } catch (NoSuchMethodException ignored) {
-                // Biolith is optional. Without it, vanilla parameter-list delegation already has the right context.
-            } catch (IllegalAccessException | InvocationTargetException | RuntimeException exception) {
-                LOGGER.debug("[TX-BIOME] unable to mark underground biome delegate as an overworld source", exception);
+                // Biolith is optional. Without it, vanilla parameter-list delegation already has
+                // the right context.
+            } catch (IllegalAccessException
+                    | InvocationTargetException
+                    | RuntimeException exception) {
+                LOGGER.debug(
+                        "[TX-BIOME] unable to mark underground biome delegate as an overworld source",
+                        exception);
             }
         }
     }
@@ -734,36 +769,27 @@ public final class EcoregionBiomeSource extends BiomeSource {
     }
 
     record ColorSample(
-        int colorRgb,
-        FallbackReason reason,
-        TileKey tileKey,
-        int pixelX,
-        int pixelY
-    ) {
-    }
+            int colorRgb, FallbackReason reason, TileKey tileKey, int pixelX, int pixelY) {}
 
-    record InlandWaterSample(WaterBodyKind kind, int waterSurfaceY) {
-    }
+    record InlandWaterSample(WaterBodyKind kind, int waterSurfaceY) {}
 
     public record SamplingAdapters(
-        ColorSampler colorSampler,
-        TerrainYSampler terrainYSampler,
-        InlandWaterSampler inlandWaterSampler,
-        BiomeColdSampler biomeColdSampler
-    ) {
+            ColorSampler colorSampler,
+            TerrainYSampler terrainYSampler,
+            InlandWaterSampler inlandWaterSampler,
+            BiomeColdSampler biomeColdSampler) {
         private static final SamplingAdapters DEFAULT =
-            new SamplingAdapters(
-                EcoregionBiomeSource::sampleEcoregionColor,
-                EcoregionBiomeSource::sampleTerrainYFromTerrarium,
-                EcoregionBiomeSource::sampleInlandWater,
-                EcoregionBiomeSource::isColdEnoughToSnowAt
-            );
+                new SamplingAdapters(
+                        EcoregionBiomeSource::sampleEcoregionColor,
+                        EcoregionBiomeSource::sampleTerrainYFromTerrarium,
+                        EcoregionBiomeSource::sampleInlandWater,
+                        EcoregionBiomeSource::isColdEnoughToSnowAt);
 
         public SamplingAdapters {
-            colorSampler = java.util.Objects.requireNonNull(colorSampler, "colorSampler");
-            terrainYSampler = java.util.Objects.requireNonNull(terrainYSampler, "terrainYSampler");
-            inlandWaterSampler = java.util.Objects.requireNonNull(inlandWaterSampler, "inlandWaterSampler");
-            biomeColdSampler = java.util.Objects.requireNonNull(biomeColdSampler, "biomeColdSampler");
+            java.util.Objects.requireNonNull(colorSampler, "colorSampler");
+            java.util.Objects.requireNonNull(terrainYSampler, "terrainYSampler");
+            java.util.Objects.requireNonNull(inlandWaterSampler, "inlandWaterSampler");
+            java.util.Objects.requireNonNull(biomeColdSampler, "biomeColdSampler");
         }
 
         public static SamplingAdapters defaults() {
@@ -771,8 +797,7 @@ public final class EcoregionBiomeSource extends BiomeSource {
         }
     }
 
-    private record UnmappedColorKey(TileKey tileKey, int colorRgb) {
-    }
+    private record UnmappedColorKey(TileKey tileKey, int colorRgb) {}
 
     private static EarthSamplingFacade.LocalTileCaches samplingCaches() {
         SamplingCacheState state = SAMPLING_CACHES.get();
@@ -848,8 +873,10 @@ public final class EcoregionBiomeSource extends BiomeSource {
         private long lastAccessNanos = Long.MIN_VALUE;
 
         private SamplingCacheState() {
-            this.maxEntriesPerLayer = TerrariumRuntimeConfig.DEFAULT_SAMPLING_CONFIG.biomeLocalCacheEntries();
-            this.caches = EarthSamplingFacade.LocalTileCaches.hotPathCaches(this.maxEntriesPerLayer);
+            this.maxEntriesPerLayer =
+                    TerrariumRuntimeConfig.DEFAULT_SAMPLING_CONFIG.biomeLocalCacheEntries();
+            this.caches =
+                    EarthSamplingFacade.LocalTileCaches.hotPathCaches(this.maxEntriesPerLayer);
         }
 
         private EarthSamplingFacade.LocalTileCaches caches() {
@@ -862,7 +889,8 @@ public final class EcoregionBiomeSource extends BiomeSource {
 
         private void recreateCaches(int maxEntriesPerLayer) {
             this.maxEntriesPerLayer = Math.max(1, maxEntriesPerLayer);
-            this.caches = EarthSamplingFacade.LocalTileCaches.hotPathCaches(this.maxEntriesPerLayer);
+            this.caches =
+                    EarthSamplingFacade.LocalTileCaches.hotPathCaches(this.maxEntriesPerLayer);
         }
 
         private long runtimeGeneration() {
@@ -896,12 +924,14 @@ public final class EcoregionBiomeSource extends BiomeSource {
 
         private BoundedLogSet(int maxEntries) {
             this.maxEntries = Math.max(1, maxEntries);
-            this.entries = new LinkedHashMap<>(16, 0.75f, true) {
-                @Override
-                protected boolean removeEldestEntry(java.util.Map.Entry<T, Boolean> eldest) {
-                    return size() > BoundedLogSet.this.maxEntries;
-                }
-            };
+            this.entries =
+                    new LinkedHashMap<>(16, 0.75f, true) {
+                        @Override
+                        protected boolean removeEldestEntry(
+                                java.util.Map.Entry<T, Boolean> eldest) {
+                            return size() > BoundedLogSet.this.maxEntries;
+                        }
+                    };
         }
 
         private synchronized boolean markIfNew(T key) {

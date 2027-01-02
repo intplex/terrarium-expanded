@@ -1,6 +1,7 @@
 package com.github.intplex.earth.biome;
 
 import com.mojang.serialization.Codec;
+
 import java.util.Locale;
 
 public enum BiomeIntegrationMode {
@@ -10,10 +11,9 @@ public enum BiomeIntegrationMode {
     REGIONS_UNEXPLORED("regions_unexplored"),
     NATURES_SPIRIT("natures_spirit");
 
-    public static final Codec<BiomeIntegrationMode> CODEC = Codec.STRING.xmap(
-        BiomeIntegrationMode::fromSerializedName,
-        BiomeIntegrationMode::serializedName
-    );
+    public static final Codec<BiomeIntegrationMode> CODEC =
+            Codec.STRING.xmap(
+                    BiomeIntegrationMode::fromSerializedName, BiomeIntegrationMode::serializedName);
 
     private final String serializedName;
 
@@ -39,9 +39,8 @@ public enum BiomeIntegrationMode {
             }
         }
         throw new IllegalArgumentException(
-            "Unsupported biome_integration '"
-                + raw
-                + "'; expected one of: auto, vanilla, biomes_o_plenty, regions_unexplored, natures_spirit"
-        );
+                "Unsupported biome_integration '"
+                        + raw
+                        + "'; expected one of: auto, vanilla, biomes_o_plenty, regions_unexplored, natures_spirit");
     }
 }

@@ -1,9 +1,14 @@
 package com.github.intplex.earth.terrain;
 
-import java.util.Arrays;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.Arrays;
 
 class TerrainColumnRefinementTest {
     private static final int MIN_Y = -64;
@@ -13,14 +18,29 @@ class TerrainColumnRefinementTest {
     @Test
     void modeOffPreservesTheExactColumnWithoutReadingSourceArrays() {
         var original = new TerrainColumnRefinement.Column(74, false);
-        var result = TerrainColumnRefinement.refine(null, null, null, null, null,
-            0, 0, 0, original, false, SEA_LEVEL, MIN_Y, MAX_Y);
+        var result =
+                TerrainColumnRefinement.refine(
+                        null, null, null, null, null, 0, 0, 0, original, false, SEA_LEVEL, MIN_Y,
+                        MAX_Y);
         assertSame(original, result.column());
         assertFalse(result.changed());
 
         var seaLevelHole = new TerrainColumnRefinement.Column(47, true);
-        var disabledHole = TerrainColumnRefinement.refine(null, null, null, null, null,
-            0, 0, 0, seaLevelHole, false, SEA_LEVEL, MIN_Y, MAX_Y);
+        var disabledHole =
+                TerrainColumnRefinement.refine(
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        0,
+                        0,
+                        0,
+                        seaLevelHole,
+                        false,
+                        SEA_LEVEL,
+                        MIN_Y,
+                        MAX_Y);
         assertSame(seaLevelHole, disabledHole.column());
         assertFalse(disabledHole.changed());
     }
@@ -117,8 +137,10 @@ class TerrainColumnRefinementTest {
         grid.y[grid.center()] = 74;
         grid.neighbors(68, 30, 67, 68, 67, 68, 70, 67);
         grid.ocean[grid.findNeighbor(30)] = true;
-        assertEquals(74, TerrainMetricsKernel.suppressIsolatedPositiveSpike(74, 30, 70, 8, 0),
-            "The existing full-relief guard leaves the measured peak unchanged");
+        assertEquals(
+                74,
+                TerrainMetricsKernel.suppressIsolatedPositiveSpike(74, 30, 70, 8, 0),
+                "The existing full-relief guard leaves the measured peak unchanged");
         var result = grid.refine();
         assertEquals(new TerrainColumnRefinement.Column(70, false), result.column());
         assertEquals(TerrainColumnRefinement.Change.POSITIVE_OUTLIER_LOWERED, result.change());
@@ -198,8 +220,21 @@ class TerrainColumnRefinementTest {
         Grid older = new Grid(5, 68);
         older.y[older.center()] = 92;
         var clipped = new TerrainColumnRefinement.Column(70, false);
-        var mismatch = TerrainColumnRefinement.refine(older.inBounds, older.y, older.ocean, older.known, older.water,
-            5, 2, 2, clipped, true, SEA_LEVEL, MIN_Y, MAX_Y);
+        var mismatch =
+                TerrainColumnRefinement.refine(
+                        older.inBounds,
+                        older.y,
+                        older.ocean,
+                        older.known,
+                        older.water,
+                        5,
+                        2,
+                        2,
+                        clipped,
+                        true,
+                        SEA_LEVEL,
+                        MIN_Y,
+                        MAX_Y);
         assertSame(clipped, mismatch.column());
         assertFalse(mismatch.changed());
 
@@ -263,7 +298,9 @@ class TerrainColumnRefinementTest {
 
         Grid exactlyFourHighBanks = seaLevelHole();
         exactlyFourHighBanks.neighbors(63, 63, 63, 63, 64, 64, 64, 64);
-        assertEquals(new TerrainColumnRefinement.Column(63, false), exactlyFourHighBanks.refine().column());
+        assertEquals(
+                new TerrainColumnRefinement.Column(63, false),
+                exactlyFourHighBanks.refine().column());
     }
 
     @Test
@@ -374,10 +411,40 @@ class TerrainColumnRefinementTest {
         grid.y[grid.index(0, 2)] = 64;
         unchanged(grid.refineAt(0, 2), 64, false);
         var current = new TerrainColumnRefinement.Column(63, false);
-        unchanged(TerrainColumnRefinement.refine(grid.inBounds, grid.y, grid.ocean, grid.known, grid.water,
-            6, 2, 2, current, true, SEA_LEVEL, MIN_Y, MAX_Y), 63, false);
-        unchanged(TerrainColumnRefinement.refine(grid.inBounds, grid.y, grid.ocean, grid.known, grid.water,
-            5, 2, 2, current, true, MAX_Y, MIN_Y, MAX_Y), 63, false);
+        unchanged(
+                TerrainColumnRefinement.refine(
+                        grid.inBounds,
+                        grid.y,
+                        grid.ocean,
+                        grid.known,
+                        grid.water,
+                        6,
+                        2,
+                        2,
+                        current,
+                        true,
+                        SEA_LEVEL,
+                        MIN_Y,
+                        MAX_Y),
+                63,
+                false);
+        unchanged(
+                TerrainColumnRefinement.refine(
+                        grid.inBounds,
+                        grid.y,
+                        grid.ocean,
+                        grid.known,
+                        grid.water,
+                        5,
+                        2,
+                        2,
+                        current,
+                        true,
+                        MAX_Y,
+                        MIN_Y,
+                        MAX_Y),
+                63,
+                false);
     }
 
     @Test
@@ -446,7 +513,8 @@ class TerrainColumnRefinementTest {
         return result;
     }
 
-    private static void unchanged(TerrainColumnRefinement.Result result, int height, boolean ocean) {
+    private static void unchanged(
+            TerrainColumnRefinement.Result result, int height, boolean ocean) {
         assertEquals(new TerrainColumnRefinement.Column(height, ocean), result.column());
         assertEquals(TerrainColumnRefinement.Change.NONE, result.change());
     }
@@ -468,15 +536,34 @@ class TerrainColumnRefinementTest {
             Arrays.fill(known, true);
         }
 
-        int index(int x, int z) { return x * stride + z; }
-        int center() { return index(stride / 2, stride / 2); }
+        int index(int x, int z) {
+            return x * stride + z;
+        }
 
-        TerrainColumnRefinement.Result refine() { return refineAt(stride / 2, stride / 2); }
+        int center() {
+            return index(stride / 2, stride / 2);
+        }
+
+        TerrainColumnRefinement.Result refine() {
+            return refineAt(stride / 2, stride / 2);
+        }
 
         TerrainColumnRefinement.Result refineAt(int x, int z) {
             int index = index(x, z);
-            return TerrainColumnRefinement.refine(inBounds, y, ocean, known, water, stride, x, z,
-                new TerrainColumnRefinement.Column(y[index], ocean[index]), true, SEA_LEVEL, MIN_Y, MAX_Y);
+            return TerrainColumnRefinement.refine(
+                    inBounds,
+                    y,
+                    ocean,
+                    known,
+                    water,
+                    stride,
+                    x,
+                    z,
+                    new TerrainColumnRefinement.Column(y[index], ocean[index]),
+                    true,
+                    SEA_LEVEL,
+                    MIN_Y,
+                    MAX_Y);
         }
 
         void neighbors(int... values) {
@@ -484,7 +571,9 @@ class TerrainColumnRefinementTest {
             int next = 0, center = stride / 2;
             for (int dx = -1; dx <= 1; dx++) {
                 for (int dz = -1; dz <= 1; dz++) {
-                    if (dx != 0 || dz != 0) y[index(center + dx, center + dz)] = values[next++];
+                    if (dx != 0 || dz != 0) {
+                        y[index(center + dx, center + dz)] = values[next++];
+                    }
                 }
             }
         }

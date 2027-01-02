@@ -16,10 +16,15 @@ final class TerrainMetricsKernel {
     static final int SPIKE_MIN_VALID_NEIGHBORS = 6;
     private static final ReliefKernel RELIEF_KERNEL = ReliefKernel.build();
 
-    private TerrainMetricsKernel() {
-    }
+    private TerrainMetricsKernel() {}
 
-    static TerrainService.ColumnMetrics computeMetricsAt(int centerSampleX, int centerSampleZ, int centerY, boolean[] inBounds, int[] terrainY, int stride) {
+    static TerrainService.ColumnMetrics computeMetricsAt(
+            int centerSampleX,
+            int centerSampleZ,
+            int centerY,
+            boolean[] inBounds,
+            int[] terrainY,
+            int stride) {
         int localMin = centerY;
         int localMax = centerY;
         int east = centerY;
@@ -57,14 +62,14 @@ final class TerrainMetricsKernel {
         double localAverage = weirdnessSamples > 0 ? weirdnessSum / weirdnessSamples : centerY;
         double delta = centerY - localAverage;
         return new TerrainService.ColumnMetrics(
-            (float) continentalnessFromRelief(centerY, localMin, localMax),
-            (float) erosionFromSteepness(gradient),
-            (float) clamp(delta / WEIRDNESS_SCALE_BLOCKS),
-            (float) TerrainService.depthFromTerrainY(centerY)
-        );
+                (float) continentalnessFromRelief(centerY, localMin, localMax),
+                (float) erosionFromSteepness(gradient),
+                (float) clamp(delta / WEIRDNESS_SCALE_BLOCKS),
+                (float) TerrainService.depthFromTerrainY(centerY));
     }
 
-    static void suppressIsolatedSpikes(boolean[] inBounds, int[] terrainY, int sampleCountX, int sampleCountZ) {
+    static void suppressIsolatedSpikes(
+            boolean[] inBounds, int[] terrainY, int sampleCountX, int sampleCountZ) {
         int maxCells = sampleCountX * sampleCountZ;
         int[] spikeIndices = new int[Math.min(64, Math.max(1, maxCells))];
         int[] spikeHeights = new int[spikeIndices.length];
@@ -88,7 +93,10 @@ final class TerrainMetricsKernel {
                         }
                         int neighborX = x + dx;
                         int neighborZ = z + dz;
-                        if (neighborX < 0 || neighborX >= sampleCountX || neighborZ < 0 || neighborZ >= sampleCountZ) {
+                        if (neighborX < 0
+                                || neighborX >= sampleCountX
+                                || neighborZ < 0
+                                || neighborZ >= sampleCountZ) {
                             continue;
                         }
                         int neighborIndex = neighborX * sampleCountZ + neighborZ;
@@ -105,7 +113,13 @@ final class TerrainMetricsKernel {
                     }
                 }
 
-                int suppressedY = suppressIsolatedPositiveSpike(centerY, neighborMinY, neighborMaxY, validNeighborCount, nearTopNeighborCount);
+                int suppressedY =
+                        suppressIsolatedPositiveSpike(
+                                centerY,
+                                neighborMinY,
+                                neighborMaxY,
+                                validNeighborCount,
+                                nearTopNeighborCount);
                 if (suppressedY != centerY) {
                     if (spikeCount == spikeIndices.length) {
                         int newCapacity = Math.min(maxCells, spikeIndices.length * 2);
@@ -124,7 +138,12 @@ final class TerrainMetricsKernel {
         }
     }
 
-    static int suppressIsolatedPositiveSpike(int centerY, int neighborMinY, int neighborMaxY, int validNeighborCount, int nearTopNeighborCount) {
+    static int suppressIsolatedPositiveSpike(
+            int centerY,
+            int neighborMinY,
+            int neighborMaxY,
+            int validNeighborCount,
+            int nearTopNeighborCount) {
         if (validNeighborCount < SPIKE_MIN_VALID_NEIGHBORS) {
             return centerY;
         }
@@ -133,7 +152,8 @@ final class TerrainMetricsKernel {
             return centerY;
         }
         int neighborRelief = neighborMaxY - neighborMinY;
-        if (riseAboveNeighbors < neighborRelief + SPIKE_EXTRA_OVER_RELIEF_BLOCKS || nearTopNeighborCount > 0) {
+        if (riseAboveNeighbors < neighborRelief + SPIKE_EXTRA_OVER_RELIEF_BLOCKS
+                || nearTopNeighborCount > 0) {
             return centerY;
         }
         return neighborMaxY;
@@ -168,7 +188,15 @@ final class TerrainMetricsKernel {
         private final int southIndex;
         private final int northIndex;
 
-        private ReliefKernel(int[] dx, int[] dz, boolean[] weirdnessWindow, int count, int eastIndex, int westIndex, int southIndex, int northIndex) {
+        private ReliefKernel(
+                int[] dx,
+                int[] dz,
+                boolean[] weirdnessWindow,
+                int count,
+                int eastIndex,
+                int westIndex,
+                int southIndex,
+                int northIndex) {
             this.dx = dx;
             this.dz = dz;
             this.weirdnessWindow = weirdnessWindow;
@@ -191,11 +219,17 @@ final class TerrainMetricsKernel {
             int northIndex = -1;
             int index = 0;
 
-            for (int x = -RELIEF_RADIUS_BLOCKS; x <= RELIEF_RADIUS_BLOCKS; x += RELIEF_STEP_BLOCKS) {
-                for (int z = -RELIEF_RADIUS_BLOCKS; z <= RELIEF_RADIUS_BLOCKS; z += RELIEF_STEP_BLOCKS) {
+            for (int x = -RELIEF_RADIUS_BLOCKS;
+                    x <= RELIEF_RADIUS_BLOCKS;
+                    x += RELIEF_STEP_BLOCKS) {
+                for (int z = -RELIEF_RADIUS_BLOCKS;
+                        z <= RELIEF_RADIUS_BLOCKS;
+                        z += RELIEF_STEP_BLOCKS) {
                     dx[index] = x;
                     dz[index] = z;
-                    weirdnessWindow[index] = Math.abs(x) <= WEIRDNESS_RADIUS_BLOCKS && Math.abs(z) <= WEIRDNESS_RADIUS_BLOCKS;
+                    weirdnessWindow[index] =
+                            Math.abs(x) <= WEIRDNESS_RADIUS_BLOCKS
+                                    && Math.abs(z) <= WEIRDNESS_RADIUS_BLOCKS;
                     if (z == 0 && x == SLOPE_STEP_BLOCKS) {
                         eastIndex = index;
                     } else if (z == 0 && x == -SLOPE_STEP_BLOCKS) {
@@ -212,7 +246,15 @@ final class TerrainMetricsKernel {
             if (eastIndex < 0 || westIndex < 0 || southIndex < 0 || northIndex < 0) {
                 throw new IllegalStateException("Invalid terrain metric kernel configuration");
             }
-            return new ReliefKernel(dx, dz, weirdnessWindow, sampleCount, eastIndex, westIndex, southIndex, northIndex);
+            return new ReliefKernel(
+                    dx,
+                    dz,
+                    weirdnessWindow,
+                    sampleCount,
+                    eastIndex,
+                    westIndex,
+                    southIndex,
+                    northIndex);
         }
     }
 }

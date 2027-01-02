@@ -1,6 +1,7 @@
 package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
+
 import java.util.Arrays;
 
 final class InlandWaterAnalysis {
@@ -9,24 +10,22 @@ final class InlandWaterAnalysis {
     private static final int MAX_INTERIOR_DEPTH_BONUS = 6;
     private static final int DEPTH_STEP_DISTANCE_BLOCKS = 2;
 
-    private InlandWaterAnalysis() {
-    }
+    private InlandWaterAnalysis() {}
 
     /**
-     * A source-water interior certificate, independent of actual carved beds or
-     * complete-component lake classification. The full diamond must be known
-     * inland water; a chunk/window edge is never accepted as observed water.
+     * A source-water interior certificate, independent of actual carved beds or complete-component
+     * lake classification. The full diamond must be known inland water; a chunk/window edge is
+     * never accepted as observed water.
      */
     static boolean isInlandWaterInteriorFlat(
-        boolean[] inBounds,
-        boolean[] waterDataAvailable,
-        int[] rawMappedY,
-        boolean[] oceanMask,
-        boolean[] rawWaterMask,
-        int stride,
-        int centerX,
-        int centerZ
-    ) {
+            boolean[] inBounds,
+            boolean[] waterDataAvailable,
+            int[] rawMappedY,
+            boolean[] oceanMask,
+            boolean[] rawWaterMask,
+            int stride,
+            int centerX,
+            int centerZ) {
         int sizeX = rawMappedY.length / stride;
         int minHead = Integer.MAX_VALUE;
         int maxHead = Integer.MIN_VALUE;
@@ -39,7 +38,10 @@ final class InlandWaterAnalysis {
                     return false;
                 }
                 int index = x * stride + z;
-                if (!inBounds[index] || !waterDataAvailable[index] || oceanMask[index] || !rawWaterMask[index]) {
+                if (!inBounds[index]
+                        || !waterDataAvailable[index]
+                        || oceanMask[index]
+                        || !rawWaterMask[index]) {
                     return false;
                 }
                 minHead = Math.min(minHead, rawMappedY[index]);
@@ -53,16 +55,15 @@ final class InlandWaterAnalysis {
     }
 
     static Result analyze(
-        boolean[][] inBounds,
-        int[][] terrainY,
-        boolean[][] oceanMask,
-        boolean[][] rawWaterMask,
-        InlandWaterSettings settings,
-        int analysisMinX,
-        int analysisMinZ,
-        int analysisMaxXExclusive,
-        int analysisMaxZExclusive
-    ) {
+            boolean[][] inBounds,
+            int[][] terrainY,
+            boolean[][] oceanMask,
+            boolean[][] rawWaterMask,
+            InlandWaterSettings settings,
+            int analysisMinX,
+            int analysisMinZ,
+            int analysisMaxXExclusive,
+            int analysisMaxZExclusive) {
         int sizeX = terrainY.length;
         int sizeZ = terrainY[0].length;
         WaterBodyKind[][] waterKind = new WaterBodyKind[sizeX][sizeZ];
@@ -109,7 +110,14 @@ final class InlandWaterAnalysis {
                 if (!inlandCandidates[x][z]) {
                     continue;
                 }
-                if (!isShoreCell(inlandCandidates, x, z, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive)) {
+                if (!isShoreCell(
+                        inlandCandidates,
+                        x,
+                        z,
+                        analysisMinX,
+                        analysisMinZ,
+                        analysisMaxXExclusive,
+                        analysisMaxZExclusive)) {
                     continue;
                 }
                 shoreDistance[x][z] = 0;
@@ -125,10 +133,62 @@ final class InlandWaterAnalysis {
             queueHead++;
             int nextDistance = shoreDistance[x][z] + 1;
 
-            queueTail = enqueueIfInterior(inlandCandidates, shoreDistance, x + 1, z, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive, nextDistance, queueX, queueZ, queueTail);
-            queueTail = enqueueIfInterior(inlandCandidates, shoreDistance, x - 1, z, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive, nextDistance, queueX, queueZ, queueTail);
-            queueTail = enqueueIfInterior(inlandCandidates, shoreDistance, x, z + 1, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive, nextDistance, queueX, queueZ, queueTail);
-            queueTail = enqueueIfInterior(inlandCandidates, shoreDistance, x, z - 1, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive, nextDistance, queueX, queueZ, queueTail);
+            queueTail =
+                    enqueueIfInterior(
+                            inlandCandidates,
+                            shoreDistance,
+                            x + 1,
+                            z,
+                            analysisMinX,
+                            analysisMinZ,
+                            analysisMaxXExclusive,
+                            analysisMaxZExclusive,
+                            nextDistance,
+                            queueX,
+                            queueZ,
+                            queueTail);
+            queueTail =
+                    enqueueIfInterior(
+                            inlandCandidates,
+                            shoreDistance,
+                            x - 1,
+                            z,
+                            analysisMinX,
+                            analysisMinZ,
+                            analysisMaxXExclusive,
+                            analysisMaxZExclusive,
+                            nextDistance,
+                            queueX,
+                            queueZ,
+                            queueTail);
+            queueTail =
+                    enqueueIfInterior(
+                            inlandCandidates,
+                            shoreDistance,
+                            x,
+                            z + 1,
+                            analysisMinX,
+                            analysisMinZ,
+                            analysisMaxXExclusive,
+                            analysisMaxZExclusive,
+                            nextDistance,
+                            queueX,
+                            queueZ,
+                            queueTail);
+            queueTail =
+                    enqueueIfInterior(
+                            inlandCandidates,
+                            shoreDistance,
+                            x,
+                            z - 1,
+                            analysisMinX,
+                            analysisMinZ,
+                            analysisMaxXExclusive,
+                            analysisMaxZExclusive,
+                            nextDistance,
+                            queueX,
+                            queueZ,
+                            queueTail);
         }
 
         for (int x = analysisMinX; x < analysisMaxXExclusive; x++) {
@@ -141,9 +201,13 @@ final class InlandWaterAnalysis {
                 waterKind[x][z] = WaterBodyKind.RIVER;
                 waterSurfaceY[x][z] = terrainY[x][z];
                 int distanceFromShore = Math.max(0, shoreDistance[x][z]);
-                int depthBonus = Math.min(MAX_INTERIOR_DEPTH_BONUS, distanceFromShore / DEPTH_STEP_DISTANCE_BLOCKS);
+                int depthBonus =
+                        Math.min(
+                                MAX_INTERIOR_DEPTH_BONUS,
+                                distanceFromShore / DEPTH_STEP_DISTANCE_BLOCKS);
                 int depthBlocks = 1 + depthBonus;
-                effectiveSolidTopY[x][z] = Math.max(EarthGenConfig.MIN_Y, terrainY[x][z] - depthBlocks);
+                effectiveSolidTopY[x][z] =
+                        Math.max(EarthGenConfig.MIN_Y, terrainY[x][z] - depthBlocks);
             }
         }
 
@@ -151,17 +215,16 @@ final class InlandWaterAnalysis {
     }
 
     static FlatResult analyzeFlat(
-        boolean[] inBounds,
-        int[] terrainY,
-        boolean[] oceanMask,
-        boolean[] rawWaterMask,
-        InlandWaterSettings settings,
-        int stride,
-        int analysisMinX,
-        int analysisMinZ,
-        int analysisMaxXExclusive,
-        int analysisMaxZExclusive
-    ) {
+            boolean[] inBounds,
+            int[] terrainY,
+            boolean[] oceanMask,
+            boolean[] rawWaterMask,
+            InlandWaterSettings settings,
+            int stride,
+            int analysisMinX,
+            int analysisMinZ,
+            int analysisMaxXExclusive,
+            int analysisMaxZExclusive) {
         int size = terrainY.length;
         WaterBodyKind[] waterKind = new WaterBodyKind[size];
         boolean[] inlandMask = new boolean[size];
@@ -203,7 +266,15 @@ final class InlandWaterAnalysis {
                 if (!inlandCandidates[index]) {
                     continue;
                 }
-                if (!isShoreCellFlat(inlandCandidates, stride, x, z, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive)) {
+                if (!isShoreCellFlat(
+                        inlandCandidates,
+                        stride,
+                        x,
+                        z,
+                        analysisMinX,
+                        analysisMinZ,
+                        analysisMaxXExclusive,
+                        analysisMaxZExclusive)) {
                     continue;
                 }
                 shoreDistance[index] = 0;
@@ -218,10 +289,62 @@ final class InlandWaterAnalysis {
             int z = index % stride;
             int nextDistance = shoreDistance[index] + 1;
 
-            queueTail = enqueueIfInteriorFlat(inlandCandidates, shoreDistance, stride, x + 1, z, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive, nextDistance, queue, queueTail);
-            queueTail = enqueueIfInteriorFlat(inlandCandidates, shoreDistance, stride, x - 1, z, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive, nextDistance, queue, queueTail);
-            queueTail = enqueueIfInteriorFlat(inlandCandidates, shoreDistance, stride, x, z + 1, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive, nextDistance, queue, queueTail);
-            queueTail = enqueueIfInteriorFlat(inlandCandidates, shoreDistance, stride, x, z - 1, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive, nextDistance, queue, queueTail);
+            queueTail =
+                    enqueueIfInteriorFlat(
+                            inlandCandidates,
+                            shoreDistance,
+                            stride,
+                            x + 1,
+                            z,
+                            analysisMinX,
+                            analysisMinZ,
+                            analysisMaxXExclusive,
+                            analysisMaxZExclusive,
+                            nextDistance,
+                            queue,
+                            queueTail);
+            queueTail =
+                    enqueueIfInteriorFlat(
+                            inlandCandidates,
+                            shoreDistance,
+                            stride,
+                            x - 1,
+                            z,
+                            analysisMinX,
+                            analysisMinZ,
+                            analysisMaxXExclusive,
+                            analysisMaxZExclusive,
+                            nextDistance,
+                            queue,
+                            queueTail);
+            queueTail =
+                    enqueueIfInteriorFlat(
+                            inlandCandidates,
+                            shoreDistance,
+                            stride,
+                            x,
+                            z + 1,
+                            analysisMinX,
+                            analysisMinZ,
+                            analysisMaxXExclusive,
+                            analysisMaxZExclusive,
+                            nextDistance,
+                            queue,
+                            queueTail);
+            queueTail =
+                    enqueueIfInteriorFlat(
+                            inlandCandidates,
+                            shoreDistance,
+                            stride,
+                            x,
+                            z - 1,
+                            analysisMinX,
+                            analysisMinZ,
+                            analysisMaxXExclusive,
+                            analysisMaxZExclusive,
+                            nextDistance,
+                            queue,
+                            queueTail);
         }
 
         for (int x = analysisMinX; x < analysisMaxXExclusive; x++) {
@@ -235,9 +358,13 @@ final class InlandWaterAnalysis {
                 waterKind[index] = WaterBodyKind.RIVER;
                 waterSurfaceY[index] = terrainY[index];
                 int distanceFromShore = Math.max(0, shoreDistance[index]);
-                int depthBonus = Math.min(MAX_INTERIOR_DEPTH_BONUS, distanceFromShore / DEPTH_STEP_DISTANCE_BLOCKS);
+                int depthBonus =
+                        Math.min(
+                                MAX_INTERIOR_DEPTH_BONUS,
+                                distanceFromShore / DEPTH_STEP_DISTANCE_BLOCKS);
                 int depthBlocks = 1 + depthBonus;
-                effectiveSolidTopY[index] = Math.max(EarthGenConfig.MIN_Y, terrainY[index] - depthBlocks);
+                effectiveSolidTopY[index] =
+                        Math.max(EarthGenConfig.MIN_Y, terrainY[index] - depthBlocks);
             }
         }
 
@@ -245,67 +372,94 @@ final class InlandWaterAnalysis {
     }
 
     record Result(
-        boolean[][] inlandMask,
-        WaterBodyKind[][] waterKind,
-        int[][] waterSurfaceY,
-        int[][] effectiveSolidTopY
-    ) {
-    }
+            boolean[][] inlandMask,
+            WaterBodyKind[][] waterKind,
+            int[][] waterSurfaceY,
+            int[][] effectiveSolidTopY) {}
 
     record FlatResult(
-        boolean[] inlandMask,
-        WaterBodyKind[] waterKind,
-        int[] waterSurfaceY,
-        int[] effectiveSolidTopY,
-        int stride
-    ) {
-    }
+            boolean[] inlandMask,
+            WaterBodyKind[] waterKind,
+            int[] waterSurfaceY,
+            int[] effectiveSolidTopY,
+            int stride) {}
 
     private static boolean isShoreCell(
-        boolean[][] inlandCandidates,
-        int x,
-        int z,
-        int analysisMinX,
-        int analysisMinZ,
-        int analysisMaxXExclusive,
-        int analysisMaxZExclusive
-    ) {
-        return !isInlandNeighbor(inlandCandidates, x + 1, z, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive)
-            || !isInlandNeighbor(inlandCandidates, x - 1, z, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive)
-            || !isInlandNeighbor(inlandCandidates, x, z + 1, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive)
-            || !isInlandNeighbor(inlandCandidates, x, z - 1, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive);
+            boolean[][] inlandCandidates,
+            int x,
+            int z,
+            int analysisMinX,
+            int analysisMinZ,
+            int analysisMaxXExclusive,
+            int analysisMaxZExclusive) {
+        return !isInlandNeighbor(
+                        inlandCandidates,
+                        x + 1,
+                        z,
+                        analysisMinX,
+                        analysisMinZ,
+                        analysisMaxXExclusive,
+                        analysisMaxZExclusive)
+                || !isInlandNeighbor(
+                        inlandCandidates,
+                        x - 1,
+                        z,
+                        analysisMinX,
+                        analysisMinZ,
+                        analysisMaxXExclusive,
+                        analysisMaxZExclusive)
+                || !isInlandNeighbor(
+                        inlandCandidates,
+                        x,
+                        z + 1,
+                        analysisMinX,
+                        analysisMinZ,
+                        analysisMaxXExclusive,
+                        analysisMaxZExclusive)
+                || !isInlandNeighbor(
+                        inlandCandidates,
+                        x,
+                        z - 1,
+                        analysisMinX,
+                        analysisMinZ,
+                        analysisMaxXExclusive,
+                        analysisMaxZExclusive);
     }
 
     private static boolean isInlandNeighbor(
-        boolean[][] inlandCandidates,
-        int x,
-        int z,
-        int analysisMinX,
-        int analysisMinZ,
-        int analysisMaxXExclusive,
-        int analysisMaxZExclusive
-    ) {
-        if (x < analysisMinX || x >= analysisMaxXExclusive || z < analysisMinZ || z >= analysisMaxZExclusive) {
+            boolean[][] inlandCandidates,
+            int x,
+            int z,
+            int analysisMinX,
+            int analysisMinZ,
+            int analysisMaxXExclusive,
+            int analysisMaxZExclusive) {
+        if (x < analysisMinX
+                || x >= analysisMaxXExclusive
+                || z < analysisMinZ
+                || z >= analysisMaxZExclusive) {
             return false;
         }
         return inlandCandidates[x][z];
     }
 
     private static int enqueueIfInterior(
-        boolean[][] inlandCandidates,
-        int[][] shoreDistance,
-        int x,
-        int z,
-        int analysisMinX,
-        int analysisMinZ,
-        int analysisMaxXExclusive,
-        int analysisMaxZExclusive,
-        int newDistance,
-        int[] queueX,
-        int[] queueZ,
-        int queueTail
-    ) {
-        if (x < analysisMinX || x >= analysisMaxXExclusive || z < analysisMinZ || z >= analysisMaxZExclusive) {
+            boolean[][] inlandCandidates,
+            int[][] shoreDistance,
+            int x,
+            int z,
+            int analysisMinX,
+            int analysisMinZ,
+            int analysisMaxXExclusive,
+            int analysisMaxZExclusive,
+            int newDistance,
+            int[] queueX,
+            int[] queueZ,
+            int queueTail) {
+        if (x < analysisMinX
+                || x >= analysisMaxXExclusive
+                || z < analysisMinZ
+                || z >= analysisMaxZExclusive) {
             return queueTail;
         }
         if (!inlandCandidates[x][z] || shoreDistance[x][z] >= 0) {
@@ -318,52 +472,87 @@ final class InlandWaterAnalysis {
     }
 
     private static boolean isShoreCellFlat(
-        boolean[] inlandCandidates,
-        int stride,
-        int x,
-        int z,
-        int analysisMinX,
-        int analysisMinZ,
-        int analysisMaxXExclusive,
-        int analysisMaxZExclusive
-    ) {
-        return !isInlandNeighborFlat(inlandCandidates, stride, x + 1, z, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive)
-            || !isInlandNeighborFlat(inlandCandidates, stride, x - 1, z, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive)
-            || !isInlandNeighborFlat(inlandCandidates, stride, x, z + 1, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive)
-            || !isInlandNeighborFlat(inlandCandidates, stride, x, z - 1, analysisMinX, analysisMinZ, analysisMaxXExclusive, analysisMaxZExclusive);
+            boolean[] inlandCandidates,
+            int stride,
+            int x,
+            int z,
+            int analysisMinX,
+            int analysisMinZ,
+            int analysisMaxXExclusive,
+            int analysisMaxZExclusive) {
+        return !isInlandNeighborFlat(
+                        inlandCandidates,
+                        stride,
+                        x + 1,
+                        z,
+                        analysisMinX,
+                        analysisMinZ,
+                        analysisMaxXExclusive,
+                        analysisMaxZExclusive)
+                || !isInlandNeighborFlat(
+                        inlandCandidates,
+                        stride,
+                        x - 1,
+                        z,
+                        analysisMinX,
+                        analysisMinZ,
+                        analysisMaxXExclusive,
+                        analysisMaxZExclusive)
+                || !isInlandNeighborFlat(
+                        inlandCandidates,
+                        stride,
+                        x,
+                        z + 1,
+                        analysisMinX,
+                        analysisMinZ,
+                        analysisMaxXExclusive,
+                        analysisMaxZExclusive)
+                || !isInlandNeighborFlat(
+                        inlandCandidates,
+                        stride,
+                        x,
+                        z - 1,
+                        analysisMinX,
+                        analysisMinZ,
+                        analysisMaxXExclusive,
+                        analysisMaxZExclusive);
     }
 
     private static boolean isInlandNeighborFlat(
-        boolean[] inlandCandidates,
-        int stride,
-        int x,
-        int z,
-        int analysisMinX,
-        int analysisMinZ,
-        int analysisMaxXExclusive,
-        int analysisMaxZExclusive
-    ) {
-        if (x < analysisMinX || x >= analysisMaxXExclusive || z < analysisMinZ || z >= analysisMaxZExclusive) {
+            boolean[] inlandCandidates,
+            int stride,
+            int x,
+            int z,
+            int analysisMinX,
+            int analysisMinZ,
+            int analysisMaxXExclusive,
+            int analysisMaxZExclusive) {
+        if (x < analysisMinX
+                || x >= analysisMaxXExclusive
+                || z < analysisMinZ
+                || z >= analysisMaxZExclusive) {
             return false;
         }
         return inlandCandidates[x * stride + z];
     }
 
     private static int enqueueIfInteriorFlat(
-        boolean[] inlandCandidates,
-        int[] shoreDistance,
-        int stride,
-        int x,
-        int z,
-        int analysisMinX,
-        int analysisMinZ,
-        int analysisMaxXExclusive,
-        int analysisMaxZExclusive,
-        int newDistance,
-        int[] queue,
-        int queueTail
-    ) {
-        if (x < analysisMinX || x >= analysisMaxXExclusive || z < analysisMinZ || z >= analysisMaxZExclusive) {
+            boolean[] inlandCandidates,
+            int[] shoreDistance,
+            int stride,
+            int x,
+            int z,
+            int analysisMinX,
+            int analysisMinZ,
+            int analysisMaxXExclusive,
+            int analysisMaxZExclusive,
+            int newDistance,
+            int[] queue,
+            int queueTail) {
+        if (x < analysisMinX
+                || x >= analysisMaxXExclusive
+                || z < analysisMinZ
+                || z >= analysisMaxZExclusive) {
             return queueTail;
         }
         int index = x * stride + z;

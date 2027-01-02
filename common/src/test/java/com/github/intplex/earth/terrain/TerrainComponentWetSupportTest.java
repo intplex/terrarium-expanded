@@ -1,9 +1,11 @@
 package com.github.intplex.earth.terrain;
 
-import java.util.Arrays;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.Arrays;
 
 class TerrainComponentWetSupportTest {
     private static final int MIN_Y = -64;
@@ -19,10 +21,21 @@ class TerrainComponentWetSupportTest {
             assertEquals(84 + rise, grid.cap(12, 12), "A dry knoll cannot borrow nearby water");
             grid.wet[grid.index(12, 12)] = true;
             grid.known[grid.index(12, 12)] = false;
-            assertEquals(84 + rise, grid.cap(12, 12), "An unknown peak is not positive wet evidence");
-            assertEquals(84 + rise, TerrainComponentRefinement.capHeight(
-                grid.inBounds, grid.y, grid.ocean, grid.stride, 12, 12, 84 + rise, MIN_Y, MAX_Y),
-                "The existing geometry-only API still preserves small knolls");
+            assertEquals(
+                    84 + rise, grid.cap(12, 12), "An unknown peak is not positive wet evidence");
+            assertEquals(
+                    84 + rise,
+                    TerrainComponentRefinement.capHeight(
+                            grid.inBounds,
+                            grid.y,
+                            grid.ocean,
+                            grid.stride,
+                            12,
+                            12,
+                            84 + rise,
+                            MIN_Y,
+                            MAX_Y),
+                    "The existing geometry-only API still preserves small knolls");
         }
     }
 
@@ -47,10 +60,12 @@ class TerrainComponentWetSupportTest {
         Grid grid = backgroundPair();
         int[] before = grid.y.clone();
         boolean[] knownBefore = grid.known.clone(), wetBefore = grid.wet.clone();
-        assertArrayEquals(new int[] {86, 86, 85, 85}, new int[] {
-            grid.cap(11, 12), grid.cap(11, 13), grid.cap(12, 12), grid.cap(12, 13)});
-        assertArrayEquals(new int[] {85, 85, 86, 86}, new int[] {
-            grid.cap(12, 13), grid.cap(12, 12), grid.cap(11, 13), grid.cap(11, 12)});
+        assertArrayEquals(
+                new int[] {86, 86, 85, 85},
+                new int[] {grid.cap(11, 12), grid.cap(11, 13), grid.cap(12, 12), grid.cap(12, 13)});
+        assertArrayEquals(
+                new int[] {85, 85, 86, 86},
+                new int[] {grid.cap(12, 13), grid.cap(12, 12), grid.cap(11, 13), grid.cap(11, 12)});
         assertArrayEquals(before, grid.y);
         assertArrayEquals(knownBefore, grid.known);
         assertArrayEquals(wetBefore, grid.wet);
@@ -90,13 +105,23 @@ class TerrainComponentWetSupportTest {
         pond.clearWater();
         pond.height(12, 12, 86);
         pond.water(12, 12);
-        for (int x = 14; x <= 17; x++) for (int z = 10; z <= 13; z++) pond.water(x, z);
+        for (int x = 14; x <= 17; x++) {
+            for (int z = 10; z <= 13; z++) {
+                pond.water(x, z);
+            }
+        }
         assertEquals(86, pond.cap(12, 12), "A nearby pond has no direct component contact");
         Grid ridge = new Grid();
-        for (int x = 0; x < ridge.stride; x++) ridge.height(x, 12, 86);
+        for (int x = 0; x < ridge.stride; x++) {
+            ridge.height(x, 12, 86);
+        }
         assertEquals(86, ridge.cap(12, 12));
         Grid island = new Grid();
-        for (int x = 11; x <= 13; x++) for (int z = 11; z <= 13; z++) island.height(x, z, 87);
+        for (int x = 11; x <= 13; x++) {
+            for (int z = 11; z <= 13; z++) {
+                island.height(x, z, 87);
+            }
+        }
         assertEquals(87, island.cap(12, 12));
     }
 
@@ -107,7 +132,8 @@ class TerrainComponentWetSupportTest {
         assertEquals(85, shelf.cap(12, 12));
         Grid edge = new Grid();
         edge.height(5, 12, 86);
-        assertEquals(86, edge.cap(5, 12), "Every member must observe the complete canonical window");
+        assertEquals(
+                86, edge.cap(5, 12), "Every member must observe the complete canonical window");
         Grid completeEdge = new Grid();
         completeEdge.height(6, 12, 86);
         assertEquals(84, completeEdge.cap(6, 12));
@@ -119,12 +145,34 @@ class TerrainComponentWetSupportTest {
             Grid grid = new Grid();
             grid.height(12, 12 + offset, 86);
             assertEquals(84, grid.cap(12, 12 + offset));
-            assertEquals(86, TerrainComponentRefinement.capHeight(
-                grid.inBounds, grid.y, grid.ocean, null, grid.wet, grid.stride,
-                12, 12 + offset, 86, MIN_Y, MAX_Y));
-            assertEquals(86, TerrainComponentRefinement.capHeight(
-                grid.inBounds, grid.y, grid.ocean, grid.known, new boolean[2], grid.stride,
-                12, 12 + offset, 86, MIN_Y, MAX_Y));
+            assertEquals(
+                    86,
+                    TerrainComponentRefinement.capHeight(
+                            grid.inBounds,
+                            grid.y,
+                            grid.ocean,
+                            null,
+                            grid.wet,
+                            grid.stride,
+                            12,
+                            12 + offset,
+                            86,
+                            MIN_Y,
+                            MAX_Y));
+            assertEquals(
+                    86,
+                    TerrainComponentRefinement.capHeight(
+                            grid.inBounds,
+                            grid.y,
+                            grid.ocean,
+                            grid.known,
+                            new boolean[2],
+                            grid.stride,
+                            12,
+                            12 + offset,
+                            86,
+                            MIN_Y,
+                            MAX_Y));
         }
     }
 
@@ -133,11 +181,37 @@ class TerrainComponentWetSupportTest {
         Grid grid = new Grid();
         grid.height(12, 12, 86);
         TerrainColumnRefinement.Column column = new TerrainColumnRefinement.Column(86, false);
-        var enabled = TerrainColumnRefinement.refine(grid.inBounds, grid.y, grid.ocean, grid.known, grid.wet,
-            grid.stride, 12, 12, column, true, 63, MIN_Y, MAX_Y);
+        var enabled =
+                TerrainColumnRefinement.refine(
+                        grid.inBounds,
+                        grid.y,
+                        grid.ocean,
+                        grid.known,
+                        grid.wet,
+                        grid.stride,
+                        12,
+                        12,
+                        column,
+                        true,
+                        63,
+                        MIN_Y,
+                        MAX_Y);
         assertEquals(84, enabled.column().terrainY());
-        var disabled = TerrainColumnRefinement.refine(grid.inBounds, grid.y, grid.ocean, grid.known, grid.wet,
-            grid.stride, 12, 12, column, false, 63, MIN_Y, MAX_Y);
+        var disabled =
+                TerrainColumnRefinement.refine(
+                        grid.inBounds,
+                        grid.y,
+                        grid.ocean,
+                        grid.known,
+                        grid.wet,
+                        grid.stride,
+                        12,
+                        12,
+                        column,
+                        false,
+                        63,
+                        MIN_Y,
+                        MAX_Y);
         assertEquals(column, disabled.column());
     }
 
@@ -151,7 +225,11 @@ class TerrainComponentWetSupportTest {
         grid.height(12, 11, 85);
         grid.height(12, 14, 85);
         grid.water(12, 13);
-        for (int x = 13; x <= 18; x++) for (int z = 8; z <= 18; z++) grid.water(x, z);
+        for (int x = 13; x <= 18; x++) {
+            for (int z = 8; z <= 18; z++) {
+                grid.water(x, z);
+            }
+        }
         return grid;
     }
 
@@ -160,7 +238,11 @@ class TerrainComponentWetSupportTest {
         grid.clearWater();
         grid.height(12, 12, 86);
         grid.water(12, 12);
-        for (int x = 13; x <= 16; x++) for (int z = 11; z <= 14; z++) grid.water(x, z);
+        for (int x = 13; x <= 16; x++) {
+            for (int z = 11; z <= 14; z++) {
+                grid.water(x, z);
+            }
+        }
         return grid;
     }
 
@@ -177,13 +259,27 @@ class TerrainComponentWetSupportTest {
             Arrays.fill(wet, true);
         }
 
-        int index(int x, int z) { return x * stride + z; }
-        void height(int x, int z, int height) { y[index(x, z)] = height; }
-        void water(int x, int z) { known[index(x, z)] = true; wet[index(x, z)] = true; }
-        void clearWater() { Arrays.fill(known, false); Arrays.fill(wet, false); }
+        int index(int x, int z) {
+            return x * stride + z;
+        }
+
+        void height(int x, int z, int height) {
+            y[index(x, z)] = height;
+        }
+
+        void water(int x, int z) {
+            known[index(x, z)] = true;
+            wet[index(x, z)] = true;
+        }
+
+        void clearWater() {
+            Arrays.fill(known, false);
+            Arrays.fill(wet, false);
+        }
+
         int cap(int x, int z) {
-            return TerrainComponentRefinement.capHeight(inBounds, y, ocean, known, wet,
-                stride, x, z, y[index(x, z)], MIN_Y, MAX_Y);
+            return TerrainComponentRefinement.capHeight(
+                    inBounds, y, ocean, known, wet, stride, x, z, y[index(x, z)], MIN_Y, MAX_Y);
         }
     }
 }

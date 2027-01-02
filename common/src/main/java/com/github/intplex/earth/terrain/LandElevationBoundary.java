@@ -7,14 +7,16 @@ final class LandElevationBoundary {
     static final int RADIUS = 8;
     private static final int[][] DIRECTIONS = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
 
-    private LandElevationBoundary() {
-    }
+    private LandElevationBoundary() {}
 
     static double conditionMeters(
-        int blockX, int blockZ, int worldZoom, int sourceZoom, double recovered,
-        OceanBathymetryRecovery.SourceZoomMetersSampler finer,
-        PrimarySampler primaryLand
-    ) {
+            int blockX,
+            int blockZ,
+            int worldZoom,
+            int sourceZoom,
+            double recovered,
+            OceanBathymetryRecovery.SourceZoomMetersSampler finer,
+            PrimarySampler primaryLand) {
         int halfSpan = EarthGenConfig.halfSpanForZoom(worldZoom);
         double weightedBias = 0.0;
         double totalWeight = 0.0;
@@ -23,12 +25,19 @@ final class LandElevationBoundary {
             for (int distance = 1; distance < RADIUS; distance++) {
                 int x = blockX + direction[0] * distance;
                 int z = blockZ + direction[1] * distance;
-                if (x < -halfSpan || x >= halfSpan || z < -halfSpan || z >= halfSpan) break;
+                if (x < -halfSpan || x >= halfSpan || z < -halfSpan || z >= halfSpan) {
+                    break;
+                }
                 Double primary = primaryLand.sampleMeters(x, z);
                 // Never bridge water or unavailable land evidence to reach a distant anchor.
-                if (primary == null || !Double.isFinite(primary)) break;
-                if (primary <= 0.0) continue;
-                double fine = LandElevationRecovery.sampleMeters(x, z, worldZoom, sourceZoom, finer);
+                if (primary == null || !Double.isFinite(primary)) {
+                    break;
+                }
+                if (primary <= 0.0) {
+                    continue;
+                }
+                double fine =
+                        LandElevationRecovery.sampleMeters(x, z, worldZoom, sourceZoom, finer);
                 if (fine > 0.0) {
                     double t = (RADIUS - distance) / (double) (RADIUS - 1);
                     double compactWeight = t * t * (3.0 - 2.0 * t);
@@ -40,7 +49,9 @@ final class LandElevationBoundary {
                 break;
             }
         }
-        if (totalWeight == 0.0) return recovered;
+        if (totalWeight == 0.0) {
+            return recovered;
+        }
         double t = (RADIUS - nearest) / (double) (RADIUS - 1);
         double influence = t * t * (3.0 - 2.0 * t);
         return Math.max(0.0, recovered + influence * weightedBias / totalWeight);

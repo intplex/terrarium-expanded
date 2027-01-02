@@ -1,6 +1,7 @@
 package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
+
 import java.io.ByteArrayInputStream;
 import java.io.DataInputStream;
 import java.io.IOException;
@@ -12,7 +13,9 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.zip.GZIPInputStream;
 
-/** Resolves selected regions using OSM coastlines, separate depth and finer land elevation sources. */
+/**
+ * Resolves selected regions using OSM coastlines, separate depth and finer land elevation sources.
+ */
 final class OsmCoastlineResolver implements AutoCloseable {
     // The mask grid is independent of the configurable Terrarium depth zoom.
     private static final int MASK_ZOOM = 12;
@@ -24,24 +27,42 @@ final class OsmCoastlineResolver implements AutoCloseable {
     private static final int MAGIC = 0x54584331; // TXC1
     private final RemotePngTileStore<Region> regions;
 
-    OsmCoastlineResolver(Path gameDir, String baseUrl, ExecutorService executor, long budgetBytes, int ttlSeconds) {
+    OsmCoastlineResolver(
+            Path gameDir,
+            String baseUrl,
+            ExecutorService executor,
+            long budgetBytes,
+            int ttlSeconds) {
         String root = normalizeBaseUrl(baseUrl);
-        var fetcher = new RemotePngTileStore.HttpTileFetcher(
-            key -> URI.create(root + "/6/" + key.x() + "/" + key.y() + ".bin.gz"),
-            RemotePngTileStore.HttpFetchConfig.defaults()
-        );
-        regions = new RemotePngTileStore<>(new RemotePngTileStore.StoreConfig<>(
-            cacheRoot(gameDir, root), executor, fetcher, OsmCoastlineResolver::decodeTile,
-            key -> key.x() >= 0 && key.x() < 64 && key.y() >= 0 && key.y() < 64,
-            budgetBytes, ttlSeconds, 0
-        ), RemotePngTileStore.Format.COASTLINE, SourceInputObservation.descriptor("osm-coastline-mask", root, 6));
+        var fetcher =
+                new RemotePngTileStore.HttpTileFetcher(
+                        key -> URI.create(root + "/6/" + key.x() + "/" + key.y() + ".bin.gz"),
+                        RemotePngTileStore.HttpFetchConfig.defaults());
+        regions =
+                new RemotePngTileStore<>(
+                        new RemotePngTileStore.StoreConfig<>(
+                                cacheRoot(gameDir, root),
+                                executor,
+                                fetcher,
+                                OsmCoastlineResolver::decodeTile,
+                                key -> key.x() >= 0 && key.x() < 64 && key.y() >= 0 && key.y() < 64,
+                                budgetBytes,
+                                ttlSeconds,
+                                0),
+                        RemotePngTileStore.Format.COASTLINE,
+                        SourceInputObservation.descriptor("osm-coastline-mask", root, 6));
     }
 
     static String normalizeBaseUrl(String value) {
         URI uri = URI.create(value.strip());
-        if (uri.getHost() == null || uri.getQuery() != null || uri.getFragment() != null || uri.getUserInfo() != null
-            || !("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme()))) {
-            throw new IllegalArgumentException("Expected an HTTP(S) coastline base URL without credentials, query or fragment");
+        if (uri.getHost() == null
+                || uri.getQuery() != null
+                || uri.getFragment() != null
+                || uri.getUserInfo() != null
+                || !("https".equalsIgnoreCase(uri.getScheme())
+                        || "http".equalsIgnoreCase(uri.getScheme()))) {
+            throw new IllegalArgumentException(
+                    "Expected an HTTP(S) coastline base URL without credentials, query or fragment");
         }
         return uri.toASCIIString().replaceFirst("/+$", "");
     }
@@ -63,67 +84,116 @@ final class OsmCoastlineResolver implements AutoCloseable {
     record Resolution(boolean ocean, double meters) {
         int terrainY(EarthGenerationProfile profile) {
             int mapped = EarthGenConfig.mapMetersToTerrainY(meters);
-            if (!ocean) return mapped;
-            // Leave at least one block of water in a narrow channel if the configured floor permits it.
+            if (!ocean) {
+                return mapped;
+            }
+            // Leave at least one block of water in a narrow channel if the configured floor permits
+            // it.
             int shallowBed = Math.max(profile.oceanFloorY(), profile.seaLevel() - 2);
             return Math.min(mapped, shallowBed);
         }
     }
 
     Resolution resolve(
-        int blockX, int blockZ, int zoom, int sourceZoom, double primary,
-        OceanBathymetryRecovery.SourceZoomMetersSampler sampler,
-        LandElevationBoundary.PrimarySampler primarySampler,
-        TerrainSampleProvenance.Builder trace
-    ) {
+            int blockX,
+            int blockZ,
+            int zoom,
+            int sourceZoom,
+            double primary,
+            OceanBathymetryRecovery.SourceZoomMetersSampler sampler,
+            LandElevationBoundary.PrimarySampler primarySampler,
+            TerrainSampleProvenance.Builder trace) {
         if (!isOcean(blockX, blockZ, zoom)) {
-            if (trace != null) trace.configured = new TerrainSampleProvenance.RecoveryDecision("osm-land", null, Math.max(0.0, primary));
-            if (primary > 0.0 && Double.isFinite(primary)) return new Resolution(false, primary);
-            double land = LandElevationRecovery.recoverMeters(
-                blockX, blockZ, zoom, primary, sampler,
-                (x, z) -> BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, x, z).isEmpty() || isOcean(x, z, zoom)
-                    ? null : primarySampler.sampleMeters(x, z),
-                trace == null ? null : new LandElevationRecovery.RecoveryObserver() {
-                    @Override
-                    public void recovered(int landZoom, double meters) {
-                        trace.configured = new TerrainSampleProvenance.RecoveryDecision("osm-land-elevation", landZoom, meters);
-                    }
+            if (trace != null) {
+                trace.configured =
+                        new TerrainSampleProvenance.RecoveryDecision(
+                                "osm-land", null, Math.max(0.0, primary));
+            }
+            if (primary > 0.0 && Double.isFinite(primary)) {
+                return new Resolution(false, primary);
+            }
+            double land =
+                    LandElevationRecovery.recoverMeters(
+                            blockX,
+                            blockZ,
+                            zoom,
+                            primary,
+                            sampler,
+                            (x, z) ->
+                                    BadTerrainTileRegistry.coastlineSourceZoomFor(zoom, x, z)
+                                                            .isEmpty()
+                                                    || isOcean(x, z, zoom)
+                                            ? null
+                                            : primarySampler.sampleMeters(x, z),
+                            trace == null
+                                    ? null
+                                    : new LandElevationRecovery.RecoveryObserver() {
+                                        @Override
+                                        public void recovered(int landZoom, double meters) {
+                                            trace.configured =
+                                                    new TerrainSampleProvenance.RecoveryDecision(
+                                                            "osm-land-elevation", landZoom, meters);
+                                        }
 
-                    @Override
-                    public void conditioned(int landZoom, double meters) {
-                        trace.configured = new TerrainSampleProvenance.RecoveryDecision("osm-land-elevation-seam", landZoom, meters);
-                    }
+                                        @Override
+                                        public void conditioned(int landZoom, double meters) {
+                                            trace.configured =
+                                                    new TerrainSampleProvenance.RecoveryDecision(
+                                                            "osm-land-elevation-seam",
+                                                            landZoom,
+                                                            meters);
+                                        }
 
-                    @Override
-                    public void gapRecovered(int landZoom, double meters) {
-                        trace.configured = new TerrainSampleProvenance.RecoveryDecision("osm-land-elevation-gap", landZoom, meters);
-                    }
-                }
-            );
+                                        @Override
+                                        public void gapRecovered(int landZoom, double meters) {
+                                            trace.configured =
+                                                    new TerrainSampleProvenance.RecoveryDecision(
+                                                            "osm-land-elevation-gap",
+                                                            landZoom,
+                                                            meters);
+                                        }
+                                    });
             return new Resolution(false, land);
         }
         // Offshore noise spans both signs around zero. Keep a primary bed that already
         // provides more than the minimum one-block water column.
-        if (primary < 0.0 && EarthGenConfig.mapMetersToTerrainY(primary) < EarthGenConfig.activeSeaLevel() - 2) {
-            if (trace != null) trace.configured = new TerrainSampleProvenance.RecoveryDecision("osm-primary-depth", sourceZoom, primary);
+        if (primary < 0.0
+                && EarthGenConfig.mapMetersToTerrainY(primary)
+                        < EarthGenConfig.activeSeaLevel() - 2) {
+            if (trace != null) {
+                trace.configured =
+                        new TerrainSampleProvenance.RecoveryDecision(
+                                "osm-primary-depth", sourceZoom, primary);
+            }
             return new Resolution(true, primary);
         }
 
         // A mountainous corner must not cancel neighbouring depth. Give land corners zero depth,
         // retaining their interpolation weights so a coarse shoreline tapers toward shallow water.
-        double depth = OceanBathymetryRecovery.sampleBilinearMeters(
-            blockX, blockZ, zoom, sourceZoom,
-            (key, x, y) -> {
-                Double meters = sampler.sampleMeters(sourceZoom, key, x, y);
-                return meters == null ? null : Math.min(0.0, meters);
-            },
-            OceanBathymetryRecovery.InterpolationClamp.OCEAN_ONLY
-        ).orElseThrow(() -> new TileUnavailableException("Required Terrarium depth unavailable at zoom " + sourceZoom));
+        double depth =
+                OceanBathymetryRecovery.sampleBilinearMeters(
+                                blockX,
+                                blockZ,
+                                zoom,
+                                sourceZoom,
+                                (key, x, y) -> {
+                                    Double meters = sampler.sampleMeters(sourceZoom, key, x, y);
+                                    return meters == null ? null : Math.min(0.0, meters);
+                                },
+                                OceanBathymetryRecovery.InterpolationClamp.OCEAN_ONLY)
+                        .orElseThrow(() ->
+                                new TileUnavailableException(
+                                        "Required Terrarium depth unavailable at zoom "
+                                                + sourceZoom));
         // A valid all-land/zero coarse footprint can miss a narrow channel entirely.
         double meters = depth < 0.0 ? depth : Math.min(0.0, primary);
         if (trace != null) {
-            String reason = depth < 0.0 ? "osm-depth" : (meters < 0.0 ? "osm-primary-depth" : "osm-shallow");
-            trace.configured = new TerrainSampleProvenance.RecoveryDecision(reason, sourceZoom, meters);
+            String reason =
+                    depth < 0.0
+                            ? "osm-depth"
+                            : (meters < 0.0 ? "osm-primary-depth" : "osm-shallow");
+            trace.configured =
+                    new TerrainSampleProvenance.RecoveryDecision(reason, sourceZoom, meters);
         }
         return new Resolution(true, meters);
     }
@@ -139,9 +209,12 @@ final class OsmCoastlineResolver implements AutoCloseable {
     }
 
     static Region decode(InputStream stream, TileKey key) throws IOException {
-        // Compressed bytes are already in memory. Larger reads reduce inflater calls on complex coasts.
+        // Compressed bytes are already in memory. Larger reads reduce inflater calls on complex
+        // coasts.
         try (DataInputStream input = new DataInputStream(new GZIPInputStream(stream, 16 * 1024))) {
-            if (input.readInt() != MAGIC || input.readUnsignedByte() != key.x() || input.readUnsignedByte() != key.y()) {
+            if (input.readInt() != MAGIC
+                    || input.readUnsignedByte() != key.x()
+                    || input.readUnsignedByte() != key.y()) {
                 throw new IOException("Unexpected coastline format or region " + key);
             }
             byte[] flags = new byte[PATCHES * PATCHES];
@@ -161,7 +234,9 @@ final class OsmCoastlineResolver implements AutoCloseable {
             }
             byte[] bits = new byte[bytes];
             input.readFully(bits);
-            if (input.read() != -1) throw new IOException("Trailing coastline data");
+            if (input.read() != -1) {
+                throw new IOException("Trailing coastline data");
+            }
             return new Region(offsets, bits);
         }
     }
@@ -172,7 +247,9 @@ final class OsmCoastlineResolver implements AutoCloseable {
 
         boolean land(int x, int y) {
             int offset = offsets[y / PATCH_SIZE * PATCHES + x / PATCH_SIZE];
-            if (offset < 0) return offset == LAND;
+            if (offset < 0) {
+                return offset == LAND;
+            }
             int bit = (y % PATCH_SIZE) * PATCH_SIZE + x % PATCH_SIZE;
             return (bits[offset + bit / 8] & (0x80 >> (bit % 8))) != 0;
         }

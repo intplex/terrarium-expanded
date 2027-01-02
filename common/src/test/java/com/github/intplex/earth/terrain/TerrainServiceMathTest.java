@@ -1,16 +1,19 @@
 package com.github.intplex.earth.terrain;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.github.intplex.earth.EarthGenConfig;
 import com.mojang.datafixers.util.Pair;
-import java.util.List;
+
 import net.minecraft.core.Holder;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Climate;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.util.List;
 
 class TerrainServiceMathTest {
     @AfterEach
@@ -24,13 +27,18 @@ class TerrainServiceMathTest {
     void depthFromTerrainYUsesExpectedAnchors() {
         assertEquals(0.0, TerrainService.depthFromTerrainY(EarthGenConfig.SEA_LEVEL), 1.0e-12);
         assertEquals(-1.0, TerrainService.depthFromTerrainY(EarthGenConfig.MIN_TERRAIN_Y), 1.0e-12);
-        assertEquals(1.0, TerrainService.depthFromTerrainY(EarthGenConfig.DEFAULT_MAX_MOUNTAIN_Y), 1.0e-12);
+        assertEquals(
+                1.0,
+                TerrainService.depthFromTerrainY(EarthGenConfig.DEFAULT_MAX_MOUNTAIN_Y),
+                1.0e-12);
     }
 
     @Test
     void depthFromTerrainYIsMonotonicAcrossTerrainRange() {
         double last = TerrainService.depthFromTerrainY(EarthGenConfig.MIN_TERRAIN_Y);
-        for (int y = EarthGenConfig.MIN_TERRAIN_Y + 1; y <= EarthGenConfig.DEFAULT_MAX_MOUNTAIN_Y; y++) {
+        for (int y = EarthGenConfig.MIN_TERRAIN_Y + 1;
+                y <= EarthGenConfig.DEFAULT_MAX_MOUNTAIN_Y;
+                y++) {
             double current = TerrainService.depthFromTerrainY(y);
             assertTrue(current >= last, "Depth should be non-decreasing as terrainY increases");
             last = current;
@@ -56,15 +64,22 @@ class TerrainServiceMathTest {
     void caveBiomeDepthProfileDerivesAnchorsFromTaggedParameters() {
         Holder<Biome> surface = dummyBiomeHolder();
         Holder<Biome> cave = dummyBiomeHolder();
-        Climate.ParameterList<Holder<Biome>> parameters = new Climate.ParameterList<>(
-            List.of(
-                Pair.of(parameterPointWithDepth(Climate.Parameter.point(0.0F)), surface),
-                Pair.of(parameterPointWithDepth(Climate.Parameter.span(0.25F, 0.85F)), cave),
-                Pair.of(parameterPointWithDepth(Climate.Parameter.point(1.2F)), cave)
-            )
-        );
+        Climate.ParameterList<Holder<Biome>> parameters =
+                new Climate.ParameterList<>(
+                        List.of(
+                                Pair.of(
+                                        parameterPointWithDepth(Climate.Parameter.point(0.0F)),
+                                        surface),
+                                Pair.of(
+                                        parameterPointWithDepth(
+                                                Climate.Parameter.span(0.25F, 0.85F)),
+                                        cave),
+                                Pair.of(
+                                        parameterPointWithDepth(Climate.Parameter.point(1.2F)),
+                                        cave)));
 
-        CaveBiomeDepthProfile profile = CaveBiomeDepthProfile.fromParameterList(parameters, biome -> biome == cave);
+        CaveBiomeDepthProfile profile =
+                CaveBiomeDepthProfile.fromParameterList(parameters, biome -> biome == cave);
         TerrainService.syncCaveBiomeDepthProfile(profile);
 
         assertEquals(0.25, profile.undergroundMinDepth(), 1.0e-5);
@@ -94,51 +109,35 @@ class TerrainServiceMathTest {
     void snapshotBudgetUsesRuntimeConfigDefaults() {
         TerrariumRuntimeConfig config = TerrariumRuntimeConfig.defaults();
         assertTrue(config.snapshotBudgetBytes() > 0L);
-        assertEquals(config.totalBudgetBytes(), config.tileBudgetBytes() + config.snapshotBudgetBytes());
+        assertEquals(
+                config.totalBudgetBytes(), config.tileBudgetBytes() + config.snapshotBudgetBytes());
     }
 
     @Test
     void suppressIsolatedPositiveSpikeFlattensIsolatedOutlier() {
-        int filtered = TerrainMetricsKernel.suppressIsolatedPositiveSpike(
-            130,
-            100,
-            103,
-            8,
-            0
-        );
+        int filtered = TerrainMetricsKernel.suppressIsolatedPositiveSpike(130, 100, 103, 8, 0);
 
         assertEquals(103, filtered);
     }
 
     @Test
     void suppressIsolatedPositiveSpikeKeepsSupportedMountainPeak() {
-        int filtered = TerrainMetricsKernel.suppressIsolatedPositiveSpike(
-            130,
-            116,
-            126,
-            8,
-            2
-        );
+        int filtered = TerrainMetricsKernel.suppressIsolatedPositiveSpike(130, 116, 126, 8, 2);
 
         assertEquals(130, filtered);
     }
 
     @Test
     void suppressIsolatedPositiveSpikeKeepsTerrainWhenLocalReliefIsAlreadyHigh() {
-        int filtered = TerrainMetricsKernel.suppressIsolatedPositiveSpike(
-            130,
-            108,
-            126,
-            8,
-            0
-        );
+        int filtered = TerrainMetricsKernel.suppressIsolatedPositiveSpike(130, 108, 126, 8, 0);
 
         assertEquals(130, filtered);
     }
 
     private static Climate.ParameterPoint parameterPointWithDepth(Climate.Parameter depth) {
         Climate.Parameter fullRange = Climate.Parameter.span(-1.0F, 1.0F);
-        return Climate.parameters(fullRange, fullRange, fullRange, fullRange, depth, fullRange, 0.0F);
+        return Climate.parameters(
+                fullRange, fullRange, fullRange, fullRange, depth, fullRange, 0.0F);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

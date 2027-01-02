@@ -1,9 +1,10 @@
 package com.github.intplex.visualtest;
 
+import net.minecraft.server.MinecraftServer;
+
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import net.minecraft.server.MinecraftServer;
 
 /** World access is marshalled to the server thread; waits advance elsewhere. */
 interface ServerExecution {

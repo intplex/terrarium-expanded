@@ -1,9 +1,9 @@
 package com.github.intplex.earth.terrain;
 
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
 
 class EarthSurfaceRuleGuardTest {
     @Test
@@ -20,10 +20,8 @@ class EarthSurfaceRuleGuardTest {
 
     @Test
     void allowsSolidColumnsWithoutInteriorAir() {
-        assertFalse(EarthSurfaceRuleGuard.shouldSkipSurfaceRuleForTesting(
-            40,
-            70,
-            EarthSurfaceRuleGuard.noInteriorAirForTesting()
-        ));
+        assertFalse(
+                EarthSurfaceRuleGuard.shouldSkipSurfaceRuleForTesting(
+                        40, 70, EarthSurfaceRuleGuard.noInteriorAirForTesting()));
     }
 }

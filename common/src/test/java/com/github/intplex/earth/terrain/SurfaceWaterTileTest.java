@@ -1,12 +1,14 @@
 package com.github.intplex.earth.terrain;
 
-import com.github.intplex.earth.EarthGenConfig;
-import java.awt.image.BufferedImage;
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.github.intplex.earth.EarthGenConfig;
+
+import org.junit.jupiter.api.Test;
+
+import java.awt.image.BufferedImage;
 
 class SurfaceWaterTileTest {
     @Test
@@ -31,7 +33,11 @@ class SurfaceWaterTileTest {
 
     @Test
     void seasonalityAndWaterClassificationMatchClassifier() {
-        BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage image =
+                new BufferedImage(
+                        EarthGenConfig.TILE_SIZE,
+                        EarthGenConfig.TILE_SIZE,
+                        BufferedImage.TYPE_INT_ARGB);
         image.setRGB(0, 0, 0xFFFFFFFF);
         image.setRGB(1, 0, 0xFF0000AA);
         image.setRGB(2, 0, 0xFF99D9EA);
@@ -48,7 +54,11 @@ class SurfaceWaterTileTest {
 
     @Test
     void estimatedBytesKeepsOnePackedBytePerPixel() {
-        BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage image =
+                new BufferedImage(
+                        EarthGenConfig.TILE_SIZE,
+                        EarthGenConfig.TILE_SIZE,
+                        BufferedImage.TYPE_INT_ARGB);
         SurfaceWaterTile tile = new SurfaceWaterTile(new TileKey(1, 2), image);
         assertEquals(EarthGenConfig.TILE_SIZE * EarthGenConfig.TILE_SIZE, tile.estimatedBytes());
         assertTrue(tile.estimatedBytes() > 0);
@@ -56,7 +66,11 @@ class SurfaceWaterTileTest {
 
     @Test
     void knownPixelFlagsStayIndependentOfMonthsAcrossRowBoundaries() {
-        BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage image =
+                new BufferedImage(
+                        EarthGenConfig.TILE_SIZE,
+                        EarthGenConfig.TILE_SIZE,
+                        BufferedImage.TYPE_INT_ARGB);
         image.setRGB(63, 0, 0xFFFFFFFF);
         image.setRGB(64, 0, 0xFF0000AA);
         image.setRGB(255, 0, 0xFFCCCCCC);
@@ -73,7 +87,9 @@ class SurfaceWaterTileTest {
         assertTrue(tile.isKnownAt(0, 1));
         assertTrue(tile.isKnownAt(255, 255));
         assertTrue(tile.isKnownAt(254, 255));
-        assertTrue(tile.isWaterAt(254, 255, 10), "Per-pixel validity must not change legacy water classification");
+        assertTrue(
+                tile.isWaterAt(254, 255, 10),
+                "Per-pixel validity must not change legacy water classification");
     }
 
     private static void assertSeasonality(SurfaceWaterTile tile, int x, int y, int argb) {

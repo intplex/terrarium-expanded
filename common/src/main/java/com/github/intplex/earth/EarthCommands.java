@@ -8,6 +8,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.arguments.EntityArgument;
@@ -24,73 +25,140 @@ import java.util.List;
 import java.util.Locale;
 
 public final class EarthCommands {
-    private static final SimpleCommandExceptionType INVALID_COORDINATES = new SimpleCommandExceptionType(
-        Component.literal("Latitude/longitude is outside the Terrarium bounds.")
-    );
-    private static final SimpleCommandExceptionType Y_OUT_OF_BOUNDS = new SimpleCommandExceptionType(
-        Component.literal("Y is outside the world build bounds.")
-    );
+    private static final SimpleCommandExceptionType INVALID_COORDINATES =
+            new SimpleCommandExceptionType(
+                    Component.literal("Latitude/longitude is outside the Terrarium bounds."));
+    private static final SimpleCommandExceptionType Y_OUT_OF_BOUNDS =
+            new SimpleCommandExceptionType(
+                    Component.literal("Y is outside the world build bounds."));
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(buildTpLatLongCommand("tplatlong"));
     }
 
-    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack> buildTpLatLongCommand(String literal) {
+    private static com.mojang.brigadier.builder.LiteralArgumentBuilder<CommandSourceStack>
+            buildTpLatLongCommand(String literal) {
         return Commands.literal(literal)
-            .requires(source -> source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
-            .then(Commands.argument("latitude", DoubleArgumentType.doubleArg(-EarthGenConfig.MAX_MERCATOR_LATITUDE, EarthGenConfig.MAX_MERCATOR_LATITUDE))
-                .then(Commands.argument("longitude", DoubleArgumentType.doubleArg(EarthGenConfig.MIN_LONGITUDE, EarthGenConfig.MAX_LONGITUDE))
-                    .executes(context -> teleportToLatLong(
-                        context.getSource(),
-                        List.of(context.getSource().getPlayerOrException()),
-                        DoubleArgumentType.getDouble(context, "latitude"),
-                        DoubleArgumentType.getDouble(context, "longitude"),
-                        null
-                    ))
-                    .then(Commands.argument("y", DoubleArgumentType.doubleArg())
-                        .executes(context -> teleportToLatLong(
-                            context.getSource(),
-                            List.of(context.getSource().getPlayerOrException()),
-                            DoubleArgumentType.getDouble(context, "latitude"),
-                            DoubleArgumentType.getDouble(context, "longitude"),
-                            DoubleArgumentType.getDouble(context, "y")
-                        ))
-                    )
-                )
-            )
-            .then(Commands.argument("targets", EntityArgument.players())
-                .then(Commands.argument("latitude", DoubleArgumentType.doubleArg(-EarthGenConfig.MAX_MERCATOR_LATITUDE, EarthGenConfig.MAX_MERCATOR_LATITUDE))
-                    .then(Commands.argument("longitude", DoubleArgumentType.doubleArg(EarthGenConfig.MIN_LONGITUDE, EarthGenConfig.MAX_LONGITUDE))
-                        .executes(context -> teleportToLatLong(
-                            context.getSource(),
-                            EntityArgument.getPlayers(context, "targets"),
-                            DoubleArgumentType.getDouble(context, "latitude"),
-                            DoubleArgumentType.getDouble(context, "longitude"),
-                            null
-                        ))
-                        .then(Commands.argument("y", DoubleArgumentType.doubleArg())
-                            .executes(context -> teleportToLatLong(
-                                context.getSource(),
-                                EntityArgument.getPlayers(context, "targets"),
-                                DoubleArgumentType.getDouble(context, "latitude"),
-                                DoubleArgumentType.getDouble(context, "longitude"),
-                                DoubleArgumentType.getDouble(context, "y")
-                            ))
-                        )
-                    )
-                )
-            );
+                .requires(source ->
+                        source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER))
+                .then(
+                        Commands.argument(
+                                        "latitude",
+                                        DoubleArgumentType.doubleArg(
+                                                -EarthGenConfig.MAX_MERCATOR_LATITUDE,
+                                                EarthGenConfig.MAX_MERCATOR_LATITUDE))
+                                .then(
+                                        Commands.argument(
+                                                        "longitude",
+                                                        DoubleArgumentType.doubleArg(
+                                                                EarthGenConfig.MIN_LONGITUDE,
+                                                                EarthGenConfig.MAX_LONGITUDE))
+                                                .executes(context ->
+                                                        teleportToLatLong(
+                                                                context.getSource(),
+                                                                List.of(
+                                                                        context.getSource()
+                                                                                .getPlayerOrException()),
+                                                                DoubleArgumentType.getDouble(
+                                                                        context, "latitude"),
+                                                                DoubleArgumentType.getDouble(
+                                                                        context, "longitude"),
+                                                                null))
+                                                .then(
+                                                        Commands.argument(
+                                                                        "y",
+                                                                        DoubleArgumentType
+                                                                                .doubleArg())
+                                                                .executes(context ->
+                                                                        teleportToLatLong(
+                                                                                context.getSource(),
+                                                                                List.of(
+                                                                                        context.getSource()
+                                                                                                .getPlayerOrException()),
+                                                                                DoubleArgumentType
+                                                                                        .getDouble(
+                                                                                                context,
+                                                                                                "latitude"),
+                                                                                DoubleArgumentType
+                                                                                        .getDouble(
+                                                                                                context,
+                                                                                                "longitude"),
+                                                                                DoubleArgumentType
+                                                                                        .getDouble(
+                                                                                                context,
+                                                                                                "y"))))))
+                .then(
+                        Commands.argument("targets", EntityArgument.players())
+                                .then(
+                                        Commands.argument(
+                                                        "latitude",
+                                                        DoubleArgumentType.doubleArg(
+                                                                -EarthGenConfig
+                                                                        .MAX_MERCATOR_LATITUDE,
+                                                                EarthGenConfig
+                                                                        .MAX_MERCATOR_LATITUDE))
+                                                .then(
+                                                        Commands.argument(
+                                                                        "longitude",
+                                                                        DoubleArgumentType
+                                                                                .doubleArg(
+                                                                                        EarthGenConfig
+                                                                                                .MIN_LONGITUDE,
+                                                                                        EarthGenConfig
+                                                                                                .MAX_LONGITUDE))
+                                                                .executes(context ->
+                                                                        teleportToLatLong(
+                                                                                context.getSource(),
+                                                                                EntityArgument
+                                                                                        .getPlayers(
+                                                                                                context,
+                                                                                                "targets"),
+                                                                                DoubleArgumentType
+                                                                                        .getDouble(
+                                                                                                context,
+                                                                                                "latitude"),
+                                                                                DoubleArgumentType
+                                                                                        .getDouble(
+                                                                                                context,
+                                                                                                "longitude"),
+                                                                                null))
+                                                                .then(
+                                                                        Commands.argument(
+                                                                                        "y",
+                                                                                        DoubleArgumentType
+                                                                                                .doubleArg())
+                                                                                .executes(context ->
+                                                                                        teleportToLatLong(
+                                                                                                context
+                                                                                                        .getSource(),
+                                                                                                EntityArgument
+                                                                                                        .getPlayers(
+                                                                                                                context,
+                                                                                                                "targets"),
+                                                                                                DoubleArgumentType
+                                                                                                        .getDouble(
+                                                                                                                context,
+                                                                                                                "latitude"),
+                                                                                                DoubleArgumentType
+                                                                                                        .getDouble(
+                                                                                                                context,
+                                                                                                                "longitude"),
+                                                                                                DoubleArgumentType
+                                                                                                        .getDouble(
+                                                                                                                context,
+                                                                                                                "y")))))));
     }
 
     private static int teleportToLatLong(
-        CommandSourceStack source,
-        Collection<ServerPlayer> targets,
-        double latitude,
-        double longitude,
-        Double yOverride
-    ) throws CommandSyntaxException {
-        EarthGenConfig.BlockCoordinates target = EarthGenConfig.geoToBlock(latitude, longitude)
-            .orElseThrow(INVALID_COORDINATES::create);
+            CommandSourceStack source,
+            Collection<ServerPlayer> targets,
+            double latitude,
+            double longitude,
+            Double yOverride)
+            throws CommandSyntaxException {
+        EarthGenConfig.BlockCoordinates target =
+                EarthGenConfig.geoToBlock(latitude, longitude)
+                        .orElseThrow(INVALID_COORDINATES::create);
 
         int teleportedCount = targets.size();
         for (ServerPlayer player : targets) {
@@ -102,24 +170,28 @@ public final class EarthCommands {
         }
 
         source.sendSuccess(
-            () -> Component.literal(
-                String.format(
-                    Locale.ROOT,
-                    "Teleported %d player(s) to lat %.5f lon %.5f at block %d (%s) %d",
-                    teleportedCount,
-                    latitude,
-                    longitude,
-                    target.x(),
-                    yOverride == null ? "auto y (estimated surface/sea)" : "y=" + String.format(Locale.ROOT, "%.2f", yOverride),
-                    target.z()
-                )
-            ),
-            false
-        );
+                () ->
+                        Component.literal(
+                                String.format(
+                                        Locale.ROOT,
+                                        "Teleported %d player(s) to lat %.5f lon %.5f at block %d (%s) %d",
+                                        teleportedCount,
+                                        latitude,
+                                        longitude,
+                                        target.x(),
+                                        yOverride == null
+                                                ? "auto y (estimated surface/sea)"
+                                                : "y="
+                                                        + String.format(
+                                                                Locale.ROOT, "%.2f", yOverride),
+                                        target.z())),
+                false);
         return Command.SINGLE_SUCCESS;
     }
 
-    private static double resolveTargetY(ServerLevel level, int blockX, int blockZ, Double yOverride) throws CommandSyntaxException {
+    private static double resolveTargetY(
+            ServerLevel level, int blockX, int blockZ, Double yOverride)
+            throws CommandSyntaxException {
         int minY = level.getMinY() + 1;
         int maxY = level.getMaxY() - 1;
         if (yOverride != null) {
@@ -134,9 +206,10 @@ public final class EarthCommands {
             int estimatedSolidTopY = TerrainService.effectiveSolidTopYAtXZ(blockX, blockZ);
             int waterSurfaceY = TerrainService.inlandWaterSurfaceYAtXZ(blockX, blockZ);
             WaterBodyKind waterKind = TerrainService.inlandWaterKindAtXZ(blockX, blockZ);
-            int estimatedSurfaceY = waterKind == WaterBodyKind.NONE
-                ? Math.max(estimatedSolidTopY, seaY)
-                : Math.max(Math.max(estimatedSolidTopY, waterSurfaceY), seaY);
+            int estimatedSurfaceY =
+                    waterKind == WaterBodyKind.NONE
+                            ? Math.max(estimatedSolidTopY, seaY)
+                            : Math.max(Math.max(estimatedSolidTopY, waterSurfaceY), seaY);
             return clamp(estimatedSurfaceY + 1, minY, maxY);
         }
 
@@ -145,7 +218,8 @@ public final class EarthCommands {
     }
 
     private static boolean isEarthOverworld(ServerLevel level) {
-        if (!(level.getChunkSource().getGenerator() instanceof NoiseBasedChunkGenerator noiseGenerator)) {
+        if (!(level.getChunkSource().getGenerator()
+                instanceof NoiseBasedChunkGenerator noiseGenerator)) {
             return false;
         }
         BiomeSource biomeSource = noiseGenerator.getBiomeSource();

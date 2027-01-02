@@ -1,5 +1,14 @@
 package com.github.intplex.earth.terrain;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.github.intplex.earth.EarthContext;
 import com.github.intplex.earth.EarthGenConfig;
 import com.github.intplex.earth.EarthProjection;
@@ -7,23 +16,7 @@ import com.github.intplex.earth.TerrariumAPI;
 import com.github.intplex.earth.biome.EcoregionApiTestSources;
 import com.github.intplex.earth.biome.EcoregionBiomeSource;
 import com.mojang.serialization.MapCodec;
-import java.awt.image.BufferedImage;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.nio.file.Path;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.AbstractExecutorService;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
-import javax.imageio.ImageIO;
+
 import net.minecraft.SharedConstants;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -41,28 +34,38 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.blending.Blender;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.AbstractExecutorService;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import javax.imageio.ImageIO;
 
 class TerrariumAPIContractTest {
     private static final int KNOWN_COLOR = 0x004928;
     private static final String KNOWN_NAME = "Changjiang Plain evergreen forests";
     private static final double MERCATOR_LIMIT = 85.0511287798066;
 
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
 
     @BeforeAll
     static void bootstrapMinecraftRegistries() {
@@ -81,7 +84,8 @@ class TerrariumAPIContractTest {
         EcoregionBiomeSource source = source(10, Map.of());
         long generation = TerrainServices.runtimeGeneration();
 
-        EarthContext context = TerrariumAPI.findEarthContext(new ForwardingGenerator(source)).orElseThrow();
+        EarthContext context =
+                TerrariumAPI.findEarthContext(new ForwardingGenerator(source)).orElseThrow();
 
         assertEquals(10, context.projection().zoom());
         assertEquals(0.0, context.projection().blockToGeo(0, 0).orElseThrow().latitude());
@@ -89,14 +93,17 @@ class TerrariumAPIContractTest {
         assertEquals(10, EarthGenConfig.activeZoom());
         assertNull(TerrainServices.requireContext().services().tileService());
         assertNull(TerrainServices.requireContext().services().ecoregionTileService());
-        CompletionException unavailable = assertThrows(CompletionException.class,
-            () -> context.getEcoregion(0, 0).toCompletableFuture().join());
+        CompletionException unavailable =
+                assertThrows(
+                        CompletionException.class,
+                        () -> context.getEcoregion(0, 0).toCompletableFuture().join());
         assertInstanceOf(TerrariumAPI.DataUnavailableException.class, unavailable.getCause());
         assertNull(TerrainServices.requireContext().services().ecoregionTileService());
         assertEquals(generation, TerrainServices.runtimeGeneration());
-        assertTrue(TerrariumAPI.findEarthContext(
-            new ForwardingGenerator(new FixedBiomeSource(dummyBiome()))
-        ).isEmpty());
+        assertTrue(
+                TerrariumAPI.findEarthContext(
+                                new ForwardingGenerator(new FixedBiomeSource(dummyBiome())))
+                        .isEmpty());
     }
 
     @Test
@@ -106,7 +113,8 @@ class TerrariumAPIContractTest {
         source(12, Map.of(KNOWN_COLOR, dummyBiome()));
         long generation = TerrainServices.runtimeGeneration();
 
-        EarthContext context = TerrariumAPI.findEarthContextFromBiomeSource(underlyingSource).orElseThrow();
+        EarthContext context =
+                TerrariumAPI.findEarthContextFromBiomeSource(underlyingSource).orElseThrow();
 
         assertEquals(8, context.projection().zoom());
         assertEquals(12, EarthGenConfig.activeZoom());
@@ -130,8 +138,12 @@ class TerrariumAPIContractTest {
     void biomeSourceDiscoveryRejectsNullAndReturnsEmptyForNonEarthSources() {
         long generation = TerrainServices.runtimeGeneration();
 
-        assertTrue(TerrariumAPI.findEarthContextFromBiomeSource(new FixedBiomeSource(dummyBiome())).isEmpty());
-        assertThrows(NullPointerException.class, () -> TerrariumAPI.findEarthContextFromBiomeSource(null));
+        assertTrue(
+                TerrariumAPI.findEarthContextFromBiomeSource(new FixedBiomeSource(dummyBiome()))
+                        .isEmpty());
+        assertThrows(
+                NullPointerException.class,
+                () -> TerrariumAPI.findEarthContextFromBiomeSource(null));
         assertThrows(NullPointerException.class, () -> TerrariumAPI.findEarthContext(null));
         assertEquals(generation, TerrainServices.runtimeGeneration());
     }
@@ -148,10 +160,14 @@ class TerrariumAPIContractTest {
             assertEquals(0.0, origin.longitude());
             assertEquals(90.0, projection.blockToGeo(quarterSpan, 0).orElseThrow().longitude());
             assertEquals(-90.0, projection.blockToGeo(-quarterSpan, 0).orElseThrow().longitude());
-            assertEquals(-66.51326044311186,
-                projection.blockToGeo(0, quarterSpan).orElseThrow().latitude(), 1.0e-12);
-            assertEquals(66.51326044311186,
-                projection.blockToGeo(0, -quarterSpan).orElseThrow().latitude(), 1.0e-12);
+            assertEquals(
+                    -66.51326044311186,
+                    projection.blockToGeo(0, quarterSpan).orElseThrow().latitude(),
+                    1.0e-12);
+            assertEquals(
+                    66.51326044311186,
+                    projection.blockToGeo(0, -quarterSpan).orElseThrow().latitude(),
+                    1.0e-12);
             assertEquals(-180.0, projection.blockToGeo(-halfSpan, 0).orElseThrow().longitude());
             assertEquals(halfSpan - 1, projection.geoToBlock(0.0, 180.0).orElseThrow().x());
             assertTrue(projection.blockToGeo(halfSpan, 0).isEmpty());
@@ -163,7 +179,10 @@ class TerrariumAPIContractTest {
             double cellDegrees = 360.0 / (halfSpan * 2);
             assertEquals(43.6532, geographic.latitude(), cellDegrees);
             assertEquals(-79.3832, geographic.longitude(), cellDegrees);
-            var roundTrip = projection.geoToBlock(geographic.latitude(), geographic.longitude()).orElseThrow();
+            var roundTrip =
+                    projection
+                            .geoToBlock(geographic.latitude(), geographic.longitude())
+                            .orElseThrow();
             assertTrue(Math.abs(roundTrip.x() - toronto.x()) <= 1);
             assertTrue(Math.abs(roundTrip.z() - toronto.z()) <= 1);
 
@@ -183,20 +202,28 @@ class TerrariumAPIContractTest {
             for (int x : new int[] {-halfSpan, -halfSpan + 1, -256, 0, 256, halfSpan - 1}) {
                 for (int z : new int[] {-halfSpan + 1, formerlyDriftingZ, -1, 0, 1, halfSpan - 1}) {
                     var geographic = projection.blockToGeo(x, z).orElseThrow();
-                    assertEquals(new EarthProjection.BlockCoordinates(x, z),
-                        projection.geoToBlock(geographic.latitude(), geographic.longitude()).orElseThrow());
+                    assertEquals(
+                            new EarthProjection.BlockCoordinates(x, z),
+                            projection
+                                    .geoToBlock(geographic.latitude(), geographic.longitude())
+                                    .orElseThrow());
                 }
             }
         }
 
         EarthProjection projection = context(8, Map.of()).projection();
         var geographic = projection.blockToGeo(0, -14336).orElseThrow();
-        var block = projection.geoToBlock(geographic.latitude(), geographic.longitude()).orElseThrow();
+        var block =
+                projection.geoToBlock(geographic.latitude(), geographic.longitude()).orElseThrow();
         var tile = projection.projectToTile(block.x(), block.z(), 8).orElseThrow();
         assertEquals(72, tile.tileY());
         assertEquals(0.0, tile.v());
-        assertEquals(-14337, projection.geoToBlock(geographic.latitude() + 1.0e-7, 0.0).orElseThrow().z());
-        assertEquals(-14336, projection.geoToBlock(geographic.latitude() - 1.0e-7, 0.0).orElseThrow().z());
+        assertEquals(
+                -14337,
+                projection.geoToBlock(geographic.latitude() + 1.0e-7, 0.0).orElseThrow().z());
+        assertEquals(
+                -14336,
+                projection.geoToBlock(geographic.latitude() - 1.0e-7, 0.0).orElseThrow().z());
     }
 
     @Test
@@ -335,10 +362,13 @@ class TerrariumAPIContractTest {
         AtomicInteger downloads = new AtomicInteger();
         AtomicInteger unwantedDownloads = new AtomicInteger();
         byte[] png = png(KNOWN_COLOR);
-        installServices(executor, key -> {
-            downloads.incrementAndGet();
-            return png;
-        }, unwantedDownloads);
+        installServices(
+                executor,
+                key -> {
+                    downloads.incrementAndGet();
+                    return png;
+                },
+                unwantedDownloads);
         long generation = TerrainServices.runtimeGeneration();
 
         var sample = context.sampleEcoregion(0, 0).toCompletableFuture();
@@ -357,9 +387,13 @@ class TerrariumAPIContractTest {
         assertSame(mappedBiome, sample.join().orElseThrow().mappedBiome().orElseThrow());
         assertEquals(KNOWN_NAME, name.join().orElseThrow());
         assertSame(mappedBiome, biome.join().orElseThrow());
-        assertEquals(KNOWN_NAME, context.getEcoregion(0, 0).toCompletableFuture().join().orElseThrow());
+        assertEquals(
+                KNOWN_NAME, context.getEcoregion(0, 0).toCompletableFuture().join().orElseThrow());
         assertEquals(1, downloads.get());
-        assertEquals(0, unwantedDownloads.get(), "ecoregion queries must not fetch elevation or surface water");
+        assertEquals(
+                0,
+                unwantedDownloads.get(),
+                "ecoregion queries must not fetch elevation or surface water");
         assertEquals(generation, TerrainServices.runtimeGeneration());
     }
 
@@ -372,10 +406,13 @@ class TerrariumAPIContractTest {
         ManualExecutor executor = new ManualExecutor();
         List<TileKey> requested = new ArrayList<>();
         byte[] png = png(KNOWN_COLOR);
-        installServices(executor, key -> {
-            requested.add(key);
-            return png;
-        }, new AtomicInteger());
+        installServices(
+                executor,
+                key -> {
+                    requested.add(key);
+                    return png;
+                },
+                new AtomicInteger());
 
         var smallResult = small.getMappedBiome(1024, 0).toCompletableFuture();
         var largeResult = large.getMappedBiome(1024, 0).toCompletableFuture();
@@ -388,27 +425,34 @@ class TerrariumAPIContractTest {
     }
 
     @Test
-    void replacingAnActiveServiceFailsQueuedQueriesAndRetainedContextsUseTheReplacement() throws Exception {
+    void replacingAnActiveServiceFailsQueuedQueriesAndRetainedContextsUseTheReplacement()
+            throws Exception {
         EarthContext context = context(8, Map.of(KNOWN_COLOR, dummyBiome()));
         byte[] png = png(KNOWN_COLOR);
         AtomicInteger oldDownloads = new AtomicInteger();
         AtomicInteger replacementDownloads = new AtomicInteger();
         AtomicInteger unwantedDownloads = new AtomicInteger();
         ManualExecutor oldExecutor = new ManualExecutor();
-        installServices(oldExecutor, key -> {
-            oldDownloads.incrementAndGet();
-            return png;
-        }, unwantedDownloads);
+        installServices(
+                oldExecutor,
+                key -> {
+                    oldDownloads.incrementAndGet();
+                    return png;
+                },
+                unwantedDownloads);
 
         var oldQuery = context.getEcoregion(0, 0).toCompletableFuture();
         assertFalse(oldQuery.isDone());
         assertEquals(1, oldExecutor.queuedTasks());
 
         ManualExecutor replacementExecutor = new ManualExecutor();
-        installServices(replacementExecutor, key -> {
-            replacementDownloads.incrementAndGet();
-            return png;
-        }, unwantedDownloads);
+        installServices(
+                replacementExecutor,
+                key -> {
+                    replacementDownloads.incrementAndGet();
+                    return png;
+                },
+                unwantedDownloads);
 
         assertTrue(oldQuery.isDone(), "replacing a service must complete its queued API requests");
         CompletionException failure = assertThrows(CompletionException.class, oldQuery::join);
@@ -431,13 +475,16 @@ class TerrariumAPIContractTest {
         ManualExecutor executor = new ManualExecutor();
         AtomicInteger downloads = new AtomicInteger();
         byte[] unknown = png(0x123456);
-        installServices(executor, key -> {
-            downloads.incrementAndGet();
-            if (key.x() == 32) {
-                return unknown;
-            }
-            throw new IOException("synthetic outage");
-        }, new AtomicInteger());
+        installServices(
+                executor,
+                key -> {
+                    downloads.incrementAndGet();
+                    if (key.x() == 32) {
+                        return unknown;
+                    }
+                    throw new IOException("synthetic outage");
+                },
+                new AtomicInteger());
 
         var outside = context.sampleEcoregion(32768, 0).toCompletableFuture();
         assertTrue(outside.isDone());
@@ -459,21 +506,29 @@ class TerrariumAPIContractTest {
     @Test
     void incompatibleOrStoppedRuntimeFailsWithoutFetchingOrChangingTheProfile() throws Exception {
         EarthContext first = context(8, Map.of(KNOWN_COLOR, dummyBiome()));
-        EarthGenerationProfile otherProfile = profile(12, "https://example.invalid/other-ecoregions/");
-        EarthContext other = TerrariumAPI.findEarthContext(new ForwardingGenerator(
-            source(otherProfile, Map.of(KNOWN_COLOR, dummyBiome()))
-        )).orElseThrow();
+        EarthGenerationProfile otherProfile =
+                profile(12, "https://example.invalid/other-ecoregions/");
+        EarthContext other =
+                TerrariumAPI.findEarthContext(
+                                new ForwardingGenerator(
+                                        source(otherProfile, Map.of(KNOWN_COLOR, dummyBiome()))))
+                        .orElseThrow();
         ManualExecutor executor = new ManualExecutor();
         AtomicInteger downloads = new AtomicInteger();
         byte[] png = png(KNOWN_COLOR);
-        installServices(executor, key -> {
-            downloads.incrementAndGet();
-            return png;
-        }, new AtomicInteger());
+        installServices(
+                executor,
+                key -> {
+                    downloads.incrementAndGet();
+                    return png;
+                },
+                new AtomicInteger());
         long generation = TerrainServices.runtimeGeneration();
 
-        CompletionException mismatch = assertThrows(CompletionException.class,
-            () -> first.getEcoregion(0, 0).toCompletableFuture().join());
+        CompletionException mismatch =
+                assertThrows(
+                        CompletionException.class,
+                        () -> first.getEcoregion(0, 0).toCompletableFuture().join());
         assertInstanceOf(TerrariumAPI.DataUnavailableException.class, mismatch.getCause());
         assertEquals(0, executor.queuedTasks());
         assertEquals(0, downloads.get());
@@ -481,55 +536,89 @@ class TerrariumAPIContractTest {
         assertEquals(12, EarthGenConfig.activeZoom());
 
         TerrainServices.shutdown();
-        CompletionException stopped = assertThrows(CompletionException.class,
-            () -> other.getEcoregion(0, 0).toCompletableFuture().join());
+        CompletionException stopped =
+                assertThrows(
+                        CompletionException.class,
+                        () -> other.getEcoregion(0, 0).toCompletableFuture().join());
         assertInstanceOf(TerrariumAPI.DataUnavailableException.class, stopped.getCause());
         assertEquals(0.0, other.projection().blockToGeo(0, 0).orElseThrow().longitude());
         assertEquals(0, downloads.get());
     }
 
     private EarthContext context(int zoom, Map<Integer, Holder<Biome>> biomes) {
-        return TerrariumAPI.findEarthContext(new ForwardingGenerator(source(zoom, biomes))).orElseThrow();
+        return TerrariumAPI.findEarthContext(new ForwardingGenerator(source(zoom, biomes)))
+                .orElseThrow();
     }
 
     private static EcoregionBiomeSource source(int zoom, Map<Integer, Holder<Biome>> biomes) {
         return source(profile(zoom, EarthGenerationProfile.DEFAULT_BIOMES_BASE_URL), biomes);
     }
 
-    private static EcoregionBiomeSource source(EarthGenerationProfile profile, Map<Integer, Holder<Biome>> biomes) {
+    private static EcoregionBiomeSource source(
+            EarthGenerationProfile profile, Map<Integer, Holder<Biome>> biomes) {
         return EcoregionApiTestSources.create(profile, biomes);
     }
 
     private static EarthGenerationProfile profile(int zoom, String ecoregionUrl) {
         return new EarthGenerationProfile(
-            zoom, 256, 0, 63, TerrainHeightMode.EVEN_SCALE, TerrainHeightMode.EVEN_SCALE,
-            EarthGenerationProfile.DEFAULT_TERRAIN_BASE_URL, ecoregionUrl,
-            EarthGenerationProfile.DEFAULT_SURFACE_WATER_BASE_URL, EarthGenerationProfile.TERRAIN_FIXES_NONE,
-            EarthWorldgenToggles.defaults(), false,
-            EarthGenerationProfile.DEFAULT_SPAWN_LATITUDE, EarthGenerationProfile.DEFAULT_SPAWN_LONGITUDE
-        );
+                zoom,
+                256,
+                0,
+                63,
+                TerrainHeightMode.EVEN_SCALE,
+                TerrainHeightMode.EVEN_SCALE,
+                EarthGenerationProfile.DEFAULT_TERRAIN_BASE_URL,
+                ecoregionUrl,
+                EarthGenerationProfile.DEFAULT_SURFACE_WATER_BASE_URL,
+                EarthGenerationProfile.TERRAIN_FIXES_NONE,
+                EarthWorldgenToggles.defaults(),
+                false,
+                EarthGenerationProfile.DEFAULT_SPAWN_LATITUDE,
+                EarthGenerationProfile.DEFAULT_SPAWN_LONGITUDE);
     }
 
     private void installServices(
-        ManualExecutor executor,
-        EcoregionTileService.TileDownloader downloader,
-        AtomicInteger unwantedDownloads
-    ) {
-        EcoregionTileService ecoregions = new EcoregionTileService(new EcoregionTileService.Config(
-            tempDir.resolve("ecoregions"), executor, downloader, 8L * 1024 * 1024, 0, 0, false
-        ));
-        TerrariumTileService elevation = new TerrariumTileService(new TerrariumTileService.Config(
-            tempDir.resolve("elevation"), executor, key -> {
-                unwantedDownloads.incrementAndGet();
-                throw new AssertionError("unexpected elevation download");
-            }, 1, 0, 0, 8, false
-        ));
-        SurfaceWaterTileService water = new SurfaceWaterTileService(new SurfaceWaterTileService.Config(
-            tempDir.resolve("water"), executor, key -> {
-                unwantedDownloads.incrementAndGet();
-                throw new AssertionError("unexpected surface-water download");
-            }, 1, 0, 0, 8, false
-        ));
+            ManualExecutor executor,
+            EcoregionTileService.TileDownloader downloader,
+            AtomicInteger unwantedDownloads) {
+        EcoregionTileService ecoregions =
+                new EcoregionTileService(
+                        new EcoregionTileService.Config(
+                                tempDir.resolve("ecoregions"),
+                                executor,
+                                downloader,
+                                8L * 1024 * 1024,
+                                0,
+                                0,
+                                false));
+        TerrariumTileService elevation =
+                new TerrariumTileService(
+                        new TerrariumTileService.Config(
+                                tempDir.resolve("elevation"),
+                                executor,
+                                key -> {
+                                    unwantedDownloads.incrementAndGet();
+                                    throw new AssertionError("unexpected elevation download");
+                                },
+                                1,
+                                0,
+                                0,
+                                8,
+                                false));
+        SurfaceWaterTileService water =
+                new SurfaceWaterTileService(
+                        new SurfaceWaterTileService.Config(
+                                tempDir.resolve("water"),
+                                executor,
+                                key -> {
+                                    unwantedDownloads.incrementAndGet();
+                                    throw new AssertionError("unexpected surface-water download");
+                                },
+                                1,
+                                0,
+                                0,
+                                8,
+                                false));
         TerrainServices.overrideServicesForTesting(elevation, null, ecoregions, water);
     }
 
@@ -585,9 +674,20 @@ class TerrariumAPIContractTest {
             return abandoned;
         }
 
-        @Override public boolean isShutdown() { return shutdown; }
-        @Override public boolean isTerminated() { return shutdown && queued.isEmpty(); }
-        @Override public boolean awaitTermination(long timeout, TimeUnit unit) { return isTerminated(); }
+        @Override
+        public boolean isShutdown() {
+            return shutdown;
+        }
+
+        @Override
+        public boolean isTerminated() {
+            return shutdown && queued.isEmpty();
+        }
+
+        @Override
+        public boolean awaitTermination(long timeout, TimeUnit unit) {
+            return isTerminated();
+        }
     }
 
     /** A wrapper that forwards its biome source but never generates or inspects terrain. */
@@ -596,23 +696,81 @@ class TerrariumAPIContractTest {
             super(source);
         }
 
-        @Override protected MapCodec<? extends ChunkGenerator> codec() { throw unexpected(); }
-        @Override public int getGenDepth() { throw unexpected(); }
-        @Override public int getSeaLevel() { throw unexpected(); }
-        @Override public int getMinY() { throw unexpected(); }
-        @Override public void applyCarvers(WorldGenRegion region, long seed, RandomState randomState,
-            BiomeManager biomeManager, StructureManager structureManager, ChunkAccess chunk) { throw unexpected(); }
-        @Override public void buildSurface(WorldGenRegion region, StructureManager structureManager,
-            RandomState randomState, ChunkAccess chunk) { throw unexpected(); }
-        @Override public void spawnOriginalMobs(WorldGenRegion region) { throw unexpected(); }
-        @Override public CompletableFuture<ChunkAccess> fillFromNoise(Blender blender, RandomState randomState,
-            StructureManager structureManager, ChunkAccess chunk) { throw unexpected(); }
-        @Override public int getBaseHeight(int x, int z, Heightmap.Types type,
-            LevelHeightAccessor heightAccessor, RandomState randomState) { throw unexpected(); }
-        @Override public NoiseColumn getBaseColumn(int x, int z, LevelHeightAccessor heightAccessor,
-            RandomState randomState) { throw unexpected(); }
-        @Override public void addDebugScreenInfo(List<String> lines, RandomState randomState,
-            BlockPos position) { throw unexpected(); }
+        @Override
+        protected MapCodec<? extends ChunkGenerator> codec() {
+            throw unexpected();
+        }
+
+        @Override
+        public int getGenDepth() {
+            throw unexpected();
+        }
+
+        @Override
+        public int getSeaLevel() {
+            throw unexpected();
+        }
+
+        @Override
+        public int getMinY() {
+            throw unexpected();
+        }
+
+        @Override
+        public void applyCarvers(
+                WorldGenRegion region,
+                long seed,
+                RandomState randomState,
+                BiomeManager biomeManager,
+                StructureManager structureManager,
+                ChunkAccess chunk) {
+            throw unexpected();
+        }
+
+        @Override
+        public void buildSurface(
+                WorldGenRegion region,
+                StructureManager structureManager,
+                RandomState randomState,
+                ChunkAccess chunk) {
+            throw unexpected();
+        }
+
+        @Override
+        public void spawnOriginalMobs(WorldGenRegion region) {
+            throw unexpected();
+        }
+
+        @Override
+        public CompletableFuture<ChunkAccess> fillFromNoise(
+                Blender blender,
+                RandomState randomState,
+                StructureManager structureManager,
+                ChunkAccess chunk) {
+            throw unexpected();
+        }
+
+        @Override
+        public int getBaseHeight(
+                int x,
+                int z,
+                Heightmap.Types type,
+                LevelHeightAccessor heightAccessor,
+                RandomState randomState) {
+            throw unexpected();
+        }
+
+        @Override
+        public NoiseColumn getBaseColumn(
+                int x, int z, LevelHeightAccessor heightAccessor, RandomState randomState) {
+            throw unexpected();
+        }
+
+        @Override
+        public void addDebugScreenInfo(
+                List<String> lines, RandomState randomState, BlockPos position) {
+            throw unexpected();
+        }
 
         private static AssertionError unexpected() {
             return new AssertionError("API must not call chunk generation or terrain sampling");

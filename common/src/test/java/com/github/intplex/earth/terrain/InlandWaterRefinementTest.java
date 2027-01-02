@@ -1,9 +1,14 @@
 package com.github.intplex.earth.terrain;
 
-import java.util.Arrays;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.Arrays;
 
 class InlandWaterRefinementTest {
     private static final int MIN_Y = -64;
@@ -12,8 +17,10 @@ class InlandWaterRefinementTest {
     @Test
     void disabledFlagsPreserveTheExactColumnWithoutInspectingSources() {
         var original = wet(64, 63);
-        var result = InlandWaterRefinement.refine(null, null, null, null, null, null,
-            0, 0, 0, original, false, false, MIN_Y, MAX_Y);
+        var result =
+                InlandWaterRefinement.refine(
+                        null, null, null, null, null, null, 0, 0, 0, original, false, false, MIN_Y,
+                        MAX_Y);
         assertSame(original, result.column());
         assertFalse(result.changed());
     }
@@ -27,7 +34,9 @@ class InlandWaterRefinementTest {
         unchanged(grid.refine(original, false, true), original);
         var result = grid.refine(original, true, false);
         assertEquals(InlandWaterRefinement.Change.ISOLATED_WATER_SUPPRESSED, result.change());
-        assertEquals(new InlandWaterRefinement.Column(WaterBodyKind.NONE, 63, MIN_Y, 62), result.column());
+        assertEquals(
+                new InlandWaterRefinement.Column(WaterBodyKind.NONE, 63, MIN_Y, 62),
+                result.column());
         assertEquals(result, grid.refine(original, true, true));
     }
 
@@ -47,7 +56,9 @@ class InlandWaterRefinementTest {
         unchanged(grid.refine(original, false, true), original);
         var result = grid.refine(original, true, false);
         assertEquals(InlandWaterRefinement.Change.HIGH_HEAD_SUPPRESSED, result.change());
-        assertEquals(new InlandWaterRefinement.Column(WaterBodyKind.NONE, 64, MIN_Y, 63), result.column());
+        assertEquals(
+                new InlandWaterRefinement.Column(WaterBodyKind.NONE, 64, MIN_Y, 63),
+                result.column());
         assertFalse(result.column().water());
     }
 
@@ -97,7 +108,8 @@ class InlandWaterRefinementTest {
         unchanged(grid.refine(original, true, false), original);
         var result = grid.refine(original, false, true);
         assertEquals(InlandWaterRefinement.Change.WATER_INFILLED, result.change());
-        assertEquals(new InlandWaterRefinement.Column(WaterBodyKind.RIVER, 62, 63, 62), result.column());
+        assertEquals(
+                new InlandWaterRefinement.Column(WaterBodyKind.RIVER, 62, 63, 62), result.column());
         assertEquals(result, grid.refine(original, true, true));
     }
 
@@ -106,8 +118,9 @@ class InlandWaterRefinementTest {
         Grid lower = new Grid(5, 63, true);
         lower.water[lower.center()] = false;
         lower.y[lower.center()] = 61;
-        assertEquals(new InlandWaterRefinement.Column(WaterBodyKind.RIVER, 61, 63, 61),
-            lower.refine(dry(61), false, true).column());
+        assertEquals(
+                new InlandWaterRefinement.Column(WaterBodyKind.RIVER, 61, 63, 61),
+                lower.refine(dry(61), false, true).column());
         Grid island = new Grid(5, 63, true);
         island.water[island.center()] = false;
         island.y[island.center()] = 64;
@@ -164,12 +177,57 @@ class InlandWaterRefinementTest {
         Grid grid = new Grid(5, 63, true);
         grid.water[grid.center()] = false;
         var original = dry(63);
-        unchanged(InlandWaterRefinement.refine(grid.inBounds, grid.available, grid.known, grid.y, grid.ocean, grid.water,
-            5, 0, 2, original, true, true, MIN_Y, MAX_Y), original);
-        unchanged(InlandWaterRefinement.refine(grid.inBounds, grid.available, grid.known, grid.y, grid.ocean, grid.water,
-            6, 2, 2, original, true, true, MIN_Y, MAX_Y), original);
-        unchanged(InlandWaterRefinement.refine(grid.inBounds, grid.available, grid.known, grid.y, grid.ocean, grid.water,
-            5, 2, 2, original, true, true, MAX_Y, MIN_Y), original);
+        unchanged(
+                InlandWaterRefinement.refine(
+                        grid.inBounds,
+                        grid.available,
+                        grid.known,
+                        grid.y,
+                        grid.ocean,
+                        grid.water,
+                        5,
+                        0,
+                        2,
+                        original,
+                        true,
+                        true,
+                        MIN_Y,
+                        MAX_Y),
+                original);
+        unchanged(
+                InlandWaterRefinement.refine(
+                        grid.inBounds,
+                        grid.available,
+                        grid.known,
+                        grid.y,
+                        grid.ocean,
+                        grid.water,
+                        6,
+                        2,
+                        2,
+                        original,
+                        true,
+                        true,
+                        MIN_Y,
+                        MAX_Y),
+                original);
+        unchanged(
+                InlandWaterRefinement.refine(
+                        grid.inBounds,
+                        grid.available,
+                        grid.known,
+                        grid.y,
+                        grid.ocean,
+                        grid.water,
+                        5,
+                        2,
+                        2,
+                        original,
+                        true,
+                        true,
+                        MAX_Y,
+                        MIN_Y),
+                original);
         Grid minimum = new Grid(5, MIN_Y, true);
         minimum.water[minimum.center()] = false;
         unchanged(minimum.refine(dry(MIN_Y), true, true), dry(MIN_Y));
@@ -181,15 +239,18 @@ class InlandWaterRefinementTest {
         grid.water[grid.index(2, 2)] = false;
         grid.water[grid.index(2, 3)] = false;
         grid.y[grid.index(4, 4)] = 64;
-        boolean[] bounds = grid.inBounds.clone(), available = grid.available.clone(), known = grid.known.clone();
+        boolean[] bounds = grid.inBounds.clone(),
+                available = grid.available.clone(),
+                known = grid.known.clone();
         boolean[] ocean = grid.ocean.clone(), water = grid.water.clone();
         int[] y = grid.y.clone();
         var ascending = decisions(grid, false);
         assertArrayEquals(ascending, decisions(grid, true));
         assertEquals(dry(63), ascending[grid.index(2, 2)]);
         assertEquals(dry(63), ascending[grid.index(2, 3)]);
-        assertEquals(new InlandWaterRefinement.Column(WaterBodyKind.NONE, 64, MIN_Y, 63),
-            ascending[grid.index(4, 4)]);
+        assertEquals(
+                new InlandWaterRefinement.Column(WaterBodyKind.NONE, 64, MIN_Y, 63),
+                ascending[grid.index(4, 4)]);
         assertArrayEquals(bounds, grid.inBounds);
         assertArrayEquals(available, grid.available);
         assertArrayEquals(known, grid.known);
@@ -215,7 +276,8 @@ class InlandWaterRefinementTest {
         int end = reverse ? -1 : grid.y.length;
         for (int i = start; i != end; i += reverse ? -1 : 1) {
             var original = grid.water[i] ? wet(grid.y[i], grid.y[i] - 1) : dry(grid.y[i]);
-            result[i] = grid.refineAt(i / grid.stride, i % grid.stride, original, true, true).column();
+            result[i] =
+                    grid.refineAt(i / grid.stride, i % grid.stride, original, true, true).column();
         }
         return result;
     }
@@ -228,7 +290,8 @@ class InlandWaterRefinementTest {
         return new InlandWaterRefinement.Column(WaterBodyKind.NONE, y, MIN_Y, y);
     }
 
-    private static void unchanged(InlandWaterRefinement.Result result, InlandWaterRefinement.Column original) {
+    private static void unchanged(
+            InlandWaterRefinement.Result result, InlandWaterRefinement.Column original) {
         assertEquals(original, result.column());
         assertEquals(InlandWaterRefinement.Change.NONE, result.change());
     }
@@ -253,17 +316,40 @@ class InlandWaterRefinementTest {
             Arrays.fill(y, head);
         }
 
-        int index(int x, int z) { return x * stride + z; }
-        int center() { return index(stride / 2, stride / 2); }
+        int index(int x, int z) {
+            return x * stride + z;
+        }
 
-        InlandWaterRefinement.Result refine(InlandWaterRefinement.Column current, boolean suppression, boolean infill) {
+        int center() {
+            return index(stride / 2, stride / 2);
+        }
+
+        InlandWaterRefinement.Result refine(
+                InlandWaterRefinement.Column current, boolean suppression, boolean infill) {
             return refineAt(stride / 2, stride / 2, current, suppression, infill);
         }
 
-        InlandWaterRefinement.Result refineAt(int x, int z, InlandWaterRefinement.Column current,
-            boolean suppression, boolean infill) {
-            return InlandWaterRefinement.refine(inBounds, available, known, y, ocean, water,
-                stride, x, z, current, suppression, infill, MIN_Y, MAX_Y);
+        InlandWaterRefinement.Result refineAt(
+                int x,
+                int z,
+                InlandWaterRefinement.Column current,
+                boolean suppression,
+                boolean infill) {
+            return InlandWaterRefinement.refine(
+                    inBounds,
+                    available,
+                    known,
+                    y,
+                    ocean,
+                    water,
+                    stride,
+                    x,
+                    z,
+                    current,
+                    suppression,
+                    infill,
+                    MIN_Y,
+                    MAX_Y);
         }
 
         Grid window(int startX, int startZ, int size) {

@@ -13,12 +13,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Optional;
+
 import net.minecraft.SharedConstants;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
@@ -29,9 +24,16 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.levelgen.DensityFunction;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+
 /** Cold-process checks cannot inherit a registry bootstrap from another test class. */
 public final class PreviewBootstrapProcess {
-    private PreviewBootstrapProcess() { }
+    private PreviewBootstrapProcess() {}
 
     public static void main(String[] arguments) throws Exception {
         String mode = arguments[0];
@@ -45,7 +47,9 @@ public final class PreviewBootstrapProcess {
         try (SourceInputInventory inventory = SourceInputInventory.start("cold-preview-parity")) {
             ArcticTerrainFixture.install(runtime);
             result.add("columns", columns());
-            if (mode.equals("biomes")) verifyBiomes(result);
+            if (mode.equals("biomes")) {
+                verifyBiomes(result);
+            }
             var field = Bootstrap.class.getDeclaredField("isBootstrapped");
             field.setAccessible(true);
             result.addProperty("registriesBootstrapped", field.getBoolean(null));
@@ -73,16 +77,26 @@ public final class PreviewBootstrapProcess {
             int x = point[0], z = point[1];
             var view = TerrainService.chunkViewAt(x, z);
             int bed = view.effectiveSolidTopY(x, z);
-            var trace = EarthSamplingFacade.replayTerrainSample(x, z, EarthSamplingFacade.LocalTileCaches.hotPathCaches());
+            var trace =
+                    EarthSamplingFacade.replayTerrainSample(
+                            x, z, EarthSamplingFacade.LocalTileCaches.hotPathCaches());
             JsonObject row = new JsonObject();
             row.addProperty("x", x);
             row.addProperty("z", z);
             row.addProperty("terrainY", view.terrainY(x, z));
             row.addProperty("bed", bed);
             row.addProperty("ocean", view.oceanAt(x, z));
-            row.addProperty("waterSurface", MappedWaterPolicy.mappedWaterSurfaceY(bed, 63, view.oceanAt(x, z), false, 0));
-            row.addProperty("densityAtBed", TerrainService.envelopeDensityAtXYZ(new DensityFunction.SinglePointContext(x, bed, z)));
-            row.addProperty("densityAboveBed", TerrainService.envelopeDensityAtXYZ(new DensityFunction.SinglePointContext(x, bed + 1, z)));
+            row.addProperty(
+                    "waterSurface",
+                    MappedWaterPolicy.mappedWaterSurfaceY(bed, 63, view.oceanAt(x, z), false, 0));
+            row.addProperty(
+                    "densityAtBed",
+                    TerrainService.envelopeDensityAtXYZ(
+                            new DensityFunction.SinglePointContext(x, bed, z)));
+            row.addProperty(
+                    "densityAboveBed",
+                    TerrainService.envelopeDensityAtXYZ(
+                            new DensityFunction.SinglePointContext(x, bed + 1, z)));
             row.addProperty("meters", trace.effectiveMeters());
             row.addProperty("reason", trace.configuredOverride().reason());
             row.addProperty("sourceZoom", trace.configuredOverride().sourceZoom());
@@ -92,15 +106,29 @@ public final class PreviewBootstrapProcess {
     }
 
     private static void verifyBiomes(JsonObject result) {
-        EarthGenerationProfile profile = EarthGenerationProfile.CODEC.codec().parse(JsonOps.INSTANCE,
-            JsonParser.parseString("{\"zoom\":8,\"inland_water\":{\"enabled\":false}}")).getOrThrow();
+        EarthGenerationProfile profile =
+                EarthGenerationProfile.CODEC
+                        .codec()
+                        .parse(
+                                JsonOps.INSTANCE,
+                                JsonParser.parseString(
+                                        "{\"zoom\":8,\"inland_water\":{\"enabled\":false}}"))
+                        .getOrThrow();
         PreviewBiomes biomes = PreviewBiomes.load(profile, BiomeIntegrationMode.VANILLA);
         result.addProperty("biome", biomes.idAt(0, 0));
         result.add("biomeIdentity", biomes.identity());
-        HolderGetter<Biome> missing = new HolderGetter<>() {
-            @Override public Optional<Holder.Reference<Biome>> get(ResourceKey<Biome> key) { return Optional.empty(); }
-            @Override public Optional<HolderSet.Named<Biome>> get(TagKey<Biome> key) { return Optional.empty(); }
-        };
+        HolderGetter<Biome> missing =
+                new HolderGetter<>() {
+                    @Override
+                    public Optional<Holder.Reference<Biome>> get(ResourceKey<Biome> key) {
+                        return Optional.empty();
+                    }
+
+                    @Override
+                    public Optional<HolderSet.Named<Biome>> get(TagKey<Biome> key) {
+                        return Optional.empty();
+                    }
+                };
         try {
             new EcoregionBiomeSource(missing, profile, BiomeIntegrationMode.VANILLA);
             throw new AssertionError("A missing biome registry must not produce a surface preview");
@@ -115,7 +143,9 @@ public final class PreviewBootstrapProcess {
             JsonObject record = element.getAsJsonObject();
             JsonObject row = new JsonObject();
             for (String key : List.of("dataset", "zoom", "resource", "x", "y", "versions")) {
-                if (record.has(key)) row.add(key, record.get(key).deepCopy());
+                if (record.has(key)) {
+                    row.add(key, record.get(key).deepCopy());
+                }
             }
             rows.add(row);
         }

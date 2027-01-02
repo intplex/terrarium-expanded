@@ -1,9 +1,10 @@
 package com.github.intplex.earth.terrain;
 
-import com.github.intplex.earth.EarthGenConfig;
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import com.github.intplex.earth.EarthGenConfig;
+
+import org.junit.jupiter.api.Test;
 
 class TerrariumSeamPatchTest {
     @Test

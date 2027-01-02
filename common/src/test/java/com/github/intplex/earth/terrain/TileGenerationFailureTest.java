@@ -1,11 +1,18 @@
 package com.github.intplex.earth.terrain;
 
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 import net.minecraft.server.level.ChunkResult;
+
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 class TileGenerationFailureTest {
     @Test
@@ -26,20 +33,28 @@ class TileGenerationFailureTest {
     @Test
     void doesNotSearchArbitraryCauses() {
         var unavailable = new TileUnavailableException("tile unavailable");
-        assertNull(TileGenerationFailure.fromException(new IllegalStateException("unrelated failure", unavailable)));
-        assertNull(TileGenerationFailure.fromException(new RuntimeException() {
-            @Override public Throwable getCause() {
-                throw new AssertionError("must not inspect an unrelated exception's cause");
-            }
-        }));
+        assertNull(
+                TileGenerationFailure.fromException(
+                        new IllegalStateException("unrelated failure", unavailable)));
+        assertNull(
+                TileGenerationFailure.fromException(
+                        new RuntimeException() {
+                            @Override
+                            public Throwable getCause() {
+                                throw new AssertionError(
+                                        "must not inspect an unrelated exception's cause");
+                            }
+                        }));
     }
 
     @Test
     void vanillaFailedResultKeepsTypedDataWhenMapped() {
         var failure = new TileGenerationFailure(new TileUnavailableException("tile unavailable"));
-        ChunkResult<Integer> result = failure.<String>result().map(value -> {
-            throw new AssertionError("mapping must not run on a failed chunk");
-        });
+        ChunkResult<Integer> result =
+                failure.<String>result()
+                        .map(value -> {
+                            throw new AssertionError("mapping must not run on a failed chunk");
+                        });
         assertInstanceOf(ChunkResult.Fail.class, result);
         assertFalse(result.isSuccess());
         assertSame(failure, TileGenerationFailure.fromResult(result));
@@ -48,7 +63,9 @@ class TileGenerationFailureTest {
 
     @Test
     void identicalErrorTextDoesNotIdentifyATileFailure() {
-        var failure = new TileGenerationFailure(new TileUnavailableException("Terrarium tile unavailable: test"));
+        var failure =
+                new TileGenerationFailure(
+                        new TileUnavailableException("Terrarium tile unavailable: test"));
         assertNull(TileGenerationFailure.fromResult(ChunkResult.error(failure.get())));
         assertNull(TileGenerationFailure.fromResult(ChunkResult.of("chunk")));
         assertNull(TileGenerationFailure.fromResult(null));

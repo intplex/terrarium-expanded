@@ -1,12 +1,14 @@
 package com.github.intplex.earth.terrain;
 
-import java.util.concurrent.CompletionException;
-import java.util.function.Supplier;
 import net.minecraft.ReportedException;
 import net.minecraft.server.level.ChunkResult;
 
+import java.util.concurrent.CompletionException;
+import java.util.function.Supplier;
+
 /** Typed error data carried by vanilla ChunkResult.Fail, including through map(). */
-public record TileGenerationFailure(TileUnavailableException exception) implements Supplier<String> {
+public record TileGenerationFailure(TileUnavailableException exception)
+        implements Supplier<String> {
     @Override
     public String get() {
         return exception.getMessage();
@@ -17,8 +19,10 @@ public record TileGenerationFailure(TileUnavailableException exception) implemen
     }
 
     public static TileGenerationFailure fromResult(ChunkResult<?> result) {
-        return result instanceof ChunkResult.Fail<?> failed && failed.error() instanceof TileGenerationFailure failure
-            ? failure : null;
+        return result instanceof ChunkResult.Fail<?> failed
+                        && failed.error() instanceof TileGenerationFailure failure
+                ? failure
+                : null;
     }
 
     public static TileGenerationFailure fromException(Throwable failure) {
@@ -30,6 +34,8 @@ public record TileGenerationFailure(TileUnavailableException exception) implemen
         if (failure instanceof ReportedException reported) {
             failure = reported.getReport().getException();
         }
-        return failure instanceof TileUnavailableException unavailable ? new TileGenerationFailure(unavailable) : null;
+        return failure instanceof TileUnavailableException unavailable
+                ? new TileGenerationFailure(unavailable)
+                : null;
     }
 }

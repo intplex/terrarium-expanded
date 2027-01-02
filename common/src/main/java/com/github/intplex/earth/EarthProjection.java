@@ -4,8 +4,8 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 
 /**
- * Immutable, thread-safe geographic mapping for one Earth source's configured zoom.
- * All operations are pure and remain usable without an active server or tile services.
+ * Immutable, thread-safe geographic mapping for one Earth source's configured zoom. All operations
+ * are pure and remain usable without an active server or tile services.
  */
 public final class EarthProjection {
     private final int zoom;
@@ -22,7 +22,9 @@ public final class EarthProjection {
         return zoom;
     }
 
-    /** Width and depth of the Earth map in blocks; valid block coordinates are [-span/2, span/2). */
+    /**
+     * Width and depth of the Earth map in blocks; valid block coordinates are [-span/2, span/2).
+     */
     public int blockSpan() {
         return span;
     }
@@ -30,17 +32,17 @@ public final class EarthProjection {
     /** Converts an integer block origin; X increases east and Z increases south. */
     public Optional<GeoCoordinates> blockToGeo(int blockX, int blockZ) {
         return EarthGenConfig.blockToGeo(blockX, blockZ, zoom)
-            .map(point -> new GeoCoordinates(point.latitude(), point.longitude()));
+                .map(point -> new GeoCoordinates(point.latitude(), point.longitude()));
     }
 
     /**
-     * Converts degrees to the containing block using flooring and world-edge clamping.
-     * Exact origins returned by blockToGeo round-trip to the same block. Invalid or
-     * non-finite geographic inputs return empty.
+     * Converts degrees to the containing block using flooring and world-edge clamping. Exact
+     * origins returned by blockToGeo round-trip to the same block. Invalid or non-finite geographic
+     * inputs return empty.
      */
     public Optional<BlockCoordinates> geoToBlock(double latitude, double longitude) {
         return EarthGenConfig.geoToBlock(latitude, longitude, zoom)
-            .map(point -> new BlockCoordinates(point.x(), point.z()));
+                .map(point -> new BlockCoordinates(point.x(), point.z()));
     }
 
     /** Returns the exact geographic edges of a fully in-bounds 16 by 16 block chunk. */
@@ -51,13 +53,15 @@ public final class EarthProjection {
     }
 
     /**
-     * Geographic bounds of a half-open block rectangle. Maximum coordinates are
-     * outer edges, not the last included blocks, and may equal the world extent.
-     * Empty/reversed extents throw; rectangles outside Earth return empty.
+     * Geographic bounds of a half-open block rectangle. Maximum coordinates are outer edges, not
+     * the last included blocks, and may equal the world extent. Empty/reversed extents throw;
+     * rectangles outside Earth return empty.
      */
-    public Optional<GeoBounds> blockBounds(int minBlockX, int minBlockZ, int maxBlockXExclusive, int maxBlockZExclusive) {
+    public Optional<GeoBounds> blockBounds(
+            int minBlockX, int minBlockZ, int maxBlockXExclusive, int maxBlockZExclusive) {
         if (minBlockX >= maxBlockXExclusive || minBlockZ >= maxBlockZExclusive) {
-            throw new IllegalArgumentException("Block rectangle must have positive width and depth");
+            throw new IllegalArgumentException(
+                    "Block rectangle must have positive width and depth");
         }
         return bounds(minBlockX, minBlockZ, maxBlockXExclusive, maxBlockZExclusive);
     }
@@ -68,16 +72,19 @@ public final class EarthProjection {
         }
         var northWest = EarthGenConfig.blockBoundaryToGeo(westX, northZ, zoom);
         var southEast = EarthGenConfig.blockBoundaryToGeo(eastX, southZ, zoom);
-        return Optional.of(new GeoBounds(
-            northWest.longitude(), southEast.latitude(), southEast.longitude(), northWest.latitude()
-        ));
+        return Optional.of(
+                new GeoBounds(
+                        northWest.longitude(),
+                        southEast.latitude(),
+                        southEast.longitude(),
+                        northWest.latitude()));
     }
 
     /** Geographic bounds plus spherical horizontal dimensions and area for a block rectangle. */
     public Optional<EarthGeometry.FootprintMetrics> blockFootprint(
-        int minBlockX, int minBlockZ, int maxBlockXExclusive, int maxBlockZExclusive
-    ) {
-        return blockBounds(minBlockX, minBlockZ, maxBlockXExclusive, maxBlockZExclusive).flatMap(EarthGeometry::measure);
+            int minBlockX, int minBlockZ, int maxBlockXExclusive, int maxBlockZExclusive) {
+        return blockBounds(minBlockX, minBlockZ, maxBlockXExclusive, maxBlockZExclusive)
+                .flatMap(EarthGeometry::measure);
     }
 
     /** Spherical horizontal footprint measurements for one Minecraft chunk. */
@@ -86,8 +93,8 @@ public final class EarthProjection {
     }
 
     /**
-     * Local horizontal ground meters per block at a geographic position. Latitude
-     * affects scale; longitude is validated but does not. This is not vertical scale.
+     * Local horizontal ground meters per block at a geographic position. Latitude affects scale;
+     * longitude is validated but does not. This is not vertical scale.
      */
     public OptionalDouble metersPerBlockAtGeo(double latitude, double longitude) {
         return EarthGeometry.metersPerPixel(latitude, longitude, zoom, EarthGenConfig.TILE_SIZE);
@@ -104,7 +111,8 @@ public final class EarthProjection {
     }
 
     /** Direct geographic-to-XYZ projection without Minecraft block quantization. */
-    public Optional<WebMercatorTilePosition> geoToTile(double latitude, double longitude, int tileZoom) {
+    public Optional<WebMercatorTilePosition> geoToTile(
+            double latitude, double longitude, int tileZoom) {
         return EarthGeometry.geoToTile(latitude, longitude, tileZoom, span);
     }
 
@@ -114,10 +122,10 @@ public final class EarthProjection {
     }
 
     /**
-     * Projects one block origin to a standard XYZ tile and normalized offsets within
-     * that tile. The dataset zoom (0 through 30) is independent of the Earth zoom.
-     * This does not enumerate all tiles intersecting a chunk or describe Terrarium's
-     * internal grouped ecoregion tiles. No data is fetched.
+     * Projects one block origin to a standard XYZ tile and normalized offsets within that tile. The
+     * dataset zoom (0 through 30) is independent of the Earth zoom. This does not enumerate all
+     * tiles intersecting a chunk or describe Terrarium's internal grouped ecoregion tiles. No data
+     * is fetched.
      */
     public Optional<WebMercatorTilePosition> projectToTile(int blockX, int blockZ, int tileZoom) {
         if (tileZoom < 0 || tileZoom > 30) {
@@ -130,9 +138,9 @@ public final class EarthProjection {
         double tilePositionY = Math.scalb((blockZ + (double) halfSpan) / span, tileZoom);
         int tileX = (int) Math.floor(tilePositionX);
         int tileY = (int) Math.floor(tilePositionY);
-        return Optional.of(new WebMercatorTilePosition(
-            tileZoom, tileX, tileY, tilePositionX - tileX, tilePositionY - tileY
-        ));
+        return Optional.of(
+                new WebMercatorTilePosition(
+                        tileZoom, tileX, tileY, tilePositionX - tileX, tilePositionY - tileY));
     }
 
     boolean containsBlock(int blockX, int blockZ) {
@@ -140,21 +148,21 @@ public final class EarthProjection {
     }
 
     /** Latitude and longitude in degrees. */
-    public record GeoCoordinates(double latitude, double longitude) {
-    }
+    public record GeoCoordinates(double latitude, double longitude) {}
 
     /** Horizontal Minecraft coordinates in blocks. */
-    public record BlockCoordinates(int x, int z) {
-    }
+    public record BlockCoordinates(int x, int z) {}
 
     /** Geographic bounding edges in degrees, without antimeridian wrapping. */
-    public record GeoBounds(double westLongitude, double southLatitude, double eastLongitude, double northLatitude) {
-    }
+    public record GeoBounds(
+            double westLongitude,
+            double southLatitude,
+            double eastLongitude,
+            double northLatitude) {}
 
     /**
-     * Standard XYZ tile address; tile Y increases southward. Offsets u and v are in
-     * [0, 1). For an image dimension n, the corresponding pixel is floor(offset * n).
+     * Standard XYZ tile address; tile Y increases southward. Offsets u and v are in [0, 1). For an
+     * image dimension n, the corresponding pixel is floor(offset * n).
      */
-    public record WebMercatorTilePosition(int zoom, int tileX, int tileY, double u, double v) {
-    }
+    public record WebMercatorTilePosition(int zoom, int tileX, int tileY, double u, double v) {}
 }

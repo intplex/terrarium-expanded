@@ -5,29 +5,43 @@ import java.util.Objects;
 
 /** Optional isolated-column heuristics; this is not an authoritative DEM repair. */
 final class TerrainColumnRefinement {
-    private TerrainColumnRefinement() {
-    }
+    private TerrainColumnRefinement() {}
 
     /**
-     * Read one immutable post-legacy-cleanup DEM neighborhood. No source arrays
-     * are changed, and callers must not feed earlier decisions into later ones.
-     * Raw water marks protect one-block freshwater shelves and support isolated
-     * ocean-hole correction. Larger peak checks depend on the observed DEM.
+     * Read one immutable post-legacy-cleanup DEM neighborhood. No source arrays are changed, and
+     * callers must not feed earlier decisions into later ones. Raw water marks protect one-block
+     * freshwater shelves and support isolated ocean-hole correction. Larger peak checks depend on
+     * the observed DEM.
      */
     static Result refine(
-        boolean[] inBounds, int[] terrainY, boolean[] sourceOcean,
-        boolean[] waterKnown, boolean[] rawWater,
-        int stride, int centerX, int centerZ, Column current,
-        boolean enabled, int seaLevel, int minY, int maxYExclusive
-    ) {
+            boolean[] inBounds,
+            int[] terrainY,
+            boolean[] sourceOcean,
+            boolean[] waterKnown,
+            boolean[] rawWater,
+            int stride,
+            int centerX,
+            int centerZ,
+            Column current,
+            boolean enabled,
+            int seaLevel,
+            int minY,
+            int maxYExclusive) {
         Objects.requireNonNull(current, "current");
         Result unchanged = new Result(current, Change.NONE);
         if (!enabled) {
             return unchanged;
         }
-        boolean layoutValid = validLayout(
-            inBounds, terrainY, sourceOcean, waterKnown, rawWater, stride, centerX, centerZ
-        );
+        boolean layoutValid =
+                validLayout(
+                        inBounds,
+                        terrainY,
+                        sourceOcean,
+                        waterKnown,
+                        rawWater,
+                        stride,
+                        centerX,
+                        centerZ);
         if (!layoutValid) {
             return unchanged;
         }
@@ -41,11 +55,13 @@ final class TerrainColumnRefinement {
         // Do not reconstruct a previously clipped column from an older plane.
         boolean matchesTerrainPlane = current.terrainY() == terrainY[center];
         boolean matchesOceanPlane = current.ocean() == sourceOcean[center];
-        boolean currentColumnMatchesSource = inBounds[center] && matchesTerrainPlane && matchesOceanPlane;
+        boolean currentColumnMatchesSource =
+                inBounds[center] && matchesTerrainPlane && matchesOceanPlane;
         if (!currentColumnMatchesSource) {
             return unchanged;
         }
-        if (current.ocean() && (!waterKnown[center] || !rawWater[center] || current.terrainY() >= seaLevel)) {
+        if (current.ocean()
+                && (!waterKnown[center] || !rawWater[center] || current.terrainY() >= seaLevel)) {
             return unchanged;
         }
 
@@ -67,25 +83,40 @@ final class TerrainColumnRefinement {
                 neighborMax = Math.max(neighborMax, terrainY[index]);
                 touchesRawWater |= rawWater[index];
                 if (sourceOcean[index]) {
-                    if (current.ocean()) return unchanged; // An ocean-connected cell cannot be an isolated hole.
+                    if (current.ocean()) {
+                        return unchanged;
+                    } // An ocean-connected cell cannot be an isolated hole.
                     oceanNeighbors++;
                 }
             }
         }
         if (!current.ocean()) {
-            int componentCapY = TerrainComponentRefinement.capHeight(
-                inBounds, terrainY, sourceOcean, waterKnown, rawWater, stride, centerX, centerZ,
-                current.terrainY(), minY, maxYExclusive
-            );
+            int componentCapY =
+                    TerrainComponentRefinement.capHeight(
+                            inBounds,
+                            terrainY,
+                            sourceOcean,
+                            waterKnown,
+                            rawWater,
+                            stride,
+                            centerX,
+                            centerZ,
+                            current.terrainY(),
+                            minY,
+                            maxYExclusive);
             boolean componentPeakLowered = componentCapY < current.terrainY();
             if (componentPeakLowered) {
                 boolean isolatedColumnCap = componentCapY == neighborMax;
-                Change change = isolatedColumnCap
-                    ? Change.POSITIVE_OUTLIER_LOWERED : Change.COMPONENT_OUTLIER_LOWERED;
+                Change change =
+                        isolatedColumnCap
+                                ? Change.POSITIVE_OUTLIER_LOWERED
+                                : Change.COMPONENT_OUTLIER_LOWERED;
                 return new Result(new Column(componentCapY, false), change);
             }
             long rise = (long) current.terrainY() - neighborMax;
-            if (rise <= 0) return unchanged;
+            if (rise <= 0) {
+                return unchanged;
+            }
             Arrays.sort(neighbors);
             long relief = (long) neighborMax - neighbors[0];
             long middleSixRelief = (long) neighbors[6] - neighbors[1];
@@ -106,8 +137,10 @@ final class TerrainColumnRefinement {
                 }
             }
             boolean tallIsolatedPeak = rise >= 4;
-            boolean stableLandSupportDespiteLowOutliers = oceanNeighbors == 0 && neighborsNearMaximum >= 6;
-            boolean robustSingletonSupport = tallIsolatedPeak && stableLandSupportDespiteLowOutliers;
+            boolean stableLandSupportDespiteLowOutliers =
+                    oceanNeighbors == 0 && neighborsNearMaximum >= 6;
+            boolean robustSingletonSupport =
+                    tallIsolatedPeak && stableLandSupportDespiteLowOutliers;
             if (existingOutlierSupport || robustSingletonSupport) {
                 // The highest observed neighbor anchors the cap. The trimmed
                 // middle detects support; it does not authorize a lower cap.
@@ -117,27 +150,39 @@ final class TerrainColumnRefinement {
             Arrays.sort(neighbors);
             int neighborMin = neighbors[0];
             long middleSixRelief = (long) neighbors[6] - neighbors[1];
-            boolean deepDipInStableNeighborhood = (long) current.terrainY() + 4 < neighborMin
-                && middleSixRelief <= 2;
+            boolean deepDipInStableNeighborhood =
+                    (long) current.terrainY() + 4 < neighborMin && middleSixRelief <= 2;
             if (neighborMin < seaLevel || !deepDipInStableNeighborhood) {
                 return unchanged;
             }
-            boolean hasLandEnclosure = neighborMin > seaLevel || hasSeaLevelLandEnclosure(
-                inBounds, sourceOcean, stride, centerX, centerZ, neighbors, seaLevel
-            );
+            boolean hasLandEnclosure =
+                    neighborMin > seaLevel
+                            || hasSeaLevelLandEnclosure(
+                                    inBounds,
+                                    sourceOcean,
+                                    stride,
+                                    centerX,
+                                    centerZ,
+                                    neighbors,
+                                    seaLevel);
             if (hasLandEnclosure) {
                 // Never raise above any observed neighbor. Only accepted ocean
                 // classification changes; raw source provenance remains raw.
-                return new Result(new Column(neighborMin, false), Change.ISOLATED_OCEAN_HOLE_RAISED);
+                return new Result(
+                        new Column(neighborMin, false), Change.ISOLATED_OCEAN_HOLE_RAISED);
             }
         }
         return unchanged;
     }
 
     private static boolean hasSeaLevelLandEnclosure(
-        boolean[] inBounds, boolean[] sourceOcean, int stride, int x, int z,
-        int[] neighbors, int seaLevel
-    ) {
+            boolean[] inBounds,
+            boolean[] sourceOcean,
+            int stride,
+            int x,
+            int z,
+            int[] neighbors,
+            int seaLevel) {
         int aboveSea = 0;
         for (int height : neighbors) {
             if (height > seaLevel) {
@@ -171,9 +216,14 @@ final class TerrainColumnRefinement {
     }
 
     private static boolean validLayout(
-        boolean[] inBounds, int[] terrainY, boolean[] ocean,
-        boolean[] known, boolean[] water, int stride, int x, int z
-    ) {
+            boolean[] inBounds,
+            int[] terrainY,
+            boolean[] ocean,
+            boolean[] known,
+            boolean[] water,
+            int stride,
+            int x,
+            int z) {
         boolean missingTerrainPlane = inBounds == null || terrainY == null || ocean == null;
         boolean missingWaterPlane = known == null || water == null;
         if (missingTerrainPlane || missingWaterPlane || stride <= 0) {
@@ -197,8 +247,7 @@ final class TerrainColumnRefinement {
         return y >= minY && y < maxYExclusive;
     }
 
-    record Column(int terrainY, boolean ocean) {
-    }
+    record Column(int terrainY, boolean ocean) {}
 
     record Result(Column column, Change change) {
         boolean changed() {

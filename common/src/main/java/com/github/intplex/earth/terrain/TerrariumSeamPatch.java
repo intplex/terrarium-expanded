@@ -7,8 +7,7 @@ public final class TerrariumSeamPatch {
     private static final int ZOOM12_EDGE_WIDTH = 2;
     private static final int ZOOM11_EDGE_WIDTH = 1;
 
-    private TerrariumSeamPatch() {
-    }
+    private TerrariumSeamPatch() {}
 
     public static int patchedPixelX(int zoom, TileKey tileKey, int pixelX) {
         if (zoom < SEAM_PATCH_MIN_ZOOM) {

@@ -8,6 +8,7 @@ import com.github.intplex.earth.terrain.TerrainServices;
 import com.github.intplex.earth.terrain.TerrariumTileService;
 import com.github.intplex.earth.terrain.TileUnavailableException;
 import com.sun.net.httpserver.HttpServer;
+
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -16,6 +17,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+
 import javax.imageio.ImageIO;
 
 /** Real HTTP/retry/PNG/cache pipeline, with an entirely local tile endpoint. */
@@ -38,25 +40,36 @@ public final class OutageTileFixture implements AutoCloseable {
         }
         byte[] png = encoded.toByteArray();
         endpoint = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        endpoint.createContext("/", exchange -> {
-            requestTimes.add(System.nanoTime());
-            requests.incrementAndGet();
-            byte[] body = unavailable ? new byte[] {0} : png;
-            try (exchange) {
-                exchange.sendResponseHeaders(unavailable ? 503 : 200, body.length);
-                exchange.getResponseBody().write(body);
-            }
-        });
+        endpoint.createContext(
+                "/",
+                exchange -> {
+                    requestTimes.add(System.nanoTime());
+                    requests.incrementAndGet();
+                    byte[] body = unavailable ? new byte[] {0} : png;
+                    try (exchange) {
+                        exchange.sendResponseHeaders(unavailable ? 503 : 200, body.length);
+                        exchange.getResponseBody().write(body);
+                    }
+                });
         endpoint.start();
         String address = "http://127.0.0.1:" + endpoint.getAddress().getPort();
         // Keep the fixture in its own package: NeoForge forbids split packages
         // across the production and test modules. Reflection accesses only the
         // existing service factory and service-override seam.
-        var create = TerrariumTileService.class.getDeclaredMethod("create", Path.class, int.class, String.class);
+        var create =
+                TerrariumTileService.class.getDeclaredMethod(
+                        "create", Path.class, int.class, String.class);
         create.setAccessible(true);
-        tiles = (TerrariumTileService) create.invoke(null, directory, EarthGenConfig.DEFAULT_ZOOM, address);
-        var override = TerrainServices.class.getDeclaredMethod("overrideServicesForTesting",
-            TerrariumTileService.class, TerrariumTileService.class, EcoregionTileService.class, SurfaceWaterTileService.class);
+        tiles =
+                (TerrariumTileService)
+                        create.invoke(null, directory, EarthGenConfig.DEFAULT_ZOOM, address);
+        var override =
+                TerrainServices.class.getDeclaredMethod(
+                        "overrideServicesForTesting",
+                        TerrariumTileService.class,
+                        TerrariumTileService.class,
+                        EcoregionTileService.class,
+                        SurfaceWaterTileService.class);
         override.setAccessible(true);
         override.invoke(null, tiles, null, null, null);
     }
@@ -75,7 +88,8 @@ public final class OutageTileFixture implements AutoCloseable {
             return false;
         }
         for (int attempt = 1; attempt <= 5; attempt++) {
-            long elapsedMillis = (requestTimes.get(attempt) - requestTimes.get(attempt - 1)) / 1_000_000L;
+            long elapsedMillis =
+                    (requestTimes.get(attempt) - requestTimes.get(attempt - 1)) / 1_000_000L;
             if (elapsedMillis < (500L << (attempt - 1)) - 25) {
                 return false;
             }

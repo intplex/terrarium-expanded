@@ -1,16 +1,16 @@
 package com.github.intplex.earth.terrain;
 
-import java.util.Arrays;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.chunk.ChunkAccess;
+
+import java.util.Arrays;
 
 public final class EarthSurfaceRuleGuard {
     private static final ThreadLocal<GuardContext> ACTIVE_CONTEXT = new ThreadLocal<>();
     private static final int UNCOMPUTED = Integer.MIN_VALUE;
     private static final int NO_INTERIOR_AIR = Integer.MIN_VALUE + 1;
 
-    private EarthSurfaceRuleGuard() {
-    }
+    private EarthSurfaceRuleGuard() {}
 
     public static void runForChunk(ChunkAccess chunkAccess, Runnable action) {
         GuardContext previous = ACTIVE_CONTEXT.get();
@@ -26,7 +26,8 @@ public final class EarthSurfaceRuleGuard {
         }
     }
 
-    public static boolean shouldSkipSurfaceRule(ChunkAccess chunkAccess, int blockX, int blockY, int blockZ) {
+    public static boolean shouldSkipSurfaceRule(
+            ChunkAccess chunkAccess, int blockX, int blockY, int blockZ) {
         GuardContext context = ACTIVE_CONTEXT.get();
         if (context == null || context.chunkAccess != chunkAccess) {
             return false;
@@ -39,11 +40,12 @@ public final class EarthSurfaceRuleGuard {
         return highestInteriorAirY != NO_INTERIOR_AIR && blockY < highestInteriorAirY;
     }
 
-    static boolean shouldSkipSurfaceRuleForTesting(int blockY, int solidTopY, int highestInteriorAirY) {
+    static boolean shouldSkipSurfaceRuleForTesting(
+            int blockY, int solidTopY, int highestInteriorAirY) {
         return solidTopY > TerrainService.OUT_OF_BOUNDS_SOLID_TOP_Y
-            && blockY < solidTopY
-            && highestInteriorAirY != NO_INTERIOR_AIR
-            && blockY < highestInteriorAirY;
+                && blockY < solidTopY
+                && highestInteriorAirY != NO_INTERIOR_AIR
+                && blockY < highestInteriorAirY;
     }
 
     static int noInteriorAirForTesting() {
