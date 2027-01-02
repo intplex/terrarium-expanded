@@ -1,0 +1,60 @@
+// Shared Java checks, independent of the Minecraft version and runtime backends.
+repositories {
+    mavenCentral()
+}
+
+spotless {
+    java {
+        target 'common/src/**/*.java', 'fabric/src/**/*.java',
+            'neoforge/src/**/*.java', 'scripts/visualtest/java/**/*.java'
+        googleJavaFormat('2.0.0').aosp().reorderImports(true)
+    }
+}
+
+def javaQuality = tasks.register('javaQuality') {
+    group = 'verification'
+    description = 'Checks Java formatting, style and Error Prone for every enabled source set without launching Minecraft.'
+    dependsOn tasks.named('spotlessCheck')
+}
+
+subprojects {
+    apply plugin: 'checkstyle'
+    apply plugin: 'net.ltgt.errorprone'
+
+    repositories {
+        mavenCentral()
+    }
+
+    dependencies {
+        errorprone 'com.google.errorprone:error_prone_core:2.54.0'
+    }
+
+    checkstyle {
+        toolVersion = '14.6.0'
+        configFile = rootProject.file('config/checkstyle/checkstyle.xml')
+        maxWarnings = 0
+    }
+
+    tasks.withType(Checkstyle).configureEach {
+        reports {
+            xml.required = true
+            html.required = true
+        }
+    }
+
+    // The plugin enables Error Prone on all source-set compilers, including test
+    // and tool source sets registered later by the platform build scripts.
+    tasks.withType(JavaCompile).configureEach {
+        options.errorprone.disableWarningsInGeneratedCode = true
+    }
+
+    def styleTasks = tasks.withType(Checkstyle)
+    def compileTasks = tasks.withType(JavaCompile)
+    javaQuality.configure {
+        dependsOn styleTasks, compileTasks
+    }
+}
+
+tasks.named('check') {
+    dependsOn javaQuality
+}

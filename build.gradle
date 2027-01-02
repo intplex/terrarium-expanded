@@ -3,6 +3,8 @@ plugins {
     id 'dev.architectury.loom' version '1.14-SNAPSHOT' apply false
     id 'architectury-plugin' version '3.4-SNAPSHOT'
     id 'com.github.johnrengelman.shadow' version '8.1.1' apply false
+    id 'com.diffplug.spotless' version '8.12.0'
+    id 'net.ltgt.errorprone' version '5.2.0' apply false
 }
 
 architectury {
@@ -23,6 +25,8 @@ tasks.register('serverEarthDatapack', Zip) {
         }
     }
 }
+
+apply from: rootProject.file('gradle/java-quality.gradle')
 
 tasks.named('assemble') { dependsOn tasks.named('serverEarthDatapack') }
 tasks.named('check') { dependsOn ':common:test' }

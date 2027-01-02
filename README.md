@@ -16,6 +16,9 @@ Contributors can inspect production terrain without running Minecraft using the
 **[visual testing pipeline](documentation/visualtest/README.md)**, then verify
 selected locations on a headless Minecraft 1.21.1 server.
 
+Java contributors should follow the **[Java quality guide](documentation/JAVA_QUALITY.md)**
+for formatting, minimal style checks and Error Prone bug detection through Gradle.
+
 > [!IMPORTANT]
 > **Requirements**
 > - Minecraft `1.21.1`
