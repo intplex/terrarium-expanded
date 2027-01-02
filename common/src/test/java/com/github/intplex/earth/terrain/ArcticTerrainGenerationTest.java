@@ -193,6 +193,42 @@ class ArcticTerrainGenerationTest {
         }
     }
 
+    @Test
+    void boundedNegativeLandGapRetainsSourceAnchorsAndAgreesAcrossChunkAndReplayQueries() throws Exception {
+        String previous = System.getProperty(TerrainSampleProvenance.ENABLE_PROPERTY);
+        try {
+            System.setProperty(TerrainSampleProvenance.ENABLE_PROPERTY, "true");
+            installOfflineSources();
+            int[] point = ArcticTerrainFixture.negativeGapColumn();
+            int x = point[0], z = point[1];
+            int expected = EarthGenConfig.mapMetersToTerrainY(3248.82421875);
+            assertEquals(132, expected);
+            for (int dz = -3; dz <= 0; dz++) {
+                TerrainChunkView view = TerrainService.chunkViewAt(x, z + dz);
+                assertFalse(view.oceanAt(x, z + dz));
+                assertEquals(expected, view.effectiveSolidTopY(x, z + dz));
+            }
+            var trace = EarthSamplingFacade.replayTerrainSample(x, z, EarthSamplingFacade.LocalTileCaches.hotPathCaches());
+            assertEquals(-33.97265625, trace.rawMeters());
+            assertEquals((3249.4375 + 4 * 3248.46484375) / 5.0, trace.effectiveMeters(), 1e-8);
+            assertEquals("osm-land-elevation-gap", trace.configuredOverride().reason());
+            assertEquals(Integer.valueOf(12), trace.configuredOverride().sourceZoom());
+            assertTrue(trace.fallbackPixels().stream().anyMatch(pixel -> pixel.meters() == -30.0));
+            assertTrue(trace.fallbackPixels().stream().anyMatch(pixel -> pixel.zoom() == 10 && pixel.meters() > 0.0));
+            assertTrue(trace.fallbackPixels().stream().anyMatch(pixel -> pixel.zoom() == 12 && pixel.meters() > 0.0));
+            assertTrue(trace.fallbackPixels().stream().allMatch(pixel -> pixel.pngSha256().matches("[0-9a-f]{64}")));
+            assertEquals(132, TerrainService.effectiveSolidTopYAtXZ(x + 1, z),
+                "The real reported neighbouring column already had positive zoom-ten support");
+            TerrainService.clearCaches();
+            for (int dz = 0; dz >= -3; dz--) {
+                assertEquals(expected, TerrainService.effectiveSolidTopYAtXZ(x, z + dz));
+            }
+        } finally {
+            if (previous == null) System.clearProperty(TerrainSampleProvenance.ENABLE_PROPERTY);
+            else System.setProperty(TerrainSampleProvenance.ENABLE_PROPERTY, previous);
+        }
+    }
+
     private void installOfflineSources() throws IOException {
         ArcticTerrainFixture.install(gameDirectory);
     }
