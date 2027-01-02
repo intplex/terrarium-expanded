@@ -1,15 +1,21 @@
 package com.github.intplex.earth.terrain;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import com.github.intplex.earth.EarthGenConfig;
-import java.awt.image.BufferedImage;
+
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import java.awt.image.BufferedImage;
 
 class TerrariumTileTest {
     @Test
     void sampleMetersMatchesTerrariumDecodeFormula() {
-        BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_RGB);
+        BufferedImage image =
+                new BufferedImage(
+                        EarthGenConfig.TILE_SIZE,
+                        EarthGenConfig.TILE_SIZE,
+                        BufferedImage.TYPE_INT_RGB);
         image.setRGB(0, 0, 0x00000000);
         image.setRGB(1, 0, 0x00123456);
         image.setRGB(2, 0, 0x00ABCDEF);
@@ -26,9 +32,14 @@ class TerrariumTileTest {
 
     @Test
     void estimatedBytesUsesPackedRgbStorage() {
-        BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_RGB);
+        BufferedImage image =
+                new BufferedImage(
+                        EarthGenConfig.TILE_SIZE,
+                        EarthGenConfig.TILE_SIZE,
+                        BufferedImage.TYPE_INT_RGB);
         TerrariumTile tile = new TerrariumTile(new TileKey(1, 2), image);
-        assertEquals(EarthGenConfig.TILE_SIZE * EarthGenConfig.TILE_SIZE * 3, tile.estimatedBytes());
+        assertEquals(
+                EarthGenConfig.TILE_SIZE * EarthGenConfig.TILE_SIZE * 3, tile.estimatedBytes());
     }
 
     private static double decodedMeters(int rgb) {

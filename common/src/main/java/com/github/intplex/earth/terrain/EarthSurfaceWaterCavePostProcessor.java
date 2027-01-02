@@ -1,16 +1,18 @@
 package com.github.intplex.earth.terrain;
 
 import it.unimi.dsi.fastutil.ints.IntArrayFIFOQueue;
-import java.util.Arrays;
-import java.util.BitSet;
-import java.util.Objects;
-import java.util.function.IntBinaryOperator;
+
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.Fluids;
+
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.Objects;
+import java.util.function.IntBinaryOperator;
 
 public final class EarthSurfaceWaterCavePostProcessor {
     static final int NO_SURFACE_WATER = MappedWaterPolicy.NO_SURFACE_WATER;
@@ -20,40 +22,33 @@ public final class EarthSurfaceWaterCavePostProcessor {
     private static final int[] NEIGHBOR_Y = {-1, 1, 0, 0, 0, 0};
     private static final int[] NEIGHBOR_Z = {0, 0, 0, 0, -1, 1};
 
-    private EarthSurfaceWaterCavePostProcessor() {
-    }
+    private EarthSurfaceWaterCavePostProcessor() {}
 
     /**
-     * Floods air carved into a surface ocean. Inland water gives priority to
-     * actual cave openings and is handled separately without source flooding.
-     * Ocean propagation follows actual connectivity and is capped by each
-     * column's mapped ocean or terrain surface. Dry terrain roofs restrict
-     * eligible cells without lowering the source head. Existing exposed fluid
-     * fronts are scheduled for normal fluid propagation.
+     * Floods air carved into a surface ocean. Inland water gives priority to actual cave openings
+     * and is handled separately without source flooding. Ocean propagation follows actual
+     * connectivity and is capped by each column's mapped ocean or terrain surface. Dry terrain
+     * roofs restrict eligible cells without lowering the source head. Existing exposed fluid fronts
+     * are scheduled for normal fluid propagation.
      */
     public static int floodOceanConnectedCaves(
-        ChunkAccess chunkAccess,
-        int seaLevel,
-        BlockState surfaceFluid
-    ) {
+            ChunkAccess chunkAccess, int seaLevel, BlockState surfaceFluid) {
         return floodSurfaceConnectedCaves(
-            chunkAccess,
-            surfaceFluid,
-            (blockX, blockZ) -> oceanSurfaceYAt(
-                TerrainService.effectiveSolidTopYAtXZ(blockX, blockZ),
-                seaLevel,
-                TerrainService.isOceanAtXZ(blockX, blockZ)
-            ),
-            TerrainService::effectiveSolidTopYAtXZ
-        );
+                chunkAccess,
+                surfaceFluid,
+                (blockX, blockZ) ->
+                        oceanSurfaceYAt(
+                                TerrainService.effectiveSolidTopYAtXZ(blockX, blockZ),
+                                seaLevel,
+                                TerrainService.isOceanAtXZ(blockX, blockZ)),
+                TerrainService::effectiveSolidTopYAtXZ);
     }
 
     static int floodSurfaceConnectedCaves(
-        ChunkAccess chunkAccess,
-        BlockState surfaceFluid,
-        IntBinaryOperator surfaceWaterYAt,
-        IntBinaryOperator solidTopYAt
-    ) {
+            ChunkAccess chunkAccess,
+            BlockState surfaceFluid,
+            IntBinaryOperator surfaceWaterYAt,
+            IntBinaryOperator solidTopYAt) {
         Objects.requireNonNull(chunkAccess, "chunkAccess");
         Objects.requireNonNull(surfaceFluid, "surfaceFluid");
         Objects.requireNonNull(surfaceWaterYAt, "surfaceWaterYAt");
@@ -104,10 +99,15 @@ public final class EarthSurfaceWaterCavePostProcessor {
         Arrays.fill(waterHeads, NO_SURFACE_WATER);
         BitSet scheduledUpdates = new BitSet(waterHeads.length);
         Fluid surfaceFluidType = surfaceFluid.getFluidState().getType();
-        BoundaryProfiles boundaryProfiles = new BoundaryProfiles(
-            chunkMinX, chunkMinZ, minY, maxY, surfaceWaterYAt, solidTopYAt,
-            surfaceFluidType.isSame(Fluids.WATER)
-        );
+        BoundaryProfiles boundaryProfiles =
+                new BoundaryProfiles(
+                        chunkMinX,
+                        chunkMinZ,
+                        minY,
+                        maxY,
+                        surfaceWaterYAt,
+                        solidTopYAt,
+                        surfaceFluidType.isSame(Fluids.WATER));
         IntArrayFIFOQueue queue = new IntArrayFIFOQueue();
         BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
 
@@ -127,12 +127,10 @@ public final class EarthSurfaceWaterCavePostProcessor {
             }
         }
 
-        Heightmap worldSurfaceHeightmap = chunkAccess.getOrCreateHeightmapUnprimed(
-            Heightmap.Types.WORLD_SURFACE_WG
-        );
-        Heightmap oceanFloorHeightmap = chunkAccess.getOrCreateHeightmapUnprimed(
-            Heightmap.Types.OCEAN_FLOOR_WG
-        );
+        Heightmap worldSurfaceHeightmap =
+                chunkAccess.getOrCreateHeightmapUnprimed(Heightmap.Types.WORLD_SURFACE_WG);
+        Heightmap oceanFloorHeightmap =
+                chunkAccess.getOrCreateHeightmapUnprimed(Heightmap.Types.OCEAN_FLOOR_WG);
         int filledBlocks = 0;
 
         while (queue.size() > 0) {
@@ -154,8 +152,9 @@ public final class EarthSurfaceWaterCavePostProcessor {
                 convertedToSource = true;
                 filledBlocks++;
             }
-            boolean needsFluidUpdate = convertedToSource
-                && (localX == 0 || localX == 15 || localZ == 0 || localZ == 15);
+            boolean needsFluidUpdate =
+                    convertedToSource
+                            && (localX == 0 || localX == 15 || localZ == 0 || localZ == 15);
 
             for (int direction = 0; direction < NEIGHBOR_X.length; direction++) {
                 int neighborX = localX + NEIGHBOR_X[direction];
@@ -164,18 +163,23 @@ public final class EarthSurfaceWaterCavePostProcessor {
                 if (neighborRelativeY < 0 || neighborRelativeY >= floodHeight) {
                     continue;
                 }
-                if (neighborX < 0 || neighborX >= CHUNK_WIDTH || neighborZ < 0 || neighborZ >= CHUNK_WIDTH) {
+                if (neighborX < 0
+                        || neighborX >= CHUNK_WIDTH
+                        || neighborZ < 0
+                        || neighborZ >= CHUNK_WIDTH) {
                     // Only mapped source profiles are read outside the owned
                     // chunk. CARVERS does not guarantee carved neighbor data.
-                    boolean boundaryNeedsUpdate = boundaryProfiles.needsFluidUpdate(neighborX, blockY, neighborZ);
+                    boolean boundaryNeedsUpdate =
+                            boundaryProfiles.needsFluidUpdate(neighborX, blockY, neighborZ);
                     needsFluidUpdate |= boundaryNeedsUpdate;
                     continue;
                 }
                 int neighborColumnIndex = columnIndex(neighborX, neighborZ);
                 int neighborCeiling = columnFillCeilings[neighborColumnIndex];
-                int neighborWaterHead = columnWaterSurfaces[neighborColumnIndex] == NO_SURFACE_WATER
-                    ? waterHead
-                    : Math.min(waterHead, neighborCeiling);
+                int neighborWaterHead =
+                        columnWaterSurfaces[neighborColumnIndex] == NO_SURFACE_WATER
+                                ? waterHead
+                                : Math.min(waterHead, neighborCeiling);
                 int neighborY = minY + neighborRelativeY;
                 if (neighborY > neighborCeiling || neighborY > neighborWaterHead) {
                     // The source pass must respect the mapped ceiling. A
@@ -191,17 +195,16 @@ public final class EarthSurfaceWaterCavePostProcessor {
                     continue;
                 }
                 tryReach(
-                    chunkAccess,
-                    surfaceFluidType,
-                    chunkMinX,
-                    chunkMinZ,
-                    minY,
-                    blockIndex(neighborX, neighborRelativeY, neighborZ),
-                    neighborWaterHead,
-                    waterHeads,
-                    queue,
-                    mutablePos
-                );
+                        chunkAccess,
+                        surfaceFluidType,
+                        chunkMinX,
+                        chunkMinZ,
+                        minY,
+                        blockIndex(neighborX, neighborRelativeY, neighborZ),
+                        neighborWaterHead,
+                        waterHeads,
+                        queue,
+                        mutablePos);
             }
             if (needsFluidUpdate && !scheduledUpdates.get(index)) {
                 mutablePos.set(chunkMinX + localX, blockY, chunkMinZ + localZ);
@@ -213,26 +216,21 @@ public final class EarthSurfaceWaterCavePostProcessor {
         return filledBlocks;
     }
 
-    static int oceanSurfaceYAt(
-        int solidTopY,
-        int seaLevel,
-        boolean ocean
-    ) {
+    static int oceanSurfaceYAt(int solidTopY, int seaLevel, boolean ocean) {
         return MappedWaterPolicy.mappedWaterSurfaceY(solidTopY, seaLevel, ocean, false, 0);
     }
 
     private static void tryReach(
-        ChunkAccess chunkAccess,
-        Fluid surfaceFluidType,
-        int chunkMinX,
-        int chunkMinZ,
-        int minY,
-        int index,
-        int waterHead,
-        int[] waterHeads,
-        IntArrayFIFOQueue queue,
-        BlockPos.MutableBlockPos mutablePos
-    ) {
+            ChunkAccess chunkAccess,
+            Fluid surfaceFluidType,
+            int chunkMinX,
+            int chunkMinZ,
+            int minY,
+            int index,
+            int waterHead,
+            int[] waterHeads,
+            IntArrayFIFOQueue queue,
+            BlockPos.MutableBlockPos mutablePos) {
         if (waterHead <= waterHeads[index]) {
             return;
         }
@@ -256,14 +254,10 @@ public final class EarthSurfaceWaterCavePostProcessor {
     }
 
     private static boolean hasPassableFluid(
-        BlockState state,
-        Fluid surfaceFluidType,
-        ChunkAccess chunkAccess,
-        BlockPos pos
-    ) {
+            BlockState state, Fluid surfaceFluidType, ChunkAccess chunkAccess, BlockPos pos) {
         return !state.getFluidState().isEmpty()
-            && state.getFluidState().getType().isSame(surfaceFluidType)
-            && state.getCollisionShape(chunkAccess, pos).isEmpty();
+                && state.getFluidState().getType().isSame(surfaceFluidType)
+                && state.getCollisionShape(chunkAccess, pos).isEmpty();
     }
 
     private static boolean isNonSourceSurfaceFluid(BlockState state, BlockState surfaceFluid) {
@@ -284,14 +278,13 @@ public final class EarthSurfaceWaterCavePostProcessor {
         private final int[] solidTops = new int[CHUNK_WIDTH * 4];
 
         private BoundaryProfiles(
-            int chunkMinX,
-            int chunkMinZ,
-            int minY,
-            int maxY,
-            IntBinaryOperator surfaceWaterYAt,
-            IntBinaryOperator solidTopYAt,
-            boolean mappedBandMatchesFluid
-        ) {
+                int chunkMinX,
+                int chunkMinZ,
+                int minY,
+                int maxY,
+                IntBinaryOperator surfaceWaterYAt,
+                IntBinaryOperator solidTopYAt,
+                boolean mappedBandMatchesFluid) {
             this.chunkMinX = chunkMinX;
             this.chunkMinZ = chunkMinZ;
             this.minY = minY;
@@ -327,7 +320,10 @@ public final class EarthSurfaceWaterCavePostProcessor {
 
             int waterSurface = waterSurfaces[profileIndex];
             int solidTop = solidTops[profileIndex];
-            if (waterSurface < minY || waterSurface >= maxY || solidTop < minY || solidTop >= maxY) {
+            if (waterSurface < minY
+                    || waterSurface >= maxY
+                    || solidTop < minY
+                    || solidTop >= maxY) {
                 return true;
             }
             // The envelope pass guarantees ocean fluid only in this band.

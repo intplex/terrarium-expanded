@@ -4,7 +4,7 @@ public record SurfaceWaterCoverageSettings(double minLatitude, double maxLatitud
     public static final double DEFAULT_MIN_LATITUDE = -60.0;
     public static final double DEFAULT_MAX_LATITUDE = 77.0;
     public static final SurfaceWaterCoverageSettings DEFAULT =
-        new SurfaceWaterCoverageSettings(DEFAULT_MIN_LATITUDE, DEFAULT_MAX_LATITUDE);
+            new SurfaceWaterCoverageSettings(DEFAULT_MIN_LATITUDE, DEFAULT_MAX_LATITUDE);
 
     public boolean intersectsTile(TileKey key, int zoom) {
         double northLatitude = tileRowNorthLatitude(key.y(), zoom);

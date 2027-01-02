@@ -1,6 +1,7 @@
 package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
+
 import java.awt.image.BufferedImage;
 import java.util.HashMap;
 import java.util.Map;
@@ -14,11 +15,15 @@ public final class EcoregionTile implements WeightedCacheValue {
     private final int tileSize;
 
     public EcoregionTile(TileKey key, BufferedImage image) {
-        if (
-            image.getWidth() != EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE ||
-            image.getHeight() != EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE
-        ) {
-            throw new IllegalArgumentException("Unexpected tile dimensions for " + key + ": " + image.getWidth() + "x" + image.getHeight());
+        if (image.getWidth() != EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE
+                || image.getHeight() != EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE) {
+            throw new IllegalArgumentException(
+                    "Unexpected tile dimensions for "
+                            + key
+                            + ": "
+                            + image.getWidth()
+                            + "x"
+                            + image.getHeight());
         }
         this.key = key;
         this.tileSize = image.getWidth();
@@ -89,9 +94,12 @@ public final class EcoregionTile implements WeightedCacheValue {
 
     @Override
     public int estimatedBytes() {
-        int indexBytes = indices8 != null
-            ? indices8.length
-            : (indices16 != null ? indices16.length * Short.BYTES : indices32.length * Integer.BYTES);
+        int indexBytes =
+                indices8 != null
+                        ? indices8.length
+                        : (indices16 != null
+                                ? indices16.length * Short.BYTES
+                                : indices32.length * Integer.BYTES);
         return palette.length * Integer.BYTES + indexBytes;
     }
 }

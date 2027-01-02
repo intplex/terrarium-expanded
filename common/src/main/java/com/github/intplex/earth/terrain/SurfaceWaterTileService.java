@@ -1,6 +1,10 @@
 package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -8,91 +12,94 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
+
 import javax.imageio.ImageIO;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 public final class SurfaceWaterTileService extends AbstractRasterTileService<SurfaceWaterTile> {
     private static final Logger LOGGER = LoggerFactory.getLogger("terrarium_expanded.worldgen");
     static final long APPROX_TILE_BYTES = EarthGenConfig.TILE_SIZE * EarthGenConfig.TILE_SIZE;
-    static final long DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES = RemotePngTileStore.DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES;
-    static final int DEFAULT_MEMORY_CACHE_TTL_SECONDS = TerrariumRuntimeConfig.DEFAULT_TILE_TTL_SECONDS;
-    static final int PREFETCH_RADIUS = TerrariumRuntimeConfig.DEFAULT_SURFACE_WATER_TILE_CONFIG.prefetchRadius();
+    static final long DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES =
+            RemotePngTileStore.DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES;
+    static final int DEFAULT_MEMORY_CACHE_TTL_SECONDS =
+            TerrariumRuntimeConfig.DEFAULT_TILE_TTL_SECONDS;
+    static final int PREFETCH_RADIUS =
+            TerrariumRuntimeConfig.DEFAULT_SURFACE_WATER_TILE_CONFIG.prefetchRadius();
     static final int DEFAULT_IO_THREADS = TerrariumRuntimeConfig.DEFAULT_SHARED_TILE_THREADS;
-    static final String DEFAULT_BASE_URL = "https://storage.googleapis.com/global-surface-water/tiles2021/seasonality";
+    static final String DEFAULT_BASE_URL =
+            "https://storage.googleapis.com/global-surface-water/tiles2021/seasonality";
 
     private final int zoom;
 
     public SurfaceWaterTileService(Config config) {
         super(
-            config.executor(),
-            new RemotePngTileStore<>(
-                new RemotePngTileStore.StoreConfig<>(
-                    config.diskCacheRoot(),
-                    config.executor(),
-                    config.downloader()::fetch,
-                    SurfaceWaterTileService::decodeTile,
-                    key -> RemotePngTileStore.isValidEarthTile(key, config.zoom()),
-                    config.memoryCacheMaxWeightBytes(),
-                    config.memoryCacheTtlSeconds(),
-                    config.prefetchRadius()
-                ),
-                SourceInputObservation.descriptor("surface-water", config.downloader().providerIdentity(), config.zoom())
-            ),
-            config.ownsExecutor()
-        );
+                config.executor(),
+                new RemotePngTileStore<>(
+                        new RemotePngTileStore.StoreConfig<>(
+                                config.diskCacheRoot(),
+                                config.executor(),
+                                config.downloader()::fetch,
+                                SurfaceWaterTileService::decodeTile,
+                                key -> RemotePngTileStore.isValidEarthTile(key, config.zoom()),
+                                config.memoryCacheMaxWeightBytes(),
+                                config.memoryCacheTtlSeconds(),
+                                config.prefetchRadius()),
+                        SourceInputObservation.descriptor(
+                                "surface-water",
+                                config.downloader().providerIdentity(),
+                                config.zoom())),
+                config.ownsExecutor());
         this.zoom = config.zoom();
     }
 
     static SurfaceWaterTileService create(Path gameDir, int zoom) {
         return create(
-            gameDir,
-            zoom,
-            DEFAULT_BASE_URL,
-            TerrariumRuntimeConfig.DEFAULT_SURFACE_WATER_TILE_CONFIG,
-            DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES,
-            DEFAULT_MEMORY_CACHE_TTL_SECONDS,
-            createDefaultExecutor(DEFAULT_IO_THREADS),
-            true
-        );
+                gameDir,
+                zoom,
+                DEFAULT_BASE_URL,
+                TerrariumRuntimeConfig.DEFAULT_SURFACE_WATER_TILE_CONFIG,
+                DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES,
+                DEFAULT_MEMORY_CACHE_TTL_SECONDS,
+                createDefaultExecutor(DEFAULT_IO_THREADS),
+                true);
     }
 
     static SurfaceWaterTileService create(Path gameDir, int zoom, String baseUrl) {
         return create(
-            gameDir,
-            zoom,
-            baseUrl,
-            TerrariumRuntimeConfig.DEFAULT_SURFACE_WATER_TILE_CONFIG,
-            DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES,
-            DEFAULT_MEMORY_CACHE_TTL_SECONDS,
-            createDefaultExecutor(DEFAULT_IO_THREADS),
-            true
-        );
+                gameDir,
+                zoom,
+                baseUrl,
+                TerrariumRuntimeConfig.DEFAULT_SURFACE_WATER_TILE_CONFIG,
+                DEFAULT_MEMORY_CACHE_MAX_WEIGHT_BYTES,
+                DEFAULT_MEMORY_CACHE_TTL_SECONDS,
+                createDefaultExecutor(DEFAULT_IO_THREADS),
+                true);
     }
 
     static SurfaceWaterTileService create(
-        Path gameDir,
-        int zoom,
-        String baseUrl,
-        TerrariumRuntimeConfig.TileLayerConfig tileConfig,
-        long memoryCacheMaxWeightBytes,
-        int memoryCacheTtlSeconds,
-        ExecutorService executor,
-        boolean ownsExecutor
-    ) {
+            Path gameDir,
+            int zoom,
+            String baseUrl,
+            TerrariumRuntimeConfig.TileLayerConfig tileConfig,
+            long memoryCacheMaxWeightBytes,
+            int memoryCacheTtlSeconds,
+            ExecutorService executor,
+            boolean ownsExecutor) {
         int validatedZoom = EarthGenConfig.validateZoom(zoom);
         return new SurfaceWaterTileService(
-            new Config(
-                gameDir.resolve(Path.of("cache", "terrarium_expanded", "surface_water", Integer.toString(validatedZoom))),
-                executor,
-                new HttpTileDownloader(baseUrl, validatedZoom),
-                memoryCacheMaxWeightBytes,
-                memoryCacheTtlSeconds,
-                tileConfig.prefetchRadius(),
-                validatedZoom,
-                ownsExecutor
-            )
-        );
+                new Config(
+                        gameDir.resolve(
+                                Path.of(
+                                        "cache",
+                                        "terrarium_expanded",
+                                        "surface_water",
+                                        Integer.toString(validatedZoom))),
+                        executor,
+                        new HttpTileDownloader(baseUrl, validatedZoom),
+                        memoryCacheMaxWeightBytes,
+                        memoryCacheTtlSeconds,
+                        tileConfig.prefetchRadius(),
+                        validatedZoom,
+                        ownsExecutor));
     }
 
     static SurfaceWaterTileService forTesting(Config config) {
@@ -119,11 +126,13 @@ public final class SurfaceWaterTileService extends AbstractRasterTileService<Sur
         try (ByteArrayInputStream inputStream = new ByteArrayInputStream(bytes)) {
             BufferedImage image = ImageIO.read(inputStream);
             if (image == null) {
-                throw new IllegalStateException("Surface water tile " + key + " was not a valid PNG image");
+                throw new IllegalStateException(
+                        "Surface water tile " + key + " was not a valid PNG image");
             }
             return new SurfaceWaterTile(key, image);
         } catch (IOException exception) {
-            throw new IllegalStateException("Unable to decode surface water tile " + key, exception);
+            throw new IllegalStateException(
+                    "Unable to decode surface water tile " + key, exception);
         }
     }
 
@@ -134,7 +143,8 @@ public final class SurfaceWaterTileService extends AbstractRasterTileService<Sur
     static URI buildTileUri(String baseUrl, TileKey key, int zoom) {
         int validatedZoom = EarthGenConfig.validateZoom(zoom);
         String normalizedBaseUrl = normalizeBaseUrl(baseUrl);
-        return URI.create(normalizedBaseUrl + "/" + validatedZoom + "/" + key.x() + "/" + key.y() + ".png");
+        return URI.create(
+                normalizedBaseUrl + "/" + validatedZoom + "/" + key.x() + "/" + key.y() + ".png");
     }
 
     private static String normalizeBaseUrl(String baseUrl) {
@@ -149,19 +159,18 @@ public final class SurfaceWaterTileService extends AbstractRasterTileService<Sur
     }
 
     record Config(
-        Path diskCacheRoot,
-        ExecutorService executor,
-        TileDownloader downloader,
-        long memoryCacheMaxWeightBytes,
-        int memoryCacheTtlSeconds,
-        int prefetchRadius,
-        int zoom,
-        boolean ownsExecutor
-    ) {
+            Path diskCacheRoot,
+            ExecutorService executor,
+            TileDownloader downloader,
+            long memoryCacheMaxWeightBytes,
+            int memoryCacheTtlSeconds,
+            int prefetchRadius,
+            int zoom,
+            boolean ownsExecutor) {
         Config {
-            diskCacheRoot = Objects.requireNonNull(diskCacheRoot, "diskCacheRoot");
-            executor = Objects.requireNonNull(executor, "executor");
-            downloader = Objects.requireNonNull(downloader, "downloader");
+            Objects.requireNonNull(diskCacheRoot, "diskCacheRoot");
+            Objects.requireNonNull(executor, "executor");
+            Objects.requireNonNull(downloader, "downloader");
             memoryCacheMaxWeightBytes = Math.max(1L, memoryCacheMaxWeightBytes);
             memoryCacheTtlSeconds = Math.max(0, memoryCacheTtlSeconds);
             prefetchRadius = Math.max(0, prefetchRadius);
@@ -169,50 +178,49 @@ public final class SurfaceWaterTileService extends AbstractRasterTileService<Sur
         }
 
         Config(
-            Path diskCacheRoot,
-            ExecutorService executor,
-            TileDownloader downloader,
-            int memoryCacheEntries,
-            int prefetchRadius,
-            int zoom
-        ) {
+                Path diskCacheRoot,
+                ExecutorService executor,
+                TileDownloader downloader,
+                int memoryCacheEntries,
+                int prefetchRadius,
+                int zoom) {
             this(
-                diskCacheRoot,
-                executor,
-                downloader,
-                bytesForEntryCount(memoryCacheEntries),
-                DEFAULT_MEMORY_CACHE_TTL_SECONDS,
-                prefetchRadius,
-                zoom,
-                true
-            );
+                    diskCacheRoot,
+                    executor,
+                    downloader,
+                    bytesForEntryCount(memoryCacheEntries),
+                    DEFAULT_MEMORY_CACHE_TTL_SECONDS,
+                    prefetchRadius,
+                    zoom,
+                    true);
         }
 
         Config(
-            Path diskCacheRoot,
-            ExecutorService executor,
-            TileDownloader downloader,
-            int memoryCacheEntries,
-            int memoryCacheTtlSeconds,
-            int prefetchRadius,
-            int zoom
-        ) {
+                Path diskCacheRoot,
+                ExecutorService executor,
+                TileDownloader downloader,
+                int memoryCacheEntries,
+                int memoryCacheTtlSeconds,
+                int prefetchRadius,
+                int zoom) {
             this(
-                diskCacheRoot,
-                executor,
-                downloader,
-                bytesForEntryCount(memoryCacheEntries),
-                memoryCacheTtlSeconds,
-                prefetchRadius,
-                zoom,
-                true
-            );
+                    diskCacheRoot,
+                    executor,
+                    downloader,
+                    bytesForEntryCount(memoryCacheEntries),
+                    memoryCacheTtlSeconds,
+                    prefetchRadius,
+                    zoom,
+                    true);
         }
     }
 
     interface TileDownloader {
         byte[] fetch(TileKey key) throws IOException;
-        default String providerIdentity() { return "unavailable"; }
+
+        default String providerIdentity() {
+            return "unavailable";
+        }
     }
 
     static final class HttpTileDownloader implements TileDownloader {
@@ -227,11 +235,14 @@ public final class SurfaceWaterTileService extends AbstractRasterTileService<Sur
             int validatedZoom = EarthGenConfig.validateZoom(zoom);
             String normalizedBaseUrl = normalizeBaseUrl(baseUrl);
             this.provider = normalizedBaseUrl;
-            LOGGER.info("[TX-WATER] surface water tile base URL set to {}/{}", normalizedBaseUrl, validatedZoom);
-            this.fetcher = new RemotePngTileStore.HttpTileFetcher(
-                key -> buildTileUri(normalizedBaseUrl, key, validatedZoom),
-                RemotePngTileStore.HttpFetchConfig.defaults()
-            );
+            LOGGER.info(
+                    "[TX-WATER] surface water tile base URL set to {}/{}",
+                    normalizedBaseUrl,
+                    validatedZoom);
+            this.fetcher =
+                    new RemotePngTileStore.HttpTileFetcher(
+                            key -> buildTileUri(normalizedBaseUrl, key, validatedZoom),
+                            RemotePngTileStore.HttpFetchConfig.defaults());
         }
 
         @Override
@@ -239,6 +250,9 @@ public final class SurfaceWaterTileService extends AbstractRasterTileService<Sur
             return fetcher.fetch(key);
         }
 
-        @Override public String providerIdentity() { return provider; }
+        @Override
+        public String providerIdentity() {
+            return provider;
+        }
     }
 }

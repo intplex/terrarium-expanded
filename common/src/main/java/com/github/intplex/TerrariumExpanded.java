@@ -1,7 +1,9 @@
 package com.github.intplex;
 
 import com.github.intplex.earth.terrain.TerrainServices;
+
 import net.minecraft.resources.ResourceLocation;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -19,10 +21,11 @@ public final class TerrariumExpanded {
         int javaFeature = Runtime.version().feature();
         if (javaFeature < 21) {
             throw new IllegalStateException(
-                "Terrarium Expanded requires Java 21 or newer; current runtime is Java " + javaFeature
-            );
+                    "Terrarium Expanded requires Java 21 or newer; current runtime is Java "
+                            + javaFeature);
         }
         TerrainServices.bootstrap(gameDir);
-        LOGGER.info("Terrarium Expanded initialized with cache root at {}", gameDir.resolve("cache"));
+        LOGGER.info(
+                "Terrarium Expanded initialized with cache root at {}", gameDir.resolve("cache"));
     }
 }

@@ -1,12 +1,14 @@
 package com.github.intplex.earth;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.github.intplex.earth.terrain.TerrainHeightMode;
-import java.util.Random;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.util.Random;
 
 class EarthGenConfigGeometryRegressionTest {
     private static final double LEGACY_EQUATOR_CIRCUMFERENCE_METERS = 40_075_016.68557849;
@@ -25,11 +27,28 @@ class EarthGenConfigGeometryRegressionTest {
             int span = 256 << zoom;
             int half = span / 2;
             int[] globalPixels = {
-                0, 1, 2, 255, 256, 257, 1023, 1024,
-                span / 4 - 1, span / 4, span / 4 + 1,
-                half - 1, half, half + 1,
-                3 * span / 4 - 1, 3 * span / 4, 3 * span / 4 + 1,
-                span - 1024, span - 257, span - 256, span - 2, span - 1
+                0,
+                1,
+                2,
+                255,
+                256,
+                257,
+                1023,
+                1024,
+                span / 4 - 1,
+                span / 4,
+                span / 4 + 1,
+                half - 1,
+                half,
+                half + 1,
+                3 * span / 4 - 1,
+                3 * span / 4,
+                3 * span / 4 + 1,
+                span - 1024,
+                span - 257,
+                span - 256,
+                span - 2,
+                span - 1
             };
             for (int globalX : globalPixels) {
                 for (int globalY : globalPixels) {
@@ -37,7 +56,8 @@ class EarthGenConfigGeometryRegressionTest {
                 }
             }
             for (int index = 0; index < 256; index++) {
-                assertLegacyForwardBits(samples.nextInt(span) - half, samples.nextInt(span) - half, zoom);
+                assertLegacyForwardBits(
+                        samples.nextInt(span) - half, samples.nextInt(span) - half, zoom);
             }
         }
     }
@@ -46,7 +66,9 @@ class EarthGenConfigGeometryRegressionTest {
     void equatorialBlockScalesRetainTheLegacyCircumferenceAndDoubleBits() {
         for (int zoom = 8; zoom <= 12; zoom++) {
             double expected = LEGACY_EQUATOR_CIRCUMFERENCE_METERS / (256 << zoom);
-            assertEquals(Double.doubleToLongBits(expected), Double.doubleToLongBits(EarthGenConfig.metersPerBlockForZoom(zoom)));
+            assertEquals(
+                    Double.doubleToLongBits(expected),
+                    Double.doubleToLongBits(EarthGenConfig.metersPerBlockForZoom(zoom)));
         }
     }
 
@@ -61,15 +83,17 @@ class EarthGenConfigGeometryRegressionTest {
                 OraclePixel projected = independentInverse(latitude, longitude, zoom);
                 // This oracle intentionally excludes edges: exact canonical
                 // origins and their immediate neighbors have a separate contract.
-                if (distanceFromInteger(projected.x()) < 1.0e-4 || distanceFromInteger(projected.y()) < 1.0e-4) {
+                if (distanceFromInteger(projected.x()) < 1.0e-4
+                        || distanceFromInteger(projected.y()) < 1.0e-4) {
                     continue;
                 }
                 int half = (256 << zoom) / 2;
                 assertBlock(
-                    (int) Math.floor(projected.x()) - half,
-                    (int) Math.floor(projected.y()) - half,
-                    latitude, longitude, zoom
-                );
+                        (int) Math.floor(projected.x()) - half,
+                        (int) Math.floor(projected.y()) - half,
+                        latitude,
+                        longitude,
+                        zoom);
                 checked++;
             }
         }
@@ -82,8 +106,11 @@ class EarthGenConfigGeometryRegressionTest {
             EarthGenConfig.setActiveZoom(8 + (zoom - 8 + 2) % 5);
             EarthGenConfig.setActiveMaxTerrainY(1024);
             EarthGenConfig.setActiveTerrainProfile(
-                512, 8, 100, TerrainHeightMode.SEA_LEVEL_DETAIL, TerrainHeightMode.HIGH_ELEVATION_DETAIL
-            );
+                    512,
+                    8,
+                    100,
+                    TerrainHeightMode.SEA_LEVEL_DETAIL,
+                    TerrainHeightMode.HIGH_ELEVATION_DETAIL);
             int[] positions = {
                 -half, -half + 1, -14336 * (1 << (zoom - 8)), -1024, -1, 0, 1, 255, 256, half - 1
             };
@@ -96,8 +123,16 @@ class EarthGenConfigGeometryRegressionTest {
                 }
             }
             OraclePixel ordinary = independentInverse(43.6532, -79.3832, zoom);
-            assertBlock((int) Math.floor(ordinary.x()) - half, (int) Math.floor(ordinary.y()) - half, 43.6532, -79.3832, zoom);
-            assertEquals(activeZoom, EarthGenConfig.activeZoom(), "explicit-zoom geometry must not change the active profile");
+            assertBlock(
+                    (int) Math.floor(ordinary.x()) - half,
+                    (int) Math.floor(ordinary.y()) - half,
+                    43.6532,
+                    -79.3832,
+                    zoom);
+            assertEquals(
+                    activeZoom,
+                    EarthGenConfig.activeZoom(),
+                    "explicit-zoom geometry must not change the active profile");
             assertEquals(100, EarthGenConfig.activeSeaLevel());
             assertEquals(512, EarthGenConfig.activeMaxMountainY());
         }
@@ -107,7 +142,9 @@ class EarthGenConfigGeometryRegressionTest {
     void immediateGeographicNeighborsKeepTheirSideOfCanonicalBlockEdges() {
         for (int zoom = 8; zoom <= 12; zoom++) {
             int half = (256 << zoom) / 2;
-            int[] positions = {0, 1, -1, -half + 1, -half + 256, -half / 2, 255, half / 2, half - 1};
+            int[] positions = {
+                0, 1, -1, -half + 1, -half + 256, -half / 2, 255, half / 2, half - 1
+            };
             for (int coordinate : positions) {
                 double longitude = legacyForward(coordinate, 0, zoom).longitude();
                 assertBlock(coordinate, 0, 0.0, longitude, zoom);
@@ -133,7 +170,8 @@ class EarthGenConfigGeometryRegressionTest {
             assertBlock(0, half - 1, -85.0511287798066, 0.0, zoom);
             assertTrue(EarthGenConfig.blockToGeo(-half - 1, 0, zoom).isEmpty());
             assertTrue(EarthGenConfig.blockToGeo(half, 0, zoom).isEmpty());
-            assertTrue(EarthGenConfig.geoToBlock(Math.nextUp(85.0511287798066), 0.0, zoom).isEmpty());
+            assertTrue(
+                    EarthGenConfig.geoToBlock(Math.nextUp(85.0511287798066), 0.0, zoom).isEmpty());
             assertTrue(EarthGenConfig.geoToBlock(0.0, Math.nextUp(180.0), zoom).isEmpty());
         }
     }
@@ -142,11 +180,18 @@ class EarthGenConfigGeometryRegressionTest {
         FrozenGeo expected = legacyForward(blockX, blockZ, zoom);
         var actual = EarthGenConfig.blockToGeo(blockX, blockZ, zoom).orElseThrow();
         String sample = "block=(" + blockX + "," + blockZ + ") zoom=" + zoom;
-        assertEquals(Double.doubleToLongBits(expected.latitude()), Double.doubleToLongBits(actual.latitude()), "latitude " + sample);
-        assertEquals(Double.doubleToLongBits(expected.longitude()), Double.doubleToLongBits(actual.longitude()), "longitude " + sample);
+        assertEquals(
+                Double.doubleToLongBits(expected.latitude()),
+                Double.doubleToLongBits(actual.latitude()),
+                "latitude " + sample);
+        assertEquals(
+                Double.doubleToLongBits(expected.longitude()),
+                Double.doubleToLongBits(actual.longitude()),
+                "longitude " + sample);
     }
 
-    private static void assertBlock(int expectedX, int expectedZ, double latitude, double longitude, int zoom) {
+    private static void assertBlock(
+            int expectedX, int expectedZ, double latitude, double longitude, int zoom) {
         var actual = EarthGenConfig.geoToBlock(latitude, longitude, zoom).orElseThrow();
         String sample = "latitude=" + latitude + " longitude=" + longitude + " zoom=" + zoom;
         assertEquals(expectedX, actual.x(), "X at " + sample);
@@ -182,9 +227,7 @@ class EarthGenConfigGeometryRegressionTest {
         return Math.abs(value - Math.rint(value));
     }
 
-    private record FrozenGeo(double latitude, double longitude) {
-    }
+    private record FrozenGeo(double latitude, double longitude) {}
 
-    private record OraclePixel(double x, double y) {
-    }
+    private record OraclePixel(double x, double y) {}
 }

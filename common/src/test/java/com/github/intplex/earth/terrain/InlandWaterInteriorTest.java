@@ -1,11 +1,12 @@
 package com.github.intplex.earth.terrain;
 
-import java.util.Arrays;
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Arrays;
 
 class InlandWaterInteriorTest {
     @Test
@@ -31,7 +32,8 @@ class InlandWaterInteriorTest {
             }
             assertFalse(grid.interior(4, 4));
         }
-        assertFalse(new Grid(9).interior(3, 4), "A sampling-window edge is not a known wet neighbor");
+        assertFalse(
+                new Grid(9).interior(3, 4), "A sampling-window edge is not a known wet neighbor");
     }
 
     @Test
@@ -45,10 +47,17 @@ class InlandWaterInteriorTest {
 
     @Test
     void finlandSourceLakeCaveMouthRemainsUncertifiedWithThirtyFourWetNeighbors() {
-        Grid grid = fromRows(
-            "111111100", "111111100", "111111100", "111111100", "111111100",
-            "111111100", "001111110", "001100000", "000000000"
-        );
+        Grid grid =
+                fromRows(
+                        "111111100",
+                        "111111100",
+                        "111111100",
+                        "111111100",
+                        "111111100",
+                        "111111100",
+                        "001111110",
+                        "001100000",
+                        "000000000");
         assertEquals(34, grid.wetDiamondCount());
         assertTrue(grid.water[4 * 9 + 4]);
         assertFalse(grid.interior(4, 4));
@@ -56,10 +65,17 @@ class InlandWaterInteriorTest {
 
     @Test
     void finlandDrylandCavityRemainsUncertifiedWithOnlyThreeWetNeighbors() {
-        Grid grid = fromRows(
-            "001111000", "000011100", "000000000", "000000000", "000000000",
-            "000000000", "000000000", "000000000", "000000100"
-        );
+        Grid grid =
+                fromRows(
+                        "001111000",
+                        "000011100",
+                        "000000000",
+                        "000000000",
+                        "000000000",
+                        "000000000",
+                        "000000000",
+                        "000000000",
+                        "000000100");
         assertEquals(3, grid.wetDiamondCount());
         assertFalse(grid.water[4 * 9 + 4]);
         assertFalse(grid.interior(4, 4));
@@ -98,7 +114,8 @@ class InlandWaterInteriorTest {
         }
 
         private boolean interior(int x, int z) {
-            return InlandWaterAnalysis.isInlandWaterInteriorFlat(inBounds, available, heads, ocean, water, stride, x, z);
+            return InlandWaterAnalysis.isInlandWaterInteriorFlat(
+                    inBounds, available, heads, ocean, water, stride, x, z);
         }
 
         private int wetDiamondCount() {

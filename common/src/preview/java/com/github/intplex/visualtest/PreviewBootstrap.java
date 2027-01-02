@@ -5,10 +5,12 @@ import net.minecraft.server.Bootstrap;
 
 /** Terrain snapshots need version metadata; biome lookups also need Minecraft's registries. */
 final class PreviewBootstrap {
-    private PreviewBootstrap() { }
+    private PreviewBootstrap() {}
 
     static void initialize(boolean sampleBiomes) {
         SharedConstants.tryDetectVersion();
-        if (sampleBiomes) Bootstrap.bootStrap();
+        if (sampleBiomes) {
+            Bootstrap.bootStrap();
+        }
     }
 }

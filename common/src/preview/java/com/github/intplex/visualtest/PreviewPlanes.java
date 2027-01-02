@@ -4,6 +4,9 @@ import com.github.intplex.earth.terrain.MappedWaterPolicy;
 import com.github.intplex.earth.terrain.TerrainChunkView;
 import com.github.intplex.earth.terrain.WaterBodyKind;
 import com.google.gson.JsonObject;
+
+import net.minecraft.core.QuartPos;
+
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -13,7 +16,6 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.regex.Pattern;
-import net.minecraft.core.QuartPos;
 
 /** Bounded retained grid. Snapshot layout never escapes into the image row layout. */
 final class PreviewPlanes {
@@ -34,13 +36,17 @@ final class PreviewPlanes {
             long width = (long) maxXExclusive - minX;
             long height = (long) maxZExclusive - minZ;
             if (width < 1 || height < 1 || width > 512 || height > 512) {
-                throw new IllegalArgumentException("Preview tile bounds must be nonempty and at most 512 blocks per axis");
+                throw new IllegalArgumentException(
+                        "Preview tile bounds must be nonempty and at most 512 blocks per axis");
             }
         }
 
         static Bounds fromJson(JsonObject bounds) {
-            return new Bounds(exactInt(bounds, "minX"), exactInt(bounds, "minZ"),
-                exactInt(bounds, "maxXExclusive"), exactInt(bounds, "maxZExclusive"));
+            return new Bounds(
+                    exactInt(bounds, "minX"),
+                    exactInt(bounds, "minZ"),
+                    exactInt(bounds, "maxXExclusive"),
+                    exactInt(bounds, "maxZExclusive"));
         }
 
         JsonObject toJson() {
@@ -85,7 +91,9 @@ final class PreviewPlanes {
         int[] quartRow = new int[QuartPos.fromBlock(sampleX(width - 1)) - firstQuartX + 1];
         int previousQuartZ = Integer.MIN_VALUE;
         for (int v = 0; v < height; v++) {
-            if (Thread.currentThread().isInterrupted()) throw new CancellationException("Preview biome sampling cancelled");
+            if (Thread.currentThread().isInterrupted()) {
+                throw new CancellationException("Preview biome sampling cancelled");
+            }
             int z = sampleZ(v);
             int quartZ = QuartPos.fromBlock(z);
             if (quartZ != previousQuartZ) {
@@ -94,7 +102,9 @@ final class PreviewPlanes {
             }
             for (int u = 0; u < width; u++) {
                 int index = v * width + u;
-                if (columns[index] != 1) continue;
+                if (columns[index] != 1) {
+                    continue;
+                }
                 int x = sampleX(u);
                 int slot = QuartPos.fromBlock(x) - firstQuartX;
                 if (quartRow[slot] == 0) {
@@ -102,7 +112,13 @@ final class PreviewPlanes {
                     Integer code = id == null ? null : dictionary.get(id);
                     if (code == null) {
                         if (id == null || !BIOME_ID.matcher(id).matches()) {
-                            throw new IllegalArgumentException("Invalid surface biome registry ID at x=" + x + " z=" + z + ": " + id);
+                            throw new IllegalArgumentException(
+                                    "Invalid surface biome registry ID at x="
+                                            + x
+                                            + " z="
+                                            + z
+                                            + ": "
+                                            + id);
                         }
                         code = dictionary.size() + 1;
                         dictionary.put(id, code);
@@ -117,8 +133,12 @@ final class PreviewPlanes {
         // the ignored payload for missing columns, even with an empty dictionary.
         biomeDictionary = List.copyOf(dictionary.keySet());
         int[] sorted = new int[biomeDictionary.size() + 1];
-        for (int i = 0; i < biomeDictionary.size(); i++) sorted[dictionary.get(biomeDictionary.get(i))] = i;
-        for (int i = 0; i < indexes.length; i++) indexes[i] = sorted[indexes[i]];
+        for (int i = 0; i < biomeDictionary.size(); i++) {
+            sorted[dictionary.get(biomeDictionary.get(i))] = i;
+        }
+        for (int i = 0; i < indexes.length; i++) {
+            indexes[i] = sorted[indexes[i]];
+        }
         integers.put("biomeId", indexes);
         bytes.put("biomeIdValid", validity);
     }
@@ -132,30 +152,55 @@ final class PreviewPlanes {
     }
 
     PreviewPlanes(PreviewGrid grid) {
-        bounds = grid.bounds(); spacing = grid.spacing(); dense = grid.dense();
+        bounds = grid.bounds();
+        spacing = grid.spacing();
+        dense = grid.dense();
         globalGrid = grid.globalGrid() == null ? null : grid.globalGrid().deepCopy();
         sampleWindow = grid.sampleWindow() == null ? null : grid.sampleWindow().deepCopy();
-        anchorX = grid.anchorX(); anchorZ = grid.anchorZ();
-        sampleMaxX = grid.maximumX(); sampleMaxZ = grid.maximumZ();
-        columnStart = grid.columnStart(); rowStart = grid.rowStart();
-        width = grid.width(); height = grid.height();
+        anchorX = grid.anchorX();
+        anchorZ = grid.anchorZ();
+        sampleMaxX = grid.maximumX();
+        sampleMaxZ = grid.maximumZ();
+        columnStart = grid.columnStart();
+        rowStart = grid.rowStart();
+        width = grid.width();
+        height = grid.height();
         selectedColumns = width * height;
-        for (String name : new String[] {"terrainY", "effectiveSolidTopY", "inlandWaterY", "mappedWaterSurfaceY"}) {
+        for (String name :
+                new String[] {
+                    "terrainY", "effectiveSolidTopY", "inlandWaterY", "mappedWaterSurfaceY"
+                }) {
             integers.put(name, new int[width * height]);
         }
-        for (String name : new String[] {"columnValid", "inlandWaterYValid", "mappedWaterSurfaceYValid", "oceanMask",
-                "inlandWaterInterior", "waterBodyKind", "waterDataComplete", "inlandWaterEnabled",
-                "sourceWaterDataAvailable", "sourceWaterPixelKnown"}) {
+        for (String name :
+                new String[] {
+                    "columnValid",
+                    "inlandWaterYValid",
+                    "mappedWaterSurfaceYValid",
+                    "oceanMask",
+                    "inlandWaterInterior",
+                    "waterBodyKind",
+                    "waterDataComplete",
+                    "inlandWaterEnabled",
+                    "sourceWaterDataAvailable",
+                    "sourceWaterPixelKnown"
+                }) {
             bytes.put(name, new byte[width * height]);
         }
     }
 
     int sampleX(int u) {
-        return (int) Math.min((long) sampleMaxX - 1, (long) anchorX + ((long) columnStart + u) * spacing + spacing / 2);
+        return (int)
+                Math.min(
+                        (long) sampleMaxX - 1,
+                        (long) anchorX + ((long) columnStart + u) * spacing + spacing / 2);
     }
 
     int sampleZ(int v) {
-        return (int) Math.min((long) sampleMaxZ - 1, (long) anchorZ + ((long) rowStart + v) * spacing + spacing / 2);
+        return (int)
+                Math.min(
+                        (long) sampleMaxZ - 1,
+                        (long) anchorZ + ((long) rowStart + v) * spacing + spacing / 2);
     }
 
     void sample(ChunkSource source, int seaLevel) {
@@ -163,7 +208,9 @@ final class PreviewPlanes {
     }
 
     void sample(ChunkSource source, int seaLevel, int workers) {
-        try (var pool = new PreviewSnapshotPool(workers)) { sample(source, seaLevel, pool); }
+        try (var pool = new PreviewSnapshotPool(workers)) {
+            sample(source, seaLevel, pool);
+        }
     }
 
     void sample(ChunkSource source, int seaLevel, PreviewSnapshotPool pool) {
@@ -171,18 +218,31 @@ final class PreviewPlanes {
     }
 
     void sample(ChunkSource source, int seaLevel, int workers, PreviewSelection selection) {
-        try (var pool = new PreviewSnapshotPool(workers)) { sample(source, seaLevel, pool, selection); }
+        try (var pool = new PreviewSnapshotPool(workers)) {
+            sample(source, seaLevel, pool, selection);
+        }
     }
 
-    void sample(ChunkSource source, int seaLevel, PreviewSnapshotPool pool, PreviewSelection selection) {
+    void sample(
+            ChunkSource source,
+            int seaLevel,
+            PreviewSnapshotPool pool,
+            PreviewSelection selection) {
         this.selection = selection;
         selection.requireSpacing(spacing);
-        if (Thread.currentThread().isInterrupted()) throw new CancellationException("Preview sampling cancelled");
+        if (Thread.currentThread().isInterrupted()) {
+            throw new CancellationException("Preview sampling cancelled");
+        }
         byte[] selected = selection.full() ? null : selectionMask(selection);
-        if (selectedColumns == 0) return;
+        if (selectedColumns == 0) {
+            return;
+        }
         if (pool.workers() == 1) {
-            if (selected == null) sampleSequential(source, seaLevel);
-            else sampleSelectedSequential(source, seaLevel, selected);
+            if (selected == null) {
+                sampleSequential(source, seaLevel);
+            } else {
+                sampleSelectedSequential(source, seaLevel, selected);
+            }
             return;
         }
         // Refill completed slots immediately instead of waiting for every member of a group.
@@ -194,27 +254,51 @@ final class PreviewPlanes {
         int columnBits = Integer.SIZE - Integer.numberOfLeadingZeros(columnCount - 1);
         int rowBits = Integer.SIZE - Integer.numberOfLeadingZeros(rowCount - 1);
         try {
-            // Reverse Morton significance: early slots cover halves/quadrants instead of one source PNG.
-            // Padding each axis visits fewer than four candidates per real job, including thin rectangles.
+            // Reverse Morton significance: early slots cover halves/quadrants instead of one source
+            // PNG.
+            // Padding each axis visits fewer than four candidates per real job, including thin
+            // rectangles.
             for (long rank = 0; rank < (1L << (columnBits + rowBits)); rank++) {
-                if (Thread.currentThread().isInterrupted()) throw new CancellationException("Preview sampling cancelled");
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new CancellationException("Preview sampling cancelled");
+                }
                 int column = 0, row = 0, bit = 0;
                 for (int level = 0; level < Math.max(columnBits, rowBits); level++) {
-                    if (level < columnBits) column |= ((int) (rank >>> bit++) & 1) << (columnBits - level - 1);
-                    if (level < rowBits) row |= ((int) (rank >>> bit++) & 1) << (rowBits - level - 1);
+                    if (level < columnBits) {
+                        column |= ((int) (rank >>> bit++) & 1) << (columnBits - level - 1);
+                    }
+                    if (level < rowBits) {
+                        row |= ((int) (rank >>> bit++) & 1) << (rowBits - level - 1);
+                    }
                 }
-                if (column >= columnCount || row >= rowCount) continue;
-                final int left = columns[column], right = columns[column + 1], top = rows[row], bottom = rows[row + 1];
-                if (selected != null && !selectedWindow(selected, left, right, top, bottom)) continue;
-                pending.add(completed.submit(() -> {
-                    if (selected == null) sampleSnapshot(source, seaLevel, left, right, top, bottom);
-                    else sampleSelectedSnapshot(source, seaLevel, selected, left, right, top, bottom);
-                    return null;
-                }));
+                if (column >= columnCount || row >= rowCount) {
+                    continue;
+                }
+                final int left = columns[column],
+                        right = columns[column + 1],
+                        top = rows[row],
+                        bottom = rows[row + 1];
+                if (selected != null && !selectedWindow(selected, left, right, top, bottom)) {
+                    continue;
+                }
+                pending.add(
+                        completed.submit(() -> {
+                            if (selected == null) {
+                                sampleSnapshot(source, seaLevel, left, right, top, bottom);
+                            } else {
+                                sampleSelectedSnapshot(
+                                        source, seaLevel, selected, left, right, top, bottom);
+                            }
+                            return null;
+                        }));
                 snapshots++;
-                if (pending.size() == pool.workers()) awaitSnapshot(completed, pending);
+                if (pending.size() == pool.workers()) {
+                    awaitSnapshot(completed, pending);
+                }
             }
-            while (!pending.isEmpty()) awaitSnapshot(completed, pending);
+            while (!pending.isEmpty()) {
+                awaitSnapshot(completed, pending);
+            }
         } finally {
             pending.forEach(future -> future.cancel(true));
         }
@@ -223,20 +307,30 @@ final class PreviewPlanes {
     private byte[] selectionMask(PreviewSelection selection) {
         byte[] selected = new byte[width * height];
         selectedColumns = 0;
-        if (selection.emptyThreshold()) return selected;
+        if (selection.emptyThreshold()) {
+            return selected;
+        }
         for (int v = 0; v < height; v++) {
-            if (Thread.currentThread().isInterrupted()) throw new CancellationException("Preview selection cancelled");
-            for (int u = 0; u < width; u++) if (selection.selected(sampleX(u), sampleZ(v))) {
-                selected[v * width + u] = 1;
-                selectedColumns++;
+            if (Thread.currentThread().isInterrupted()) {
+                throw new CancellationException("Preview selection cancelled");
+            }
+            for (int u = 0; u < width; u++) {
+                if (selection.selected(sampleX(u), sampleZ(v))) {
+                    selected[v * width + u] = 1;
+                    selectedColumns++;
+                }
             }
         }
         return selected;
     }
 
     private boolean selectedWindow(byte[] selected, int u0, int u1, int v0, int v1) {
-        for (int v = v0; v < v1; v++) for (int u = u0; u < u1; u++) {
-            if (selected[v * width + u] == 1) return true;
+        for (int v = v0; v < v1; v++) {
+            for (int u = u0; u < u1; u++) {
+                if (selected[v * width + u] == 1) {
+                    return true;
+                }
+            }
         }
         return false;
     }
@@ -244,43 +338,70 @@ final class PreviewPlanes {
     private void sampleSelectedSequential(ChunkSource source, int seaLevel, byte[] selected) {
         int[] columns = chunkBoundaries(width, this::sampleX);
         int[] rows = chunkBoundaries(height, this::sampleZ);
-        for (int row = 0; row < rows.length - 1; row++) for (int column = 0; column < columns.length - 1; column++) {
-            if (Thread.currentThread().isInterrupted()) throw new CancellationException("Preview sampling cancelled");
-            int left = columns[column], right = columns[column + 1], top = rows[row], bottom = rows[row + 1];
-            if (!selectedWindow(selected, left, right, top, bottom)) continue;
-            sampleSelectedSnapshot(source, seaLevel, selected, left, right, top, bottom);
-            snapshots++;
+        for (int row = 0; row < rows.length - 1; row++) {
+            for (int column = 0; column < columns.length - 1; column++) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new CancellationException("Preview sampling cancelled");
+                }
+                int left = columns[column],
+                        right = columns[column + 1],
+                        top = rows[row],
+                        bottom = rows[row + 1];
+                if (!selectedWindow(selected, left, right, top, bottom)) {
+                    continue;
+                }
+                sampleSelectedSnapshot(source, seaLevel, selected, left, right, top, bottom);
+                snapshots++;
+            }
         }
     }
 
-    private void sampleSelectedSnapshot(ChunkSource source, int seaLevel, byte[] selected, int u0, int u1, int v0, int v1) {
+    private void sampleSelectedSnapshot(
+            ChunkSource source, int seaLevel, byte[] selected, int u0, int u1, int v0, int v1) {
         TerrainChunkView snapshot = source.acquire(sampleX(u0), sampleZ(v0));
-        for (int v = v0; v < v1; v++) for (int u = u0; u < u1; u++) {
-            int index = v * width + u;
-            if (selected[index] != 1) continue;
-            int x = sampleX(u), z = sampleZ(v);
-            if (snapshot.inBounds(x, z)) read(snapshot, x, z, index, seaLevel);
-            else bytes.get("columnValid")[index] = 2;
+        for (int v = v0; v < v1; v++) {
+            for (int u = u0; u < u1; u++) {
+                int index = v * width + u;
+                if (selected[index] != 1) {
+                    continue;
+                }
+                int x = sampleX(u), z = sampleZ(v);
+                if (snapshot.inBounds(x, z)) {
+                    read(snapshot, x, z, index, seaLevel);
+                } else {
+                    bytes.get("columnValid")[index] = 2;
+                }
+            }
         }
     }
 
-    private static int[] chunkBoundaries(int samples, java.util.function.IntUnaryOperator coordinate) {
+    private static int[] chunkBoundaries(
+            int samples, java.util.function.IntUnaryOperator coordinate) {
         int[] boundaries = new int[Math.min(samples + 1, 256)];
         int count = 1;
-        for (int start = 0; start < samples;) {
-            if (Thread.currentThread().isInterrupted()) throw new CancellationException("Preview sampling cancelled");
+        for (int start = 0; start < samples; ) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new CancellationException("Preview sampling cancelled");
+            }
             int chunk = Math.floorDiv(coordinate.applyAsInt(start), 16);
             int end = start + 1;
-            while (end < samples && Math.floorDiv(coordinate.applyAsInt(end), 16) == chunk) end++;
-            if (count == boundaries.length) boundaries = java.util.Arrays.copyOf(boundaries, Math.min(samples + 1, boundaries.length * 2));
+            while (end < samples && Math.floorDiv(coordinate.applyAsInt(end), 16) == chunk) {
+                end++;
+            }
+            if (count == boundaries.length) {
+                boundaries =
+                        java.util.Arrays.copyOf(
+                                boundaries, Math.min(samples + 1, boundaries.length * 2));
+            }
             boundaries[count++] = end;
             start = end;
         }
         return java.util.Arrays.copyOf(boundaries, count);
     }
 
-    private static void awaitSnapshot(java.util.concurrent.ExecutorCompletionService<Void> completed,
-                                      java.util.Set<Future<Void>> pending) {
+    private static void awaitSnapshot(
+            java.util.concurrent.ExecutorCompletionService<Void> completed,
+            java.util.Set<Future<Void>> pending) {
         try {
             Future<Void> future = completed.take();
             pending.remove(future);
@@ -289,40 +410,58 @@ final class PreviewPlanes {
             Thread.currentThread().interrupt();
             throw new CancellationException("Preview sampling cancelled");
         } catch (ExecutionException failed) {
-            if (failed.getCause() instanceof RuntimeException exception) throw exception;
-            if (failed.getCause() instanceof Error error) throw error;
+            if (failed.getCause() instanceof RuntimeException exception) {
+                throw exception;
+            }
+            if (failed.getCause() instanceof Error error) {
+                throw error;
+            }
             throw new IllegalStateException("Preview snapshot failed", failed.getCause());
         }
     }
 
     private void sampleSnapshot(ChunkSource source, int seaLevel, int u0, int u1, int v0, int v1) {
         TerrainChunkView snapshot = source.acquire(sampleX(u0), sampleZ(v0));
-        for (int v = v0; v < v1; v++) for (int u = u0; u < u1; u++) {
-            int x = sampleX(u), z = sampleZ(v);
-            if (snapshot.inBounds(x, z)) read(snapshot, x, z, v * width + u, seaLevel);
-            else bytes.get("columnValid")[v * width + u] = 2;
+        for (int v = v0; v < v1; v++) {
+            for (int u = u0; u < u1; u++) {
+                int x = sampleX(u), z = sampleZ(v);
+                if (snapshot.inBounds(x, z)) {
+                    read(snapshot, x, z, v * width + u, seaLevel);
+                } else {
+                    bytes.get("columnValid")[v * width + u] = 2;
+                }
+            }
         }
     }
 
     private void sampleSequential(ChunkSource source, int seaLevel) {
         // Rows/columns belonging to each chunk are contiguous. Skip chunks with no retained sample.
-        for (int v0 = 0; v0 < height;) {
+        for (int v0 = 0; v0 < height; ) {
             int chunkZ = Math.floorDiv(sampleZ(v0), 16);
             int v1 = v0 + 1;
-            while (v1 < height && Math.floorDiv(sampleZ(v1), 16) == chunkZ) v1++;
-            for (int u0 = 0; u0 < width;) {
-                if (Thread.currentThread().isInterrupted()) throw new CancellationException("Preview sampling cancelled");
+            while (v1 < height && Math.floorDiv(sampleZ(v1), 16) == chunkZ) {
+                v1++;
+            }
+            for (int u0 = 0; u0 < width; ) {
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new CancellationException("Preview sampling cancelled");
+                }
                 int chunkX = Math.floorDiv(sampleX(u0), 16);
                 int u1 = u0 + 1;
-                while (u1 < width && Math.floorDiv(sampleX(u1), 16) == chunkX) u1++;
+                while (u1 < width && Math.floorDiv(sampleX(u1), 16) == chunkX) {
+                    u1++;
+                }
                 TerrainChunkView snapshot = source.acquire(sampleX(u0), sampleZ(v0));
                 snapshots++;
                 for (int v = v0; v < v1; v++) {
                     for (int u = u0; u < u1; u++) {
                         int x = sampleX(u);
                         int z = sampleZ(v);
-                        if (snapshot.inBounds(x, z)) read(snapshot, x, z, v * width + u, seaLevel);
-                        else bytes.get("columnValid")[v * width + u] = 2; // Observed outside Earth coverage.
+                        if (snapshot.inBounds(x, z)) {
+                            read(snapshot, x, z, v * width + u, seaLevel);
+                        } else {
+                            bytes.get("columnValid")[v * width + u] = 2;
+                        } // Observed outside Earth coverage.
                     }
                 }
                 u0 = u1;
@@ -343,12 +482,19 @@ final class PreviewPlanes {
         integers.get("terrainY")[index] = terrain;
         integers.get("effectiveSolidTopY")[index] = bed;
         integers.get("inlandWaterY")[index] = inland ? head : 0;
-        integers.get("mappedWaterSurfaceY")[index] = surface == MappedWaterPolicy.NO_SURFACE_WATER ? 0 : surface;
+        integers.get("mappedWaterSurfaceY")[index] =
+                surface == MappedWaterPolicy.NO_SURFACE_WATER ? 0 : surface;
         bytes.get("inlandWaterYValid")[index] = (byte) (inland ? 1 : 2);
-        bytes.get("mappedWaterSurfaceYValid")[index] = (byte) (surface == MappedWaterPolicy.NO_SURFACE_WATER ? 2 : 1);
+        bytes.get("mappedWaterSurfaceYValid")[index] =
+                (byte) (surface == MappedWaterPolicy.NO_SURFACE_WATER ? 2 : 1);
         set("oceanMask", index, ocean);
         set("inlandWaterInterior", index, snapshot.inlandWaterInteriorAt(x, z));
-        bytes.get("waterBodyKind")[index] = switch (kind) { case NONE -> 0; case LAKE -> 1; case RIVER -> 2; };
+        bytes.get("waterBodyKind")[index] =
+                switch (kind) {
+                    case NONE -> 0;
+                    case LAKE -> 1;
+                    case RIVER -> 2;
+                };
         set("waterDataComplete", index, snapshot.waterDataComplete());
         set("inlandWaterEnabled", index, snapshot.inlandWaterEnabled());
         set("sourceWaterDataAvailable", index, snapshot.sourceWaterDataAvailableAt(x, z));
@@ -366,20 +512,29 @@ final class PreviewPlanes {
         int completeWater = 0;
         int enabledWater = 0;
         for (int i = 0; i < width * height; i++) {
-            if (bytes.get("columnValid")[i] != 1) continue;
+            if (bytes.get("columnValid")[i] != 1) {
+                continue;
+            }
             valid++;
-            if (bytes.get("waterDataComplete")[i] == 1) completeWater++;
+            if (bytes.get("waterDataComplete")[i] == 1) {
+                completeWater++;
+            }
             if (bytes.get("inlandWaterEnabled")[i] == 1) {
                 enabledWater++;
-                if (bytes.get("waterDataComplete")[i] == 0 || bytes.get("sourceWaterDataAvailable")[i] == 0
-                        || bytes.get("sourceWaterPixelKnown")[i] == 0) degraded++;
+                if (bytes.get("waterDataComplete")[i] == 0
+                        || bytes.get("sourceWaterDataAvailable")[i] == 0
+                        || bytes.get("sourceWaterPixelKnown")[i] == 0) {
+                    degraded++;
+                }
             }
         }
         result.addProperty("plannedSamples", width * height);
         result.addProperty("selectedColumns", selectedColumns);
         result.addProperty("unselectedColumns", width * height - selectedColumns);
         result.addProperty("samplePercent", selection.percent());
-        result.addProperty("selectionStatisticsPolicy", "Counts and ranges describe retained selected columns; selection uses independent trials rather than a fixed quota.");
+        result.addProperty(
+                "selectionStatisticsPolicy",
+                "Counts and ranges describe retained selected columns; selection uses independent trials rather than a fixed quota.");
         if (dense) {
             result.addProperty("generationMode", PreviewGrid.DENSE_MODE);
             result.addProperty("retainedBlockColumns", width * height);
@@ -398,7 +553,9 @@ final class PreviewPlanes {
             int[] indexes = integers.get("biomeId");
             byte[] validity = bytes.get("biomeIdValid");
             for (int i = 0; i < indexes.length; i++) {
-                if (validity[i] != 1) continue;
+                if (validity[i] != 1) {
+                    continue;
+                }
                 biomeValid++;
                 counts[indexes[i]]++;
             }
@@ -406,7 +563,9 @@ final class PreviewPlanes {
             result.addProperty("biomeMissingSamples", width * height - biomeValid);
             result.addProperty("biomeQuartCellsSampled", biomeQuartCellsSampled);
             JsonObject countJson = new JsonObject();
-            for (int i = 0; i < counts.length; i++) countJson.addProperty(biomeDictionary.get(i), counts[i]);
+            for (int i = 0; i < counts.length; i++) {
+                countJson.addProperty(biomeDictionary.get(i), counts[i]);
+            }
             result.add("biomeSampleCounts", countJson);
         }
         return result;
@@ -418,7 +577,9 @@ final class PreviewPlanes {
         int[] values = integers.get(name);
         byte[] valid = bytes.get("columnValid");
         for (int i = 0; i < values.length; i++) {
-            if (valid[i] != 1) continue;
+            if (valid[i] != 1) {
+                continue;
+            }
             min = min == null ? values[i] : Math.min(min, values[i]);
             max = max == null ? values[i] : Math.max(max, values[i]);
         }
@@ -432,7 +593,8 @@ final class PreviewPlanes {
         try {
             return object.get(name).getAsBigDecimal().intValueExact();
         } catch (RuntimeException invalid) {
-            throw new IllegalArgumentException(name + " must be an exact signed 32-bit integer", invalid);
+            throw new IllegalArgumentException(
+                    name + " must be an exact signed 32-bit integer", invalid);
         }
     }
 }

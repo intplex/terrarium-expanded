@@ -10,12 +10,13 @@ final class BoundedDedupeSet<T> {
 
     BoundedDedupeSet(int maxEntries) {
         this.maxEntries = Math.max(1, maxEntries);
-        this.entries = new LinkedHashMap<>(16, 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<T, Boolean> eldest) {
-                return size() > BoundedDedupeSet.this.maxEntries;
-            }
-        };
+        this.entries =
+                new LinkedHashMap<>(16, 0.75f, true) {
+                    @Override
+                    protected boolean removeEldestEntry(Map.Entry<T, Boolean> eldest) {
+                        return size() > BoundedDedupeSet.this.maxEntries;
+                    }
+                };
     }
 
     synchronized boolean contains(T key) {

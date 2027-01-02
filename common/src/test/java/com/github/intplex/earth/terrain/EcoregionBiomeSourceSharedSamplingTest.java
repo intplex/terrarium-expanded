@@ -1,9 +1,26 @@
 package com.github.intplex.earth.terrain;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
 import com.github.intplex.earth.EarthGenConfig;
 import com.github.intplex.earth.biome.EcoregionBiomeMappings;
 import com.github.intplex.earth.biome.EcoregionBiomeSource;
-import com.github.intplex.earth.terrain.EarthGenerationProfile;
+
+import net.minecraft.SharedConstants;
+import net.minecraft.core.Holder;
+import net.minecraft.core.QuartPos;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.biome.Biome;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -12,22 +29,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
-import javax.imageio.ImageIO;
-import net.minecraft.SharedConstants;
-import net.minecraft.core.Holder;
-import net.minecraft.core.QuartPos;
-import net.minecraft.server.Bootstrap;
-import net.minecraft.world.level.biome.Biome;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import javax.imageio.ImageIO;
 
 class EcoregionBiomeSourceSharedSamplingTest {
     private static final short[] TEMPERATE_TEST_GRID = new short[180 * 360];
@@ -36,8 +39,7 @@ class EcoregionBiomeSourceSharedSamplingTest {
         java.util.Arrays.fill(TEMPERATE_TEST_GRID, (short) 1400);
     }
 
-    @TempDir
-    Path tempDir;
+    @TempDir Path tempDir;
     private int installSequence;
 
     @BeforeAll
@@ -74,7 +76,9 @@ class EcoregionBiomeSourceSharedSamplingTest {
         EcoregionBiomeSource recoveredSource = createSource(mapping, 11);
         int recoveredTerrainY = TerrainService.terrainYAtXZ(0, 0);
         assertEquals(EarthGenConfig.mapMetersToTerrainY(-2000.0), recoveredTerrainY);
-        Holder<Biome> recovered = recoveredSource.getNoiseBiome(QuartPos.fromBlock(0), 0, QuartPos.fromBlock(0), null);
+        Holder<Biome> recovered =
+                recoveredSource.getNoiseBiome(
+                        QuartPos.fromBlock(0), 0, QuartPos.fromBlock(0), null);
         assertEquals(expectedOceanFallbackBiome(mapping, recoveredTerrainY), recovered);
 
         TerrainServices.resetForTesting();
@@ -82,19 +86,29 @@ class EcoregionBiomeSourceSharedSamplingTest {
         EcoregionBiomeSource gatedSource = createSource(mapping, 11);
         int gatedTerrainY = TerrainService.terrainYAtXZ(0, 0);
         assertEquals(EarthGenConfig.mapMetersToTerrainY(0.0), gatedTerrainY);
-        Holder<Biome> gated = gatedSource.getNoiseBiome(QuartPos.fromBlock(0), 0, QuartPos.fromBlock(0), null);
+        Holder<Biome> gated =
+                gatedSource.getNoiseBiome(QuartPos.fromBlock(0), 0, QuartPos.fromBlock(0), null);
         assertEquals(expectedOceanFallbackBiome(mapping, gatedTerrainY), gated);
     }
 
-    private void assertParityAt(EcoregionBiomeSource source, EcoregionBiomeMappings.ResolvedBiomeMapping mapping, int blockX, int blockZ) {
+    private void assertParityAt(
+            EcoregionBiomeSource source,
+            EcoregionBiomeMappings.ResolvedBiomeMapping mapping,
+            int blockX,
+            int blockZ) {
         int terrainY = TerrainService.terrainYAtXZ(blockX, blockZ);
-        Holder<Biome> biome = source.getNoiseBiome(QuartPos.fromBlock(blockX), 0, QuartPos.fromBlock(blockZ), null);
+        Holder<Biome> biome =
+                source.getNoiseBiome(
+                        QuartPos.fromBlock(blockX), 0, QuartPos.fromBlock(blockZ), null);
         assertEquals(expectedOceanFallbackBiome(mapping, terrainY), biome);
     }
 
-    private static Holder<Biome> expectedOceanFallbackBiome(EcoregionBiomeMappings.ResolvedBiomeMapping mapping, int terrainY) {
+    private static Holder<Biome> expectedOceanFallbackBiome(
+            EcoregionBiomeMappings.ResolvedBiomeMapping mapping, int terrainY) {
         int continentalShelfThreshold = EarthGenConfig.mapMetersToTerrainY(-200.0);
-        return terrainY <= continentalShelfThreshold ? mapping.deepOceanBiome() : mapping.oceanBiome();
+        return terrainY <= continentalShelfThreshold
+                ? mapping.deepOceanBiome()
+                : mapping.oceanBiome();
     }
 
     @ParameterizedTest
@@ -102,17 +116,22 @@ class EcoregionBiomeSourceSharedSamplingTest {
     void ecoregionFailureDoesNotCacheOceanFallbackAndCanRetry(boolean corruptPng) throws Exception {
         installServices(1000.0, -2000.0, 0x123456, 0xFFFFFFFF, 11);
         AtomicBoolean unavailable = new AtomicBoolean(true);
-        EcoregionTileService ecoregions = EcoregionTileService.forTesting(new EcoregionTileService.Config(
-            tempDir.resolve("failing-ecoregions"), Executors.newSingleThreadExecutor(), key -> {
-                if (unavailable.get()) {
-                    if (corruptPng) {
-                        return new byte[] {0, 1, 2};
-                    }
-                    throw new IOException("temporary ecoregion outage");
-                }
-                return createEcoregionPng(0x123456);
-            }, 32, 0
-        ));
+        EcoregionTileService ecoregions =
+                EcoregionTileService.forTesting(
+                        new EcoregionTileService.Config(
+                                tempDir.resolve("failing-ecoregions"),
+                                Executors.newSingleThreadExecutor(),
+                                key -> {
+                                    if (unavailable.get()) {
+                                        if (corruptPng) {
+                                            return new byte[] {0, 1, 2};
+                                        }
+                                        throw new IOException("temporary ecoregion outage");
+                                    }
+                                    return createEcoregionPng(0x123456);
+                                },
+                                32,
+                                0));
         TerrainServices.overrideServicesForTesting(null, null, ecoregions, null);
         Holder<Biome> expected = dummyBiomeHolder();
         EcoregionBiomeSource source = createSource(mapping(Map.of(0x123456, expected)), 11);
@@ -124,66 +143,65 @@ class EcoregionBiomeSourceSharedSamplingTest {
     }
 
     private void installServices(
-        double activeMeters,
-        double recoveryMeters,
-        int ecoregionColorRgb,
-        int surfaceWaterArgb,
-        int zoom
-    ) throws IOException {
+            double activeMeters,
+            double recoveryMeters,
+            int ecoregionColorRgb,
+            int surfaceWaterArgb,
+            int zoom)
+            throws IOException {
         EarthGenConfig.setActiveZoom(zoom);
         Path runRoot = tempDir.resolve("run-" + installSequence++);
-        TerrariumTileService activeTerrainService = TerrariumTileService.forTesting(
-            new TerrariumTileService.Config(
-                runRoot.resolve("terrarium-active"),
-                Executors.newSingleThreadExecutor(),
-                key -> createTerrariumPngForMeters(activeMeters),
-                64,
-                0,
-                zoom
-            )
-        );
-        TerrariumTileService recoveryTerrainService = TerrariumTileService.forTesting(
-            new TerrariumTileService.Config(
-                runRoot.resolve("terrarium-recovery"),
-                Executors.newSingleThreadExecutor(),
-                key -> createTerrariumPngForMeters(recoveryMeters),
-                64,
-                0,
-                OceanBathymetryRecovery.SOURCE_ZOOM
-            )
-        );
-        EcoregionTileService ecoregionTileService = EcoregionTileService.forTesting(
-            new EcoregionTileService.Config(
-                runRoot.resolve("ecoregion"),
-                Executors.newSingleThreadExecutor(),
-                key -> createEcoregionPng(ecoregionColorRgb),
-                32,
-                0
-            )
-        );
-        SurfaceWaterTileService surfaceWaterTileService = SurfaceWaterTileService.forTesting(
-            new SurfaceWaterTileService.Config(
-                runRoot.resolve("surface-water"),
-                Executors.newSingleThreadExecutor(),
-                key -> createSurfaceWaterPng(surfaceWaterArgb),
-                64,
-                0,
-                EarthGenConfig.waterSourceZoomForWorldZoom(zoom)
-            )
-        );
+        TerrariumTileService activeTerrainService =
+                TerrariumTileService.forTesting(
+                        new TerrariumTileService.Config(
+                                runRoot.resolve("terrarium-active"),
+                                Executors.newSingleThreadExecutor(),
+                                key -> createTerrariumPngForMeters(activeMeters),
+                                64,
+                                0,
+                                zoom));
+        TerrariumTileService recoveryTerrainService =
+                TerrariumTileService.forTesting(
+                        new TerrariumTileService.Config(
+                                runRoot.resolve("terrarium-recovery"),
+                                Executors.newSingleThreadExecutor(),
+                                key -> createTerrariumPngForMeters(recoveryMeters),
+                                64,
+                                0,
+                                OceanBathymetryRecovery.SOURCE_ZOOM));
+        EcoregionTileService ecoregionTileService =
+                EcoregionTileService.forTesting(
+                        new EcoregionTileService.Config(
+                                runRoot.resolve("ecoregion"),
+                                Executors.newSingleThreadExecutor(),
+                                key -> createEcoregionPng(ecoregionColorRgb),
+                                32,
+                                0));
+        SurfaceWaterTileService surfaceWaterTileService =
+                SurfaceWaterTileService.forTesting(
+                        new SurfaceWaterTileService.Config(
+                                runRoot.resolve("surface-water"),
+                                Executors.newSingleThreadExecutor(),
+                                key -> createSurfaceWaterPng(surfaceWaterArgb),
+                                64,
+                                0,
+                                EarthGenConfig.waterSourceZoomForWorldZoom(zoom)));
 
         TerrainServices.overrideServicesForTesting(
-            activeTerrainService,
-            recoveryTerrainService,
-            ecoregionTileService,
-            surfaceWaterTileService
-        );
+                activeTerrainService,
+                recoveryTerrainService,
+                ecoregionTileService,
+                surfaceWaterTileService);
         TerrainService.clearCaches();
     }
 
     private static byte[] createTerrariumPngForMeters(double meters) throws IOException {
         int rgb = encodeTerrariumRgb(meters);
-        BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_RGB);
+        BufferedImage image =
+                new BufferedImage(
+                        EarthGenConfig.TILE_SIZE,
+                        EarthGenConfig.TILE_SIZE,
+                        BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < EarthGenConfig.TILE_SIZE; y++) {
             for (int x = 0; x < EarthGenConfig.TILE_SIZE; x++) {
                 image.setRGB(x, y, rgb);
@@ -195,11 +213,11 @@ class EcoregionBiomeSourceSharedSamplingTest {
     }
 
     private static byte[] createEcoregionPng(int colorRgb) throws IOException {
-        BufferedImage image = new BufferedImage(
-            EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE,
-            EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE,
-            BufferedImage.TYPE_INT_RGB
-        );
+        BufferedImage image =
+                new BufferedImage(
+                        EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE,
+                        EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE,
+                        BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE; y++) {
             for (int x = 0; x < EarthGenConfig.ECOREGION_REDUCED_TILE_SIZE; x++) {
                 image.setRGB(x, y, colorRgb);
@@ -211,7 +229,11 @@ class EcoregionBiomeSourceSharedSamplingTest {
     }
 
     private static byte[] createSurfaceWaterPng(int argb) throws IOException {
-        BufferedImage image = new BufferedImage(EarthGenConfig.TILE_SIZE, EarthGenConfig.TILE_SIZE, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage image =
+                new BufferedImage(
+                        EarthGenConfig.TILE_SIZE,
+                        EarthGenConfig.TILE_SIZE,
+                        BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < EarthGenConfig.TILE_SIZE; y++) {
             for (int x = 0; x < EarthGenConfig.TILE_SIZE; x++) {
                 image.setRGB(x, y, argb);
@@ -235,7 +257,8 @@ class EcoregionBiomeSourceSharedSamplingTest {
         return Math.max(0, Math.min(255, value));
     }
 
-    private static EcoregionBiomeMappings.ResolvedBiomeMapping mapping(Map<Integer, Holder<Biome>> byColor) {
+    private static EcoregionBiomeMappings.ResolvedBiomeMapping mapping(
+            Map<Integer, Holder<Biome>> byColor) {
         Holder<Biome> ocean = dummyBiomeHolder();
         Holder<Biome> coldOcean = dummyBiomeHolder();
         Holder<Biome> lukewarmOcean = dummyBiomeHolder();
@@ -261,20 +284,19 @@ class EcoregionBiomeSourceSharedSamplingTest {
         possible.add(frozenRiver);
         possible.addAll(byColor.values());
         return new EcoregionBiomeMappings.ResolvedBiomeMapping(
-            Map.copyOf(byColor),
-            ocean,
-            coldOcean,
-            lukewarmOcean,
-            warmOcean,
-            frozenOcean,
-            deepOcean,
-            deepColdOcean,
-            deepLukewarmOcean,
-            deepFrozenOcean,
-            river,
-            frozenRiver,
-            Set.copyOf(possible)
-        );
+                Map.copyOf(byColor),
+                ocean,
+                coldOcean,
+                lukewarmOcean,
+                warmOcean,
+                frozenOcean,
+                deepOcean,
+                deepColdOcean,
+                deepLukewarmOcean,
+                deepFrozenOcean,
+                river,
+                frozenRiver,
+                Set.copyOf(possible));
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -282,15 +304,14 @@ class EcoregionBiomeSourceSharedSamplingTest {
         return (Holder<Biome>) (Holder) Holder.direct(new Object());
     }
 
-    private static EcoregionBiomeSource createSource(EcoregionBiomeMappings.ResolvedBiomeMapping mapping, int zoom) {
+    private static EcoregionBiomeSource createSource(
+            EcoregionBiomeMappings.ResolvedBiomeMapping mapping, int zoom) {
         return new EcoregionBiomeSource(
-            mapping,
-            EcoregionBiomeSource.SamplingAdapters.defaults(),
-            new EarthGenerationProfile(
-                zoom,
-                EarthGenConfig.DEFAULT_MAX_MOUNTAIN_Y,
-                EarthGenConfig.DEFAULT_OCEAN_FLOOR_Y
-            )
-        );
+                mapping,
+                EcoregionBiomeSource.SamplingAdapters.defaults(),
+                new EarthGenerationProfile(
+                        zoom,
+                        EarthGenConfig.DEFAULT_MAX_MOUNTAIN_Y,
+                        EarthGenConfig.DEFAULT_OCEAN_FLOOR_Y));
     }
 }

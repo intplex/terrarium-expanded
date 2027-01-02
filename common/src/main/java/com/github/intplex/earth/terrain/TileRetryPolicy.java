@@ -8,12 +8,13 @@ final class TileRetryPolicy {
     private static final long INITIAL_DELAY_MILLIS = 1_000;
     private static final long MAX_DELAY_MILLIS = 30_000;
 
-    private TileRetryPolicy() {
-    }
+    private TileRetryPolicy() {}
 
     static long delayMillis(int failedAttempt, double jitter) {
-        long ceiling = Math.min(MAX_DELAY_MILLIS,
-            INITIAL_DELAY_MILLIS << Math.min(5, Math.max(0, failedAttempt - 1)));
+        long ceiling =
+                Math.min(
+                        MAX_DELAY_MILLIS,
+                        INITIAL_DELAY_MILLIS << Math.min(5, Math.max(0, failedAttempt - 1)));
         return ceiling / 2 + (long) (ceiling / 2 * jitter);
     }
 

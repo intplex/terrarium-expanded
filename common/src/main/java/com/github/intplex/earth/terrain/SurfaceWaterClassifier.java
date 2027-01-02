@@ -6,8 +6,7 @@ public final class SurfaceWaterClassifier {
     static final int WATER_LIGHT_RGB = 0x99D9EA;
     static final int WATER_DARK_RGB = 0x0000AA;
 
-    private SurfaceWaterClassifier() {
-    }
+    private SurfaceWaterClassifier() {}
 
     public static int seasonalityMonths(int argb) {
         int alpha = (argb >>> 24) & 0xFF;
@@ -31,7 +30,9 @@ public final class SurfaceWaterClassifier {
         }
 
         double waterDistance = distanceToWaterGradientSquared(rgb);
-        double dryDistance = Math.min(colorDistanceSquared(rgb, DRY_RGB), colorDistanceSquared(rgb, NO_DATA_RGB));
+        double dryDistance =
+                Math.min(
+                        colorDistanceSquared(rgb, DRY_RGB), colorDistanceSquared(rgb, NO_DATA_RGB));
         if (waterDistance > dryDistance) {
             return 0;
         }
@@ -42,9 +43,9 @@ public final class SurfaceWaterClassifier {
     }
 
     /**
-     * Known source pixels are nontransparent water shades or explicitly dry whites.
-     * Gray no-data, transparency and unrecognized colors stay unknown even when
-     * their containing tile was downloaded successfully.
+     * Known source pixels are nontransparent water shades or explicitly dry whites. Gray no-data,
+     * transparency and unrecognized colors stay unknown even when their containing tile was
+     * downloaded successfully.
      */
     public static boolean isKnownPixel(int argb) {
         boolean hasVisibleAlpha = (argb >>> 24) != 0;
@@ -105,10 +106,14 @@ public final class SurfaceWaterClassifier {
         double deltaRed = ((WATER_LIGHT_RGB >>> 16) & 0xFF) - startRed;
         double deltaGreen = ((WATER_LIGHT_RGB >>> 8) & 0xFF) - startGreen;
         double deltaBlue = (WATER_LIGHT_RGB & 0xFF) - startBlue;
-        double lengthSquared = deltaRed * deltaRed + deltaGreen * deltaGreen + deltaBlue * deltaBlue;
+        double lengthSquared =
+                deltaRed * deltaRed + deltaGreen * deltaGreen + deltaBlue * deltaBlue;
         return lengthSquared <= 0.0
-            ? 0.0
-            : ((red - startRed) * deltaRed + (green - startGreen) * deltaGreen + (blue - startBlue) * deltaBlue) / lengthSquared;
+                ? 0.0
+                : ((red - startRed) * deltaRed
+                                + (green - startGreen) * deltaGreen
+                                + (blue - startBlue) * deltaBlue)
+                        / lengthSquared;
     }
 
     private static int red(int rgb) {

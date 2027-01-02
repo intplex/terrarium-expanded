@@ -6,8 +6,7 @@ import com.github.intplex.earth.EarthGenConfig;
 final class TerrainSourceZoom {
     static final int MIN_ZOOM = 6;
 
-    private TerrainSourceZoom() {
-    }
+    private TerrainSourceZoom() {}
 
     static boolean isSupported(int zoom) {
         return zoom >= MIN_ZOOM && zoom <= EarthGenConfig.MAX_ZOOM;
@@ -16,8 +15,12 @@ final class TerrainSourceZoom {
     static int validate(int zoom) {
         if (!isSupported(zoom)) {
             throw new IllegalArgumentException(
-                "Unsupported terrain source zoom " + zoom + "; supported source zooms are " + MIN_ZOOM + "-" + EarthGenConfig.MAX_ZOOM
-            );
+                    "Unsupported terrain source zoom "
+                            + zoom
+                            + "; supported source zooms are "
+                            + MIN_ZOOM
+                            + "-"
+                            + EarthGenConfig.MAX_ZOOM);
         }
         return zoom;
     }

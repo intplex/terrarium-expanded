@@ -2,27 +2,26 @@ package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
 import com.mojang.datafixers.util.Pair;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.function.Predicate;
+
 import net.minecraft.core.Holder;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Climate;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Predicate;
+
 public record CaveBiomeDepthProfile(
-    double undergroundMinDepth,
-    double bottomPlateauStartDepth,
-    double bottomDepth
-) {
+        double undergroundMinDepth, double bottomPlateauStartDepth, double bottomDepth) {
     private static final double EPSILON = 1.0e-6;
     private static final double FALLBACK_UNDERGROUND_MIN_DEPTH = 0.2;
     private static final double FALLBACK_BOTTOM_PLATEAU_START_DEPTH = 0.9;
     private static final double FALLBACK_BOTTOM_DEPTH = 1.1;
-    public static final CaveBiomeDepthProfile VANILLA_FALLBACK = new CaveBiomeDepthProfile(
-        FALLBACK_UNDERGROUND_MIN_DEPTH,
-        FALLBACK_BOTTOM_PLATEAU_START_DEPTH,
-        FALLBACK_BOTTOM_DEPTH
-    );
+    public static final CaveBiomeDepthProfile VANILLA_FALLBACK =
+            new CaveBiomeDepthProfile(
+                    FALLBACK_UNDERGROUND_MIN_DEPTH,
+                    FALLBACK_BOTTOM_PLATEAU_START_DEPTH,
+                    FALLBACK_BOTTOM_DEPTH);
 
     public CaveBiomeDepthProfile {
         undergroundMinDepth = finiteOrDefault(undergroundMinDepth, FALLBACK_UNDERGROUND_MIN_DEPTH);
@@ -31,13 +30,13 @@ public record CaveBiomeDepthProfile(
 
         undergroundMinDepth = Math.max(0.0, undergroundMinDepth);
         bottomDepth = Math.max(undergroundMinDepth, bottomDepth);
-        bottomPlateauStartDepth = Math.max(undergroundMinDepth, Math.min(bottomPlateauStartDepth, bottomDepth));
+        bottomPlateauStartDepth =
+                Math.max(undergroundMinDepth, Math.min(bottomPlateauStartDepth, bottomDepth));
     }
 
     public static CaveBiomeDepthProfile fromParameterList(
-        Climate.ParameterList<Holder<Biome>> parameters,
-        Predicate<Holder<Biome>> caveBiomePredicate
-    ) {
+            Climate.ParameterList<Holder<Biome>> parameters,
+            Predicate<Holder<Biome>> caveBiomePredicate) {
         if (parameters == null || caveBiomePredicate == null) {
             return VANILLA_FALLBACK;
         }
@@ -71,7 +70,10 @@ public record CaveBiomeDepthProfile(
         double plateauStartDepth = bottomDepth;
         for (double maxDepth : maxDepths) {
             if (maxDepth < bottomDepth - EPSILON) {
-                plateauStartDepth = Math.max(plateauStartDepth == bottomDepth ? maxDepth : plateauStartDepth, maxDepth);
+                plateauStartDepth =
+                        Math.max(
+                                plateauStartDepth == bottomDepth ? maxDepth : plateauStartDepth,
+                                maxDepth);
             }
         }
 

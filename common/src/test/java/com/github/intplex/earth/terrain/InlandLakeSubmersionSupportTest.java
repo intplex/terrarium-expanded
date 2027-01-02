@@ -1,16 +1,17 @@
 package com.github.intplex.earth.terrain;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class InlandLakeSubmersionSupportTest {
     private static final int HEAD = 63;
@@ -21,7 +22,9 @@ class InlandLakeSubmersionSupportTest {
         InlandLakeSubmersionSupport support = support(wet, 0, 0, 25, 25);
 
         assertTrue(support.contains(12, 12));
-        assertTrue(support.contains(4, 12), "A supported interior lobe can extend beyond the radius-eight anchor cells");
+        assertTrue(
+                support.contains(4, 12),
+                "A supported interior lobe can extend beyond the radius-eight anchor cells");
         assertTrue(support.contains(20, 12));
         assertFalse(support.contains(3, 12), "The shore zone remains outside the certificate");
         assertFalse(support.contains(0, 0));
@@ -32,7 +35,9 @@ class InlandLakeSubmersionSupportTest {
         Map<Long, EarthSamplingResult.TerrainProbe> wet = rectangle(0, 0, 13, 13);
         InlandLakeSubmersionSupport support = support(wet, 0, 0, 13, 13);
 
-        assertFalse(support.contains(6, 6), "A radius-four interior alone cannot certify a complete lake");
+        assertFalse(
+                support.contains(6, 6),
+                "A radius-four interior alone cannot certify a complete lake");
         assertEquals(InlandLakeSubmersionSupport.EMPTY, support);
     }
 
@@ -45,7 +50,9 @@ class InlandLakeSubmersionSupportTest {
 
         assertTrue(support.contains(12, 12));
         assertFalse(support.contains(29, 12));
-        assertFalse(support.contains(39, 12), "The second lobe has its own radius-four core but no broad anchor");
+        assertFalse(
+                support.contains(39, 12),
+                "The second lobe has its own radius-four core but no broad anchor");
     }
 
     @Test
@@ -61,18 +68,19 @@ class InlandLakeSubmersionSupportTest {
         InlandLakeSubmersionSupport support = support(wet, 0, 0, 48, 25);
 
         assertTrue(support.contains(12, 12));
-        assertFalse(support.contains(41, 12), "A non-uniform neck cannot transfer the broad anchor");
+        assertFalse(
+                support.contains(41, 12), "A non-uniform neck cannot transfer the broad anchor");
     }
 
     @Test
     void missingUnknownUnavailableOceanAndDryPixelsCannotCertifyTheirNeighborhood() {
-        List<EarthSamplingResult.TerrainProbe> invalid = List.of(
-            new EarthSamplingResult.TerrainProbe(true, HEAD, false, true, true),
-            new EarthSamplingResult.TerrainProbe(true, HEAD, false, true, false, true),
-            new EarthSamplingResult.TerrainProbe(false, HEAD, false, true, true, true),
-            new EarthSamplingResult.TerrainProbe(true, HEAD, true, true, true, true),
-            new EarthSamplingResult.TerrainProbe(true, HEAD, false, false, true, true)
-        );
+        List<EarthSamplingResult.TerrainProbe> invalid =
+                List.of(
+                        new EarthSamplingResult.TerrainProbe(true, HEAD, false, true, true),
+                        new EarthSamplingResult.TerrainProbe(true, HEAD, false, true, false, true),
+                        new EarthSamplingResult.TerrainProbe(false, HEAD, false, true, true, true),
+                        new EarthSamplingResult.TerrainProbe(true, HEAD, true, true, true, true),
+                        new EarthSamplingResult.TerrainProbe(true, HEAD, false, false, true, true));
         for (EarthSamplingResult.TerrainProbe invalidProbe : invalid) {
             Map<Long, EarthSamplingResult.TerrainProbe> wet = rectangle(0, 0, 40, 25);
             wet.put(key(20, 12), invalidProbe);
@@ -94,9 +102,8 @@ class InlandLakeSubmersionSupportTest {
                 wet.put(key(x, z), probe(HEAD + 1));
             }
         }
-        InlandLakeSubmersionSupport support = InlandLakeSubmersionSupport.fromCompleteLake(
-            wet, HEAD + 1, 0, 0, 31, 25
-        );
+        InlandLakeSubmersionSupport support =
+                InlandLakeSubmersionSupport.fromCompleteLake(wet, HEAD + 1, 0, 0, 31, 25);
 
         assertEquals(InlandLakeSubmersionSupport.EMPTY, support);
     }
@@ -147,12 +154,16 @@ class InlandLakeSubmersionSupportTest {
     }
 
     private static InlandLakeSubmersionSupport support(
-        Map<Long, EarthSamplingResult.TerrainProbe> wet, int minX, int minZ, int width, int depth
-    ) {
+            Map<Long, EarthSamplingResult.TerrainProbe> wet,
+            int minX,
+            int minZ,
+            int width,
+            int depth) {
         return InlandLakeSubmersionSupport.fromCompleteLake(wet, HEAD, minX, minZ, width, depth);
     }
 
-    private static Map<Long, EarthSamplingResult.TerrainProbe> rectangle(int minX, int minZ, int width, int depth) {
+    private static Map<Long, EarthSamplingResult.TerrainProbe> rectangle(
+            int minX, int minZ, int width, int depth) {
         Map<Long, EarthSamplingResult.TerrainProbe> result = new HashMap<>();
         for (int x = minX; x < minX + width; x++) {
             for (int z = minZ; z < minZ + depth; z++) {

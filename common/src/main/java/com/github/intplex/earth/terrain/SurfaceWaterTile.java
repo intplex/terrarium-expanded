@@ -1,6 +1,7 @@
 package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
+
 import java.awt.image.BufferedImage;
 
 public final class SurfaceWaterTile implements WeightedCacheValue {
@@ -11,11 +12,19 @@ public final class SurfaceWaterTile implements WeightedCacheValue {
     private final byte[] pixels;
 
     public SurfaceWaterTile(TileKey key, BufferedImage image) {
-        if (image.getWidth() != EarthGenConfig.TILE_SIZE || image.getHeight() != EarthGenConfig.TILE_SIZE) {
-            throw new IllegalArgumentException("Unexpected tile dimensions for " + key + ": " + image.getWidth() + "x" + image.getHeight());
+        if (image.getWidth() != EarthGenConfig.TILE_SIZE
+                || image.getHeight() != EarthGenConfig.TILE_SIZE) {
+            throw new IllegalArgumentException(
+                    "Unexpected tile dimensions for "
+                            + key
+                            + ": "
+                            + image.getWidth()
+                            + "x"
+                            + image.getHeight());
         }
         this.key = key;
-        int[] packed = image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+        int[] packed =
+                image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
         this.pixels = new byte[packed.length];
         for (int i = 0; i < packed.length; i++) {
             int months = SurfaceWaterClassifier.seasonalityMonths(packed[i]);

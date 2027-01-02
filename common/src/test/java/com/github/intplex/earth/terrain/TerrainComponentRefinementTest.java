@@ -1,11 +1,13 @@
 package com.github.intplex.earth.terrain;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
-import org.junit.jupiter.api.Test;
-
-import static org.junit.jupiter.api.Assertions.*;
 
 class TerrainComponentRefinementTest {
     private static final int MIN_Y = -64;
@@ -16,7 +18,8 @@ class TerrainComponentRefinementTest {
         Grid grid = tallPair();
         assertEquals(84, grid.cap(9, 9));
         assertEquals(84, grid.cap(10, 9));
-        assertEquals(79, grid.cap(10, 8), "A low source anomaly is not filled by positive suppression");
+        assertEquals(
+                79, grid.cap(10, 8), "A low source anomaly is not filled by positive suppression");
         assertEquals(84, grid.cap(10, 10));
     }
 
@@ -40,7 +43,8 @@ class TerrainComponentRefinementTest {
         grid.height(9, 8, 86);
         grid.height(8, 8, 85);
         assertEquals(85, grid.cap(9, 9));
-        assertEquals(86, grid.cap(9, 8), "The component path cannot remove a one-block shore shelf");
+        assertEquals(
+                86, grid.cap(9, 8), "The component path cannot remove a one-block shore shelf");
     }
 
     @Test
@@ -56,7 +60,10 @@ class TerrainComponentRefinementTest {
         int[] backward = {grid.cap(11, 7), grid.cap(10, 8), grid.cap(9, 9)};
         assertArrayEquals(new int[] {85, 85, 86}, forward);
         assertArrayEquals(new int[] {86, 85, 85}, backward);
-        assertEquals(85, grid.cap(8, 10), "A bank one block above the ambient is never a component member");
+        assertEquals(
+                85,
+                grid.cap(8, 10),
+                "A bank one block above the ambient is never a component member");
     }
 
     @Test
@@ -76,7 +83,10 @@ class TerrainComponentRefinementTest {
         grid.rectangle(2, 2, 2, 5, 84);
         assertEquals(95, grid.cap(4, 4), "Twelve low observations leave the median at the peak");
         grid.height(2, 6, 84);
-        assertEquals(84, grid.cap(4, 4), "Thirteen low observations put the median at the stable perimeter");
+        assertEquals(
+                84,
+                grid.cap(4, 4),
+                "Thirteen low observations put the median at the stable perimeter");
         grid.inBounds[grid.index(6, 6)] = false;
         assertEquals(95, grid.cap(4, 4), "A majority cannot substitute for complete observations");
     }
@@ -146,7 +156,10 @@ class TerrainComponentRefinementTest {
         Grid grid = new Grid(25, 84);
         grid.rectangle(8, 12, 12, 12, 95);
         assertEquals(6, TerrainComponentRefinement.OBSERVATION_RADIUS);
-        assertEquals(84, grid.cap(8, 12), "The farthest member needs a median observation six cells from the query");
+        assertEquals(
+                84,
+                grid.cap(8, 12),
+                "The farthest member needs a median observation six cells from the query");
         grid.inBounds[grid.index(14, 12)] = false;
         assertEquals(95, grid.cap(8, 12));
         assertEquals(95, grid.cap(12, 12));
@@ -188,16 +201,42 @@ class TerrainComponentRefinementTest {
 
     @Test
     void invalidLayoutsRangesAndStaleColumnsArePreserved() {
-        assertEquals(95, TerrainComponentRefinement.capHeight(null, null, null, 0, 0, 0, 95, MIN_Y, MAX_Y));
+        assertEquals(
+                95,
+                TerrainComponentRefinement.capHeight(null, null, null, 0, 0, 0, 95, MIN_Y, MAX_Y));
         Grid grid = tallPair();
-        assertEquals(94, TerrainComponentRefinement.capHeight(grid.inBounds, grid.y, grid.ocean, grid.stride,
-            10, 9, 94, MIN_Y, MAX_Y));
-        assertEquals(95, TerrainComponentRefinement.capHeight(grid.inBounds, grid.y, grid.ocean, grid.stride + 1,
-            10, 9, 95, MIN_Y, MAX_Y));
-        assertEquals(95, TerrainComponentRefinement.capHeight(grid.inBounds, grid.y, new boolean[2], grid.stride,
-            10, 9, 95, MIN_Y, MAX_Y));
-        assertEquals(95, TerrainComponentRefinement.capHeight(grid.inBounds, grid.y, grid.ocean, grid.stride,
-            10, 9, 95, 95, 95));
+        assertEquals(
+                94,
+                TerrainComponentRefinement.capHeight(
+                        grid.inBounds, grid.y, grid.ocean, grid.stride, 10, 9, 94, MIN_Y, MAX_Y));
+        assertEquals(
+                95,
+                TerrainComponentRefinement.capHeight(
+                        grid.inBounds,
+                        grid.y,
+                        grid.ocean,
+                        grid.stride + 1,
+                        10,
+                        9,
+                        95,
+                        MIN_Y,
+                        MAX_Y));
+        assertEquals(
+                95,
+                TerrainComponentRefinement.capHeight(
+                        grid.inBounds,
+                        grid.y,
+                        new boolean[2],
+                        grid.stride,
+                        10,
+                        9,
+                        95,
+                        MIN_Y,
+                        MAX_Y));
+        assertEquals(
+                95,
+                TerrainComponentRefinement.capHeight(
+                        grid.inBounds, grid.y, grid.ocean, grid.stride, 10, 9, 95, 95, 95));
         grid.height(0, 9, 95);
         assertEquals(95, grid.cap(0, 9));
     }
@@ -243,11 +282,17 @@ class TerrainComponentRefinementTest {
             Arrays.fill(inBounds, true);
         }
 
-        int index(int x, int z) { return x * stride + z; }
-        void height(int x, int z, int height) { y[index(x, z)] = height; }
+        int index(int x, int z) {
+            return x * stride + z;
+        }
+
+        void height(int x, int z, int height) {
+            y[index(x, z)] = height;
+        }
 
         int cap(int x, int z) {
-            return TerrainComponentRefinement.capHeight(inBounds, y, ocean, stride, x, z, y[index(x, z)], MIN_Y, MAX_Y);
+            return TerrainComponentRefinement.capHeight(
+                    inBounds, y, ocean, stride, x, z, y[index(x, z)], MIN_Y, MAX_Y);
         }
 
         void rectangle(int minX, int minZ, int maxX, int maxZ, int height) {

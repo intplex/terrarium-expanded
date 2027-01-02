@@ -1,9 +1,13 @@
 package com.github.intplex.earth.terrain;
 
-import java.util.Arrays;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.*;
+import java.util.Arrays;
 
 class InlandWaterPlateauRefinementTest {
     private static final int MIN_Y = -64;
@@ -12,8 +16,10 @@ class InlandWaterPlateauRefinementTest {
     @Test
     void disabledOptionsReadNoSourcesAndPreserveTheExactColumn() {
         var original = wet(64, 63);
-        var result = InlandWaterPlateauRefinement.refine(null, null, null, null, null, null,
-            0, 0, 0, original, false, false, MIN_Y, MAX_Y);
+        var result =
+                InlandWaterPlateauRefinement.refine(
+                        null, null, null, null, null, null, 0, 0, 0, original, false, false, MIN_Y,
+                        MAX_Y);
         assertSame(original, result.column());
         assertFalse(result.changed());
     }
@@ -163,8 +169,9 @@ class InlandWaterPlateauRefinementTest {
 
     @Test
     void loweringPreservesAcceptedTerrainAndAnAlreadyDeeperBed() {
-        assertEquals(new InlandWaterRefinement.Column(WaterBodyKind.RIVER, 64, 63, 55),
-            cap().refine(wet(64, 55), true, false).column());
+        assertEquals(
+                new InlandWaterRefinement.Column(WaterBodyKind.RIVER, 64, 63, 55),
+                cap().refine(wet(64, 55), true, false).column());
     }
 
     @Test
@@ -173,7 +180,8 @@ class InlandWaterPlateauRefinementTest {
         grid.wet(0, 1, 63);
         var result = grid.refine(wet(63, 62), false, true);
         assertEquals(InlandWaterRefinement.Change.ENCLOSED_WATER_RAISED, result.change());
-        assertEquals(new InlandWaterRefinement.Column(WaterBodyKind.RIVER, 63, 64, 62), result.column());
+        assertEquals(
+                new InlandWaterRefinement.Column(WaterBodyKind.RIVER, 63, 64, 62), result.column());
         assertEquals(55, grid.refine(wet(63, 55), false, true).column().solidTopY());
     }
 
@@ -223,7 +231,8 @@ class InlandWaterPlateauRefinementTest {
         assertEquals(cap.refine(wet(64, 63), true, false), cap.refine(wet(64, 63), true, true));
         Grid pocket = pocket();
         unchanged(pocket.refine(wet(63, 62), true, false), wet(63, 62));
-        assertEquals(pocket.refine(wet(63, 62), false, true), pocket.refine(wet(63, 62), true, true));
+        assertEquals(
+                pocket.refine(wet(63, 62), false, true), pocket.refine(wet(63, 62), true, true));
     }
 
     @Test
@@ -244,15 +253,30 @@ class InlandWaterPlateauRefinementTest {
     void legacyAndRefinedScratchOffsetsYieldTheSameDecision() {
         Grid legacy = cap(new Grid(40, 12, 12, 64));
         Grid refined = cap(new Grid(44, 14, 14, 64));
-        assertEquals(legacy.refine(wet(64, 63), true, true), refined.refine(wet(64, 63), true, true));
+        assertEquals(
+                legacy.refine(wet(64, 63), true, true), refined.refine(wet(64, 63), true, true));
     }
 
     @Test
     void gridEdgesInvalidShapesAndBuildLimitTargetsArePreserved() {
         Grid edge = cap(new Grid(16, 0, 6, 64));
         unchanged(edge.refine(wet(64, 63), true, true), wet(64, 63));
-        var malformed = InlandWaterPlateauRefinement.refine(new boolean[4], new boolean[4], new boolean[3],
-            new int[4], new boolean[4], new boolean[4], 2, 1, 1, wet(64, 63), true, true, MIN_Y, MAX_Y);
+        var malformed =
+                InlandWaterPlateauRefinement.refine(
+                        new boolean[4],
+                        new boolean[4],
+                        new boolean[3],
+                        new int[4],
+                        new boolean[4],
+                        new boolean[4],
+                        2,
+                        1,
+                        1,
+                        wet(64, 63),
+                        true,
+                        true,
+                        MIN_Y,
+                        MAX_Y);
         unchanged(malformed, wet(64, 63));
         Grid low = new Grid(40, 12, 12, MIN_Y + 1);
         low.wet(0, 0, MIN_Y + 1);
@@ -262,7 +286,9 @@ class InlandWaterPlateauRefinementTest {
         unchanged(high.refine(wet(MAX_Y - 1, MAX_Y - 2), false, true), wet(MAX_Y - 1, MAX_Y - 2));
     }
 
-    private static Grid cap() { return cap(new Grid(40, 12, 12, 64)); }
+    private static Grid cap() {
+        return cap(new Grid(40, 12, 12, 64));
+    }
 
     private static Grid cap(Grid grid) {
         grid.rectangle(1, -6, 6, 6, 63);
@@ -280,7 +306,8 @@ class InlandWaterPlateauRefinementTest {
     private static Grid smallSupportCap() {
         Grid grid = new Grid(40, 12, 12, 64);
         grid.wet(0, 0, 64);
-        for (int[] p : new int[][] {{1, 0}, {1, -1}, {1, 1}, {2, 0}, {2, -1}, {2, 1}, {3, 0}, {1, 2}}) {
+        for (int[] p :
+                new int[][] {{1, 0}, {1, -1}, {1, 1}, {2, 0}, {2, -1}, {2, 1}, {3, 0}, {1, 2}}) {
             grid.wet(p[0], p[1], 63);
         }
         return grid;
@@ -292,10 +319,13 @@ class InlandWaterPlateauRefinementTest {
 
     private static void shallowSuppressed(InlandWaterRefinement.Result result) {
         assertEquals(InlandWaterRefinement.Change.PERCHED_WATER_SUPPRESSED, result.change());
-        assertEquals(new InlandWaterRefinement.Column(WaterBodyKind.NONE, 64, MIN_Y, 63), result.column());
+        assertEquals(
+                new InlandWaterRefinement.Column(WaterBodyKind.NONE, 64, MIN_Y, 63),
+                result.column());
     }
 
-    private static void unchanged(InlandWaterRefinement.Result result, InlandWaterRefinement.Column original) {
+    private static void unchanged(
+            InlandWaterRefinement.Result result, InlandWaterRefinement.Column original) {
         assertFalse(result.changed());
         assertEquals(original, result.column());
     }
@@ -306,28 +336,44 @@ class InlandWaterPlateauRefinementTest {
         final int[] y;
 
         Grid(int stride, int cx, int cz, int bankY) {
-            this.stride = stride; this.cx = cx; this.cz = cz;
+            this.stride = stride;
+            this.cx = cx;
+            this.cz = cz;
             inBounds = new boolean[stride * stride];
-            available = new boolean[inBounds.length]; known = new boolean[inBounds.length];
-            ocean = new boolean[inBounds.length]; water = new boolean[inBounds.length];
+            available = new boolean[inBounds.length];
+            known = new boolean[inBounds.length];
+            ocean = new boolean[inBounds.length];
+            water = new boolean[inBounds.length];
             y = new int[inBounds.length];
-            Arrays.fill(inBounds, true); Arrays.fill(available, true);
-            Arrays.fill(known, true); Arrays.fill(y, bankY);
+            Arrays.fill(inBounds, true);
+            Arrays.fill(available, true);
+            Arrays.fill(known, true);
+            Arrays.fill(y, bankY);
         }
 
-        int index(int dx, int dz) { return (cx + dx) * stride + cz + dz; }
+        int index(int dx, int dz) {
+            return (cx + dx) * stride + cz + dz;
+        }
 
         void wet(int dx, int dz, int head) {
-            int i = index(dx, dz); water[i] = true; known[i] = true; y[i] = head;
+            int i = index(dx, dz);
+            water[i] = true;
+            known[i] = true;
+            y[i] = head;
         }
 
         void dry(int dx, int dz, int height, boolean pixelKnown) {
-            int i = index(dx, dz); water[i] = false; known[i] = pixelKnown; y[i] = height;
+            int i = index(dx, dz);
+            water[i] = false;
+            known[i] = pixelKnown;
+            y[i] = height;
         }
 
         void rectangle(int minX, int minZ, int maxX, int maxZ, int head) {
             for (int x = minX; x <= maxX; x++) {
-                for (int z = minZ; z <= maxZ; z++) { wet(x, z, head); }
+                for (int z = minZ; z <= maxZ; z++) {
+                    wet(x, z, head);
+                }
             }
         }
 
@@ -335,9 +381,11 @@ class InlandWaterPlateauRefinementTest {
             return at(0, 0, c, s, f);
         }
 
-        InlandWaterRefinement.Result at(int dx, int dz, InlandWaterRefinement.Column c, boolean s, boolean f) {
-            return InlandWaterPlateauRefinement.refine(inBounds, available, known, y, ocean, water,
-                stride, cx + dx, cz + dz, c, s, f, MIN_Y, MAX_Y);
+        InlandWaterRefinement.Result at(
+                int dx, int dz, InlandWaterRefinement.Column c, boolean s, boolean f) {
+            return InlandWaterPlateauRefinement.refine(
+                    inBounds, available, known, y, ocean, water, stride, cx + dx, cz + dz, c, s, f,
+                    MIN_Y, MAX_Y);
         }
     }
 }

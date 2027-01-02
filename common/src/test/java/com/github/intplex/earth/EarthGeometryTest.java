@@ -1,13 +1,15 @@
 package com.github.intplex.earth;
 
-import com.github.intplex.earth.EarthProjection.GeoBounds;
-import java.util.OptionalDouble;
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.github.intplex.earth.EarthProjection.GeoBounds;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.OptionalDouble;
 
 class EarthGeometryTest {
     private static final double RADIUS = 6_378_137.0;
@@ -39,13 +41,17 @@ class EarthGeometryTest {
     void closedGeographicEndpointsSelectValidEdgeTilesAndOffsets() {
         for (int zoom : new int[] {0, 1, 8, 18, 30}) {
             int last = (1 << zoom) - 1;
-            var northwest = EarthGeometry.geoToTile(EarthGeometry.MAX_MERCATOR_LATITUDE, -180.0, zoom).orElseThrow();
+            var northwest =
+                    EarthGeometry.geoToTile(EarthGeometry.MAX_MERCATOR_LATITUDE, -180.0, zoom)
+                            .orElseThrow();
             assertEquals(0, northwest.tileX());
             assertEquals(0, northwest.tileY());
             assertEquals(0.0, northwest.u());
             assertEquals(0.0, northwest.v());
 
-            var southeast = EarthGeometry.geoToTile(-EarthGeometry.MAX_MERCATOR_LATITUDE, 180.0, zoom).orElseThrow();
+            var southeast =
+                    EarthGeometry.geoToTile(-EarthGeometry.MAX_MERCATOR_LATITUDE, 180.0, zoom)
+                            .orElseThrow();
             assertEquals(last, southeast.tileX());
             assertEquals(last, southeast.tileY());
             assertEquals(Math.nextDown(1.0), southeast.u());
@@ -66,16 +72,23 @@ class EarthGeometryTest {
                     GeoBounds bounds = EarthGeometry.tileBounds(zoom, tileX, tileY);
                     assertTrue(bounds.westLongitude() < bounds.eastLongitude());
                     assertTrue(bounds.southLatitude() < bounds.northLatitude());
-                    var position = EarthGeometry.geoToTile(bounds.northLatitude(), bounds.westLongitude(), zoom).orElseThrow();
+                    var position =
+                            EarthGeometry.geoToTile(
+                                            bounds.northLatitude(), bounds.westLongitude(), zoom)
+                                    .orElseThrow();
                     assertEquals(tileX, position.tileX());
                     assertEquals(tileY, position.tileY());
                     assertEquals(0.0, position.u());
                     assertEquals(0.0, position.v());
                     if (tileX + 1 < count) {
-                        assertEquals(bounds.eastLongitude(), EarthGeometry.tileBounds(zoom, tileX + 1, tileY).westLongitude());
+                        assertEquals(
+                                bounds.eastLongitude(),
+                                EarthGeometry.tileBounds(zoom, tileX + 1, tileY).westLongitude());
                     }
                     if (tileY + 1 < count) {
-                        assertEquals(bounds.southLatitude(), EarthGeometry.tileBounds(zoom, tileX, tileY + 1).northLatitude());
+                        assertEquals(
+                                bounds.southLatitude(),
+                                EarthGeometry.tileBounds(zoom, tileX, tileY + 1).northLatitude());
                     }
                 }
             }
@@ -94,7 +107,9 @@ class EarthGeometryTest {
             int count = 1 << zoom;
             for (int x : new int[] {0, count / 2, count - 1}) {
                 for (int y : new int[] {0, count / 2, count - 1}) {
-                    var range = EarthGeometry.tileRange(EarthGeometry.tileBounds(zoom, x, y), zoom).orElseThrow();
+                    var range =
+                            EarthGeometry.tileRange(EarthGeometry.tileBounds(zoom, x, y), zoom)
+                                    .orElseThrow();
                     assertEquals(zoom, range.zoom());
                     assertEquals(x, range.minTileX());
                     assertEquals(y, range.minTileY());
@@ -110,9 +125,12 @@ class EarthGeometryTest {
     void tileRangesExcludeExactFarEdgesAndCountWithoutEnumeratingTiles() {
         GeoBounds northwest = EarthGeometry.tileBounds(3, 2, 3);
         GeoBounds southeast = EarthGeometry.tileBounds(3, 4, 5);
-        GeoBounds rectangle = new GeoBounds(
-            northwest.westLongitude(), southeast.southLatitude(), southeast.eastLongitude(), northwest.northLatitude()
-        );
+        GeoBounds rectangle =
+                new GeoBounds(
+                        northwest.westLongitude(),
+                        southeast.southLatitude(),
+                        southeast.eastLongitude(),
+                        northwest.northLatitude());
         var range = EarthGeometry.tileRange(rectangle, 3).orElseThrow();
         assertEquals(2, range.minTileX());
         assertEquals(3, range.minTileY());
@@ -121,12 +139,12 @@ class EarthGeometryTest {
         assertEquals(9L, range.tileCount());
 
         GeoBounds tile = EarthGeometry.tileBounds(4, 9, 7);
-        GeoBounds interior = new GeoBounds(
-            (3.0 * tile.westLongitude() + tile.eastLongitude()) / 4.0,
-            (3.0 * tile.southLatitude() + tile.northLatitude()) / 4.0,
-            (tile.westLongitude() + 3.0 * tile.eastLongitude()) / 4.0,
-            (tile.southLatitude() + 3.0 * tile.northLatitude()) / 4.0
-        );
+        GeoBounds interior =
+                new GeoBounds(
+                        (3.0 * tile.westLongitude() + tile.eastLongitude()) / 4.0,
+                        (3.0 * tile.southLatitude() + tile.northLatitude()) / 4.0,
+                        (tile.westLongitude() + 3.0 * tile.eastLongitude()) / 4.0,
+                        (tile.southLatitude() + 3.0 * tile.northLatitude()) / 4.0);
         var interiorRange = EarthGeometry.tileRange(interior, 4).orElseThrow();
         assertEquals(9, interiorRange.minTileX());
         assertEquals(9, interiorRange.maxTileX());
@@ -134,7 +152,8 @@ class EarthGeometryTest {
         assertEquals(7, interiorRange.maxTileY());
         assertEquals(1L, interiorRange.tileCount());
 
-        var entireWorld = EarthGeometry.tileRange(EarthGeometry.tileBounds(0, 0, 0), 30).orElseThrow();
+        var entireWorld =
+                EarthGeometry.tileRange(EarthGeometry.tileBounds(0, 0, 0), 30).orElseThrow();
         assertEquals(0, entireWorld.minTileX());
         assertEquals(0, entireWorld.minTileY());
         assertEquals((1 << 30) - 1, entireWorld.maxTileX());
@@ -144,19 +163,23 @@ class EarthGeometryTest {
 
     @Test
     void tileRangesRejectEmptyOrNonMercatorFootprintsAndInvalidZooms() {
-        for (GeoBounds bounds : new GeoBounds[] {
-            new GeoBounds(0.0, 0.0, 0.0, 1.0), new GeoBounds(0.0, 0.0, 1.0, 0.0),
-            new GeoBounds(1.0, 0.0, 0.0, 1.0), new GeoBounds(0.0, 1.0, 1.0, 0.0),
-            new GeoBounds(-180.01, 0.0, 0.0, 1.0), new GeoBounds(0.0, 0.0, 180.01, 1.0),
-            new GeoBounds(0.0, -90.0, 1.0, 0.0), new GeoBounds(0.0, 0.0, 1.0, 90.0),
-            new GeoBounds(Double.NaN, 0.0, 1.0, 1.0), new GeoBounds(0.0, 0.0, 1.0, Double.POSITIVE_INFINITY)
-        }) {
+        for (GeoBounds bounds :
+                new GeoBounds[] {
+                    new GeoBounds(0.0, 0.0, 0.0, 1.0), new GeoBounds(0.0, 0.0, 1.0, 0.0),
+                    new GeoBounds(1.0, 0.0, 0.0, 1.0), new GeoBounds(0.0, 1.0, 1.0, 0.0),
+                    new GeoBounds(-180.01, 0.0, 0.0, 1.0), new GeoBounds(0.0, 0.0, 180.01, 1.0),
+                    new GeoBounds(0.0, -90.0, 1.0, 0.0), new GeoBounds(0.0, 0.0, 1.0, 90.0),
+                    new GeoBounds(Double.NaN, 0.0, 1.0, 1.0),
+                            new GeoBounds(0.0, 0.0, 1.0, Double.POSITIVE_INFINITY)
+                }) {
             assertTrue(EarthGeometry.tileRange(bounds, 8).isEmpty());
         }
         GeoBounds valid = EarthGeometry.tileBounds(0, 0, 0);
         assertThrows(IllegalArgumentException.class, () -> EarthGeometry.tileRange(valid, -1));
         assertThrows(IllegalArgumentException.class, () -> EarthGeometry.tileRange(valid, 31));
-        assertThrows(IllegalArgumentException.class, () -> EarthGeometry.tileRange(new GeoBounds(1, 1, 0, 0), -1));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> EarthGeometry.tileRange(new GeoBounds(1, 1, 0, 0), -1));
         assertThrows(NullPointerException.class, () -> EarthGeometry.tileRange(null, 8));
     }
 
@@ -205,12 +228,27 @@ class EarthGeometryTest {
         assertEquals(CIRCUMFERENCE, EarthGeometry.EQUATORIAL_CIRCUMFERENCE_METERS);
         double atEquator = EarthGeometry.metersPerPixel(0.0, 0.0, 8, 256).orElseThrow();
         assertEquals(CIRCUMFERENCE / 65_536.0, atEquator, 1.0e-10);
-        assertEquals(atEquator / 2.0, EarthGeometry.metersPerPixel(0.0, 0.0, 9, 256).orElseThrow(), 1.0e-10);
-        assertEquals(atEquator / 2.0, EarthGeometry.metersPerPixel(0.0, 0.0, 8, 512).orElseThrow(), 1.0e-10);
-        assertEquals(atEquator / 2.0, EarthGeometry.metersPerPixel(60.0, 170.0, 8, 256).orElseThrow(), 1.0e-10);
-        assertEquals(atEquator / 2.0, EarthGeometry.metersPerPixel(-60.0, -170.0, 8, 256).orElseThrow(), 1.0e-10);
+        assertEquals(
+                atEquator / 2.0,
+                EarthGeometry.metersPerPixel(0.0, 0.0, 9, 256).orElseThrow(),
+                1.0e-10);
+        assertEquals(
+                atEquator / 2.0,
+                EarthGeometry.metersPerPixel(0.0, 0.0, 8, 512).orElseThrow(),
+                1.0e-10);
+        assertEquals(
+                atEquator / 2.0,
+                EarthGeometry.metersPerPixel(60.0, 170.0, 8, 256).orElseThrow(),
+                1.0e-10);
+        assertEquals(
+                atEquator / 2.0,
+                EarthGeometry.metersPerPixel(-60.0, -170.0, 8, 256).orElseThrow(),
+                1.0e-10);
         assertEquals(atEquator, EarthGeometry.metersPerPixel(0.0, 180.0, 8, 256).orElseThrow());
-        assertTrue(EarthGeometry.metersPerPixel(EarthGeometry.MAX_MERCATOR_LATITUDE, 0.0, 30, 1024).orElseThrow() > 0.0);
+        assertTrue(
+                EarthGeometry.metersPerPixel(EarthGeometry.MAX_MERCATOR_LATITUDE, 0.0, 30, 1024)
+                                .orElseThrow()
+                        > 0.0);
     }
 
     @Test
@@ -221,22 +259,26 @@ class EarthGeometryTest {
         assertEquals(Math.PI * RADIUS, world.northSouthMeters(), 1.0e-7);
         assertEquals(CIRCUMFERENCE, world.eastWestMetersAtCenterLatitude(), 1.0e-7);
         assertEquals(4.0 * Math.PI * RADIUS * RADIUS, world.areaSquareMeters(), 1.0);
-        assertTrue(world.areaSquareMeters() < world.northSouthMeters() * world.eastWestMetersAtCenterLatitude());
+        assertTrue(
+                world.areaSquareMeters()
+                        < world.northSouthMeters() * world.eastWestMetersAtCenterLatitude());
 
         GeoBounds region = new GeoBounds(0.0, 30.0, 90.0, 60.0);
         var measured = EarthGeometry.measure(region).orElseThrow();
         assertEquals(RADIUS * Math.PI / 6.0, measured.northSouthMeters(), 1.0e-8);
-        assertEquals(RADIUS * Math.PI / 2.0 / Math.sqrt(2.0), measured.eastWestMetersAtCenterLatitude(), 1.0e-8);
+        assertEquals(
+                RADIUS * Math.PI / 2.0 / Math.sqrt(2.0),
+                measured.eastWestMetersAtCenterLatitude(),
+                1.0e-8);
         double expectedArea = RADIUS * RADIUS * Math.PI / 2.0 * (Math.sqrt(3.0) / 2.0 - 0.5);
         assertEquals(expectedArea, measured.areaSquareMeters(), expectedArea * 1.0e-14);
 
         GeoBounds mercatorWorld = EarthGeometry.tileBounds(0, 0, 0);
         double capRadians = Math.toRadians(EarthGeometry.MAX_MERCATOR_LATITUDE);
         assertEquals(
-            4.0 * Math.PI * RADIUS * RADIUS * Math.sin(capRadians),
-            EarthGeometry.measure(mercatorWorld).orElseThrow().areaSquareMeters(),
-            1.0
-        );
+                4.0 * Math.PI * RADIUS * RADIUS * Math.sin(capRadians),
+                EarthGeometry.measure(mercatorWorld).orElseThrow().areaSquareMeters(),
+                1.0);
     }
 
     @Test
@@ -254,8 +296,12 @@ class EarthGeometryTest {
         double north = Math.nextUp(south);
         var thin = EarthGeometry.measure(new GeoBounds(0.0, south, 0.01, north)).orElseThrow();
         double expectedHeight = RADIUS * Math.toRadians(north - south);
-        double expectedArea = RADIUS * RADIUS * Math.toRadians(0.01) * Math.toRadians(north - south)
-            * Math.cos(Math.toRadians((north + south) / 2.0));
+        double expectedArea =
+                RADIUS
+                        * RADIUS
+                        * Math.toRadians(0.01)
+                        * Math.toRadians(north - south)
+                        * Math.cos(Math.toRadians((north + south) / 2.0));
         assertTrue(thin.areaSquareMeters() > 0.0);
         assertEquals(expectedHeight, thin.northSouthMeters(), expectedHeight * 1.0e-14);
         assertEquals(expectedArea, thin.areaSquareMeters(), expectedArea * 1.0e-14);
@@ -264,15 +310,32 @@ class EarthGeometryTest {
     @Test
     void distancesUseShortestGreatCircleArcsIncludingDatelineAndPoles() {
         assertEquals(0.0, EarthGeometry.distanceMeters(12.0, 34.0, 12.0, 34.0).orElseThrow());
-        assertEquals(Math.PI * RADIUS / 2.0, EarthGeometry.distanceMeters(0.0, 0.0, 0.0, 90.0).orElseThrow(), 1.0e-7);
-        assertEquals(Math.PI * RADIUS, EarthGeometry.distanceMeters(90.0, 0.0, -90.0, 0.0).orElseThrow(), 1.0e-7);
-        assertEquals(Math.PI * RADIUS, EarthGeometry.distanceMeters(0.0, 0.0, 0.0, 180.0).orElseThrow(), 1.0e-7);
-        assertEquals(RADIUS * Math.toRadians(2.0), EarthGeometry.distanceMeters(0.0, 179.0, 0.0, -179.0).orElseThrow(), 1.0e-7);
-        assertEquals(0.0, EarthGeometry.distanceMeters(90.0, 0.0, 90.0, 180.0).orElseThrow(), 1.0e-8);
-        assertEquals(0.0, EarthGeometry.distanceMeters(0.0, -180.0, 0.0, 180.0).orElseThrow(), 1.0e-8);
+        assertEquals(
+                Math.PI * RADIUS / 2.0,
+                EarthGeometry.distanceMeters(0.0, 0.0, 0.0, 90.0).orElseThrow(),
+                1.0e-7);
+        assertEquals(
+                Math.PI * RADIUS,
+                EarthGeometry.distanceMeters(90.0, 0.0, -90.0, 0.0).orElseThrow(),
+                1.0e-7);
+        assertEquals(
+                Math.PI * RADIUS,
+                EarthGeometry.distanceMeters(0.0, 0.0, 0.0, 180.0).orElseThrow(),
+                1.0e-7);
+        assertEquals(
+                RADIUS * Math.toRadians(2.0),
+                EarthGeometry.distanceMeters(0.0, 179.0, 0.0, -179.0).orElseThrow(),
+                1.0e-7);
+        assertEquals(
+                0.0, EarthGeometry.distanceMeters(90.0, 0.0, 90.0, 180.0).orElseThrow(), 1.0e-8);
+        assertEquals(
+                0.0, EarthGeometry.distanceMeters(0.0, -180.0, 0.0, 180.0).orElseThrow(), 1.0e-8);
 
         double oneMeterLatitude = Math.toDegrees(1.0 / RADIUS);
-        assertEquals(1.0, EarthGeometry.distanceMeters(0.0, 0.0, oneMeterLatitude, 0.0).orElseThrow(), 1.0e-9);
+        assertEquals(
+                1.0,
+                EarthGeometry.distanceMeters(0.0, 0.0, oneMeterLatitude, 0.0).orElseThrow(),
+                1.0e-9);
         double outward = EarthGeometry.distanceMeters(48.0, -70.0, -25.0, 120.0).orElseThrow();
         double inward = EarthGeometry.distanceMeters(-25.0, 120.0, 48.0, -70.0).orElseThrow();
         assertEquals(outward, inward, 1.0e-8);
@@ -280,38 +343,66 @@ class EarthGeometryTest {
 
     @Test
     void invalidCoordinatesReturnEmptyWhileInvalidTileConfigurationThrows() {
-        for (double[] coordinate : new double[][] {
-            {Double.NaN, 0.0}, {0.0, Double.NaN}, {Double.POSITIVE_INFINITY, 0.0},
-            {0.0, Double.NEGATIVE_INFINITY}, {90.0, 0.0}, {-90.0, 0.0}, {0.0, 180.01}, {0.0, -180.01}
-        }) {
+        for (double[] coordinate :
+                new double[][] {
+                    {Double.NaN, 0.0},
+                    {0.0, Double.NaN},
+                    {Double.POSITIVE_INFINITY, 0.0},
+                    {0.0, Double.NEGATIVE_INFINITY},
+                    {90.0, 0.0},
+                    {-90.0, 0.0},
+                    {0.0, 180.01},
+                    {0.0, -180.01}
+                }) {
             assertTrue(EarthGeometry.geoToTile(coordinate[0], coordinate[1], 8).isEmpty());
-            assertTrue(EarthGeometry.metersPerPixel(coordinate[0], coordinate[1], 8, 256).isEmpty());
+            assertTrue(
+                    EarthGeometry.metersPerPixel(coordinate[0], coordinate[1], 8, 256).isEmpty());
         }
         for (int zoom : new int[] {-1, 31, Integer.MIN_VALUE, Integer.MAX_VALUE}) {
-            assertThrows(IllegalArgumentException.class, () -> EarthGeometry.geoToTile(0.0, 0.0, zoom));
-            assertThrows(IllegalArgumentException.class, () -> EarthGeometry.tileBounds(zoom, 0, 0));
-            assertThrows(IllegalArgumentException.class, () -> EarthGeometry.metersPerPixel(0.0, 0.0, zoom, 256));
+            assertThrows(
+                    IllegalArgumentException.class, () -> EarthGeometry.geoToTile(0.0, 0.0, zoom));
+            assertThrows(
+                    IllegalArgumentException.class, () -> EarthGeometry.tileBounds(zoom, 0, 0));
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> EarthGeometry.metersPerPixel(0.0, 0.0, zoom, 256));
         }
         for (int pixels : new int[] {0, -1, Integer.MIN_VALUE}) {
-            assertThrows(IllegalArgumentException.class, () -> EarthGeometry.metersPerPixel(0.0, 0.0, 8, pixels));
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> EarthGeometry.metersPerPixel(0.0, 0.0, 8, pixels));
         }
-        for (int[] address : new int[][] {{0, -1, 0}, {0, 0, -1}, {0, 1, 0}, {0, 0, 1}, {30, Integer.MAX_VALUE, 0}}) {
-            assertThrows(IllegalArgumentException.class, () -> EarthGeometry.tileBounds(address[0], address[1], address[2]));
+        for (int[] address :
+                new int[][] {
+                    {0, -1, 0}, {0, 0, -1}, {0, 1, 0}, {0, 0, 1}, {30, Integer.MAX_VALUE, 0}
+                }) {
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> EarthGeometry.tileBounds(address[0], address[1], address[2]));
         }
-        for (GeoBounds bounds : new GeoBounds[] {
-            new GeoBounds(10.0, 0.0, -10.0, 1.0), new GeoBounds(0.0, 10.0, 1.0, 0.0),
-            new GeoBounds(-180.01, 0.0, 0.0, 1.0), new GeoBounds(0.0, 0.0, 180.01, 1.0),
-            new GeoBounds(0.0, -90.01, 1.0, 0.0), new GeoBounds(0.0, 0.0, 1.0, 90.01),
-            new GeoBounds(Double.NaN, 0.0, 1.0, 1.0), new GeoBounds(0.0, 0.0, 1.0, Double.POSITIVE_INFINITY)
-        }) {
+        for (GeoBounds bounds :
+                new GeoBounds[] {
+                    new GeoBounds(10.0, 0.0, -10.0, 1.0), new GeoBounds(0.0, 10.0, 1.0, 0.0),
+                    new GeoBounds(-180.01, 0.0, 0.0, 1.0), new GeoBounds(0.0, 0.0, 180.01, 1.0),
+                    new GeoBounds(0.0, -90.01, 1.0, 0.0), new GeoBounds(0.0, 0.0, 1.0, 90.01),
+                    new GeoBounds(Double.NaN, 0.0, 1.0, 1.0),
+                            new GeoBounds(0.0, 0.0, 1.0, Double.POSITIVE_INFINITY)
+                }) {
             assertTrue(EarthGeometry.measure(bounds).isEmpty());
         }
-        for (double[] coordinate : new double[][] {{91.0, 0.0}, {0.0, 181.0}, {Double.NaN, 0.0}, {0.0, Double.POSITIVE_INFINITY}}) {
-            OptionalDouble invalidStart = EarthGeometry.distanceMeters(coordinate[0], coordinate[1], 0.0, 0.0);
-            OptionalDouble invalidEnd = EarthGeometry.distanceMeters(0.0, 0.0, coordinate[0], coordinate[1]);
+        for (double[] coordinate :
+                new double[][] {
+                    {91.0, 0.0}, {0.0, 181.0}, {Double.NaN, 0.0}, {0.0, Double.POSITIVE_INFINITY}
+                }) {
+            OptionalDouble invalidStart =
+                    EarthGeometry.distanceMeters(coordinate[0], coordinate[1], 0.0, 0.0);
+            OptionalDouble invalidEnd =
+                    EarthGeometry.distanceMeters(0.0, 0.0, coordinate[0], coordinate[1]);
             assertFalse(invalidStart.isPresent());
             assertFalse(invalidEnd.isPresent());
         }
-        assertTrue(EarthGeometry.distanceMeters(89.0, 0.0, 90.0, 0.0).isPresent(), "distance supports the globe beyond Mercator coverage");
+        assertTrue(
+                EarthGeometry.distanceMeters(89.0, 0.0, 90.0, 0.0).isPresent(),
+                "distance supports the globe beyond Mercator coverage");
     }
 }

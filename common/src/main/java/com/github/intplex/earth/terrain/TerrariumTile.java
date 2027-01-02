@@ -1,6 +1,7 @@
 package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
+
 import java.awt.image.BufferedImage;
 
 public final class TerrariumTile implements WeightedCacheValue {
@@ -14,12 +15,20 @@ public final class TerrariumTile implements WeightedCacheValue {
     }
 
     TerrariumTile(TileKey key, BufferedImage image, String sourcePngSha256) {
-        if (image.getWidth() != EarthGenConfig.TILE_SIZE || image.getHeight() != EarthGenConfig.TILE_SIZE) {
-            throw new IllegalArgumentException("Unexpected tile dimensions for " + key + ": " + image.getWidth() + "x" + image.getHeight());
+        if (image.getWidth() != EarthGenConfig.TILE_SIZE
+                || image.getHeight() != EarthGenConfig.TILE_SIZE) {
+            throw new IllegalArgumentException(
+                    "Unexpected tile dimensions for "
+                            + key
+                            + ": "
+                            + image.getWidth()
+                            + "x"
+                            + image.getHeight());
         }
         this.key = key;
         this.sourcePngSha256 = sourcePngSha256;
-        int[] packed = image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+        int[] packed =
+                image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
         this.rgb = new byte[packed.length * BYTES_PER_PIXEL];
         for (int i = 0; i < packed.length; i++) {
             int pixel = packed[i];

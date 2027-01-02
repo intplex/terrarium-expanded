@@ -1,11 +1,12 @@
 package com.github.intplex.earth.terrain;
 
-import java.util.OptionalDouble;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import java.util.OptionalDouble;
 
 class OceanSurfaceTemperatureServiceTest {
     @AfterEach
@@ -53,7 +54,9 @@ class OceanSurfaceTemperatureServiceTest {
         short[] grid = new short[OceanSurfaceTemperatureService.CELL_COUNT];
         OceanSurfaceTemperatureService.setPackedSstForTesting(grid);
 
-        OptionalDouble sampled = OceanSurfaceTemperatureService.sampleMeanAnnualSstAtBlock(Integer.MIN_VALUE, Integer.MIN_VALUE, 8);
+        OptionalDouble sampled =
+                OceanSurfaceTemperatureService.sampleMeanAnnualSstAtBlock(
+                        Integer.MIN_VALUE, Integer.MIN_VALUE, 8);
         assertTrue(sampled.isEmpty());
     }
 

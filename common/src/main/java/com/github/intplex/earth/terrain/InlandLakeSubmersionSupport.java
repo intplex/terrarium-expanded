@@ -9,7 +9,8 @@ import java.util.Objects;
 final class InlandLakeSubmersionSupport {
     static final int INTERIOR_RADIUS = 4;
     static final int ANCHOR_RADIUS = 8;
-    static final InlandLakeSubmersionSupport EMPTY = new InlandLakeSubmersionSupport(0, 0, 0, 0, new long[0]);
+    static final InlandLakeSubmersionSupport EMPTY =
+            new InlandLakeSubmersionSupport(0, 0, 0, 0, new long[0]);
 
     private final int minX;
     private final int minZ;
@@ -17,7 +18,8 @@ final class InlandLakeSubmersionSupport {
     private final int depth;
     private final long[] membership;
 
-    private InlandLakeSubmersionSupport(int minX, int minZ, int width, int depth, long[] membership) {
+    private InlandLakeSubmersionSupport(
+            int minX, int minZ, int width, int depth, long[] membership) {
         this.minX = minX;
         this.minZ = minZ;
         this.width = width;
@@ -27,13 +29,12 @@ final class InlandLakeSubmersionSupport {
 
     /** Reads the already complete raw component; no source or chunk queries occur here. */
     static InlandLakeSubmersionSupport fromCompleteLake(
-        Map<Long, EarthSamplingResult.TerrainProbe> wet,
-        int surfaceY,
-        int minX,
-        int minZ,
-        int width,
-        int depth
-    ) {
+            Map<Long, EarthSamplingResult.TerrainProbe> wet,
+            int surfaceY,
+            int minX,
+            int minZ,
+            int width,
+            int depth) {
         Objects.requireNonNull(wet, "wet");
         boolean boundedWidth = width > 0 && width <= InlandLakeResolver.MAX_SPAN;
         boolean boundedDepth = depth > 0 && depth <= InlandLakeResolver.MAX_SPAN;
@@ -113,7 +114,8 @@ final class InlandLakeSubmersionSupport {
         return membership.length == 0 ? 0 : 64 + Long.BYTES * membership.length;
     }
 
-    private static int enqueueInterior(int index, boolean[] interior, BitSet supported, int[] queue, int tail) {
+    private static int enqueueInterior(
+            int index, boolean[] interior, BitSet supported, int[] queue, int tail) {
         if (interior[index] && !supported.get(index)) {
             supported.set(index);
             queue[tail++] = index;
@@ -122,8 +124,11 @@ final class InlandLakeSubmersionSupport {
     }
 
     private static boolean hasFlatKnownWaterDiamond(
-        Map<Long, EarthSamplingResult.TerrainProbe> wet, int centerX, int centerZ, int surfaceY, int radius
-    ) {
+            Map<Long, EarthSamplingResult.TerrainProbe> wet,
+            int centerX,
+            int centerZ,
+            int surfaceY,
+            int radius) {
         for (int dx = -radius; dx <= radius; dx++) {
             int remaining = radius - Math.abs(dx);
             for (int dz = -remaining; dz <= remaining; dz++) {
@@ -139,8 +144,12 @@ final class InlandLakeSubmersionSupport {
                 if (probe == null) {
                     return false;
                 }
-                boolean observed = probe.inBounds() && probe.surfaceWaterDataAvailable() && probe.surfaceWaterPixelKnown();
-                boolean sameLevelInlandWater = !probe.ocean() && probe.rawSurfaceWater() && probe.terrainY() == surfaceY;
+                boolean observed =
+                        probe.inBounds()
+                                && probe.surfaceWaterDataAvailable()
+                                && probe.surfaceWaterPixelKnown();
+                boolean sameLevelInlandWater =
+                        !probe.ocean() && probe.rawSurfaceWater() && probe.terrainY() == surfaceY;
                 if (!observed || !sameLevelInlandWater) {
                     return false;
                 }

@@ -1,6 +1,7 @@
 package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -8,7 +9,8 @@ import java.nio.ByteOrder;
 import java.util.OptionalDouble;
 
 public final class OceanSurfaceTemperatureService {
-    static final String RESOURCE_PATH = "/data/terrarium_expanded/ocean/woa23_sst_1deg_surface_annual_1991_2020.i16le";
+    static final String RESOURCE_PATH =
+            "/data/terrarium_expanded/ocean/woa23_sst_1deg_surface_annual_1991_2020.i16le";
     static final int LAT_CELLS = 180;
     static final int LON_CELLS = 360;
     static final int CELL_COUNT = LAT_CELLS * LON_CELLS;
@@ -19,8 +21,7 @@ public final class OceanSurfaceTemperatureService {
     private static volatile short[] packedSst;
     private static volatile String sourceHash;
 
-    private OceanSurfaceTemperatureService() {
-    }
+    private OceanSurfaceTemperatureService() {}
 
     public static OptionalDouble sampleMeanAnnualSstAtBlock(int blockX, int blockZ, int zoom) {
         var geo = EarthGenConfig.blockToGeo(blockX, blockZ, zoom);
@@ -33,7 +34,9 @@ public final class OceanSurfaceTemperatureService {
     static double sampleMeanAnnualSst(double latitude, double longitude) {
         short[] grid = requirePackedSst();
 
-        double latIndex = clamp(latitude, LAT_START_CENTER, LAT_START_CENTER + (LAT_CELLS - 1)) - LAT_START_CENTER;
+        double latIndex =
+                clamp(latitude, LAT_START_CENTER, LAT_START_CENTER + (LAT_CELLS - 1))
+                        - LAT_START_CENTER;
         double lonIndex = positiveMod(longitude - LON_START_CENTER, LON_CELLS);
 
         int lat0 = (int) Math.floor(latIndex);
@@ -57,7 +60,8 @@ public final class OceanSurfaceTemperatureService {
     static short[] requirePackedSst() {
         short[] local = packedSst;
         if (local != null) {
-            SourceInputObservation.resourceIdentity("ocean-temperature", RESOURCE_PATH, sourceHash, CELL_COUNT * Short.BYTES);
+            SourceInputObservation.resourceIdentity(
+                    "ocean-temperature", RESOURCE_PATH, sourceHash, CELL_COUNT * Short.BYTES);
             return local;
         }
         synchronized (OceanSurfaceTemperatureService.class) {
@@ -72,14 +76,19 @@ public final class OceanSurfaceTemperatureService {
 
     public static void setPackedSstForTesting(short[] replacement) {
         if (replacement != null && replacement.length != CELL_COUNT) {
-            throw new IllegalArgumentException("Unexpected SST grid length " + replacement.length + "; expected " + CELL_COUNT);
+            throw new IllegalArgumentException(
+                    "Unexpected SST grid length "
+                            + replacement.length
+                            + "; expected "
+                            + CELL_COUNT);
         }
         packedSst = replacement;
         sourceHash = null;
     }
 
     private static short[] loadPackedSst() {
-        try (InputStream stream = OceanSurfaceTemperatureService.class.getResourceAsStream(RESOURCE_PATH)) {
+        try (InputStream stream =
+                OceanSurfaceTemperatureService.class.getResourceAsStream(RESOURCE_PATH)) {
             if (stream == null) {
                 SourceInputObservation.resource("ocean-temperature", RESOURCE_PATH, null);
                 throw new IllegalStateException("Missing ocean SST resource: " + RESOURCE_PATH);
@@ -89,14 +98,17 @@ public final class OceanSurfaceTemperatureService {
             int expectedBytes = CELL_COUNT * Short.BYTES;
             if (bytes.length != expectedBytes) {
                 throw new IllegalStateException(
-                    "Unexpected ocean SST resource size " + bytes.length + "; expected " + expectedBytes
-                );
+                        "Unexpected ocean SST resource size "
+                                + bytes.length
+                                + "; expected "
+                                + expectedBytes);
             }
             short[] out = new short[CELL_COUNT];
             ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(out);
             return out;
         } catch (IOException exception) {
-            throw new IllegalStateException("Failed reading ocean SST resource: " + RESOURCE_PATH, exception);
+            throw new IllegalStateException(
+                    "Failed reading ocean SST resource: " + RESOURCE_PATH, exception);
         }
     }
 

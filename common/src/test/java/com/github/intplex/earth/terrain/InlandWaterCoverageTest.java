@@ -1,15 +1,17 @@
 package com.github.intplex.earth.terrain;
 
-import java.util.function.IntBinaryOperator;
-import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.Test;
+
+import java.util.function.IntBinaryOperator;
+
 class InlandWaterCoverageTest {
-    private static final IntBinaryOperator NO_READ = (x, z) -> {
-        throw new AssertionError("Unexpected neighbor read");
-    };
+    private static final IntBinaryOperator NO_READ =
+            (x, z) -> {
+                throw new AssertionError("Unexpected neighbor read");
+            };
 
     @Test
     void onlyAmbiguousCoarseWaterNeedsNeighbors() {
@@ -20,7 +22,8 @@ class InlandWaterCoverageTest {
             assertTrue(InlandWaterCoverage.accepts(zoom, 240, NO_READ));
         }
         for (int zoom = 11; zoom <= 12; zoom++) {
-            assertTrue(InlandWaterCoverage.accepts(zoom, 0, NO_READ), "Faint but seasonally eligible");
+            assertTrue(
+                    InlandWaterCoverage.accepts(zoom, 0, NO_READ), "Faint but seasonally eligible");
             assertTrue(InlandWaterCoverage.accepts(zoom, 64, NO_READ));
         }
     }
@@ -50,7 +53,8 @@ class InlandWaterCoverageTest {
         assertTrue(InlandWaterCoverage.accepts(8, 64, (x, z) -> 0));
         assertTrue(InlandWaterCoverage.accepts(8, 96, (x, z) -> x >= 0 ? 96 : 0));
         assertTrue(InlandWaterCoverage.accepts(8, 96, (x, z) -> 96));
-        assertFalse(InlandWaterCoverage.accepts(8, 96, (x, z) -> x == -1 && z == -1
-            ? InlandWaterCoverage.UNAVAILABLE : 0));
+        assertFalse(
+                InlandWaterCoverage.accepts(
+                        8, 96, (x, z) -> x == -1 && z == -1 ? InlandWaterCoverage.UNAVAILABLE : 0));
     }
 }

@@ -1,22 +1,27 @@
 package com.github.intplex.earth.terrain;
 
 import com.github.intplex.earth.EarthGenConfig;
+
 import java.util.Arrays;
 
 final class TerrainChunkSnapshotBuilder {
     private static final int LEGACY_MARGIN = TerrainMetricsKernel.RELIEF_RADIUS_BLOCKS;
     // Metrics need complete component/median observations, whose inputs also
     // need the legacy cleanup's one-block neighborhood.
-    private static final int REFINED_MARGIN = LEGACY_MARGIN + TerrainComponentRefinement.OBSERVATION_RADIUS + 1;
+    private static final int REFINED_MARGIN =
+            LEGACY_MARGIN + TerrainComponentRefinement.OBSERVATION_RADIUS + 1;
     private static final ThreadLocal<ScratchBuffers> SCRATCH_BUFFERS =
-        ThreadLocal.withInitial(() -> new ScratchBuffers(LEGACY_MARGIN));
+            ThreadLocal.withInitial(() -> new ScratchBuffers(LEGACY_MARGIN));
     private static final ThreadLocal<ScratchBuffers> REFINED_SCRATCH_BUFFERS =
-        ThreadLocal.withInitial(() -> new ScratchBuffers(REFINED_MARGIN));
+            ThreadLocal.withInitial(() -> new ScratchBuffers(REFINED_MARGIN));
 
-    private TerrainChunkSnapshotBuilder() {
-    }
+    private TerrainChunkSnapshotBuilder() {}
 
-    static TerrainChunkSnapshot build(int chunkMinX, int chunkMinZ, TerrainService.RuntimeState runtimeState, EarthRuntimeContext context) {
+    static TerrainChunkSnapshot build(
+            int chunkMinX,
+            int chunkMinZ,
+            TerrainService.RuntimeState runtimeState,
+            EarthRuntimeContext context) {
         int chunkCellCount = TerrainService.CHUNK_WIDTH * TerrainService.CHUNK_WIDTH;
         int chunkBitWords = (chunkCellCount + Long.SIZE - 1) / Long.SIZE;
 
@@ -34,8 +39,11 @@ final class TerrainChunkSnapshotBuilder {
         float[] erosion = new float[chunkCellCount];
         float[] weirdness = new float[chunkCellCount];
 
-        boolean refineColumns = EarthGenerationProfile.TERRAIN_FIXES_ISOLATED_COLUMNS.equals(context.profile().terrainFixes());
-        ScratchBuffers scratch = refineColumns ? REFINED_SCRATCH_BUFFERS.get() : SCRATCH_BUFFERS.get();
+        boolean refineColumns =
+                EarthGenerationProfile.TERRAIN_FIXES_ISOLATED_COLUMNS.equals(
+                        context.profile().terrainFixes());
+        ScratchBuffers scratch =
+                refineColumns ? REFINED_SCRATCH_BUFFERS.get() : SCRATCH_BUFFERS.get();
         int margin = scratch.margin;
         int stride = scratch.stride;
         boolean[] sampleInBounds = scratch.sampleInBounds;
@@ -55,19 +63,23 @@ final class TerrainChunkSnapshotBuilder {
             for (int sampleZ = 0; sampleZ < stride; sampleZ++) {
                 int blockZ = chunkMinZ + sampleZ - margin;
                 int sampleIndex = sampleIndex(sampleX, sampleZ, stride);
-                EarthSamplingFacade.sampleTerrainInto(context, blockX, blockZ, tileCaches, sampleProbe);
+                EarthSamplingFacade.sampleTerrainInto(
+                        context, blockX, blockZ, tileCaches, sampleProbe);
                 sampleInBounds[sampleIndex] = sampleProbe.inBounds();
                 sampleTerrainY[sampleIndex] = sampleProbe.terrainY();
                 sampleOceanMask[sampleIndex] = sampleProbe.ocean();
                 sampleRawWaterMask[sampleIndex] = sampleProbe.rawSurfaceWater();
                 if (refineColumns) {
-                    // Terrain repair uses the original seasonality gate, including faint shore pixels.
+                    // Terrain repair uses the original seasonality gate, including faint shore
+                    // pixels.
                     scratch.sampleSeasonalWater[sampleIndex] = sampleProbe.seasonalWater();
                 }
                 sampleWaterDataAvailable[sampleIndex] = sampleProbe.surfaceWaterDataAvailable();
                 sampleWaterPixelKnown[sampleIndex] = sampleProbe.surfaceWaterPixelKnown();
-                boolean sampleNeedsWaterData = sampleProbe.inBounds() && runtimeState.inlandWaterSettings().enabled();
-                boolean missingRequiredWaterData = sampleNeedsWaterData && !sampleProbe.surfaceWaterDataAvailable();
+                boolean sampleNeedsWaterData =
+                        sampleProbe.inBounds() && runtimeState.inlandWaterSettings().enabled();
+                boolean missingRequiredWaterData =
+                        sampleNeedsWaterData && !sampleProbe.surfaceWaterDataAvailable();
                 if (missingRequiredWaterData) {
                     waterDataComplete = false;
                 }
@@ -80,11 +92,18 @@ final class TerrainChunkSnapshotBuilder {
         if (waterDataComplete && runtimeState.inlandWaterSettings().enabled()) {
             for (int localX = 0; localX < TerrainService.CHUNK_WIDTH; localX++) {
                 for (int localZ = 0; localZ < TerrainService.CHUNK_WIDTH; localZ++) {
-                    boolean interior = InlandWaterAnalysis.isInlandWaterInteriorFlat(
-                        sampleInBounds, sampleWaterDataAvailable, sampleTerrainY, sampleOceanMask, sampleRawWaterMask,
-                        stride, localX + margin, localZ + margin
-                    );
-                    TerrainChunkSnapshot.setBit(inlandWaterInteriorBits, localIndex(localX, localZ), interior);
+                    boolean interior =
+                            InlandWaterAnalysis.isInlandWaterInteriorFlat(
+                                    sampleInBounds,
+                                    sampleWaterDataAvailable,
+                                    sampleTerrainY,
+                                    sampleOceanMask,
+                                    sampleRawWaterMask,
+                                    stride,
+                                    localX + margin,
+                                    localZ + margin);
+                    TerrainChunkSnapshot.setBit(
+                            inlandWaterInteriorBits, localIndex(localX, localZ), interior);
                 }
             }
         }
@@ -98,43 +117,56 @@ final class TerrainChunkSnapshotBuilder {
             for (int sampleX = 0; sampleX < stride; sampleX++) {
                 for (int sampleZ = 0; sampleZ < stride; sampleZ++) {
                     int index = sampleIndex(sampleX, sampleZ, stride);
-                    TerrainColumnRefinement.Column current = new TerrainColumnRefinement.Column(
-                        legacyTerrainY[index], rawOceanMask[index]
-                    );
-                    TerrainColumnRefinement.Column refined = TerrainColumnRefinement.refine(
-                        sampleInBounds, legacyTerrainY, rawOceanMask, sampleWaterPixelKnown, scratch.sampleSeasonalWater,
-                        stride, sampleX, sampleZ, current, true, context.profile().seaLevel(),
-                        EarthGenConfig.MIN_Y, EarthGenConfig.ABSOLUTE_MAX_TERRAIN_Y + 1
-                    ).column();
+                    TerrainColumnRefinement.Column current =
+                            new TerrainColumnRefinement.Column(
+                                    legacyTerrainY[index], rawOceanMask[index]);
+                    TerrainColumnRefinement.Column refined =
+                            TerrainColumnRefinement.refine(
+                                            sampleInBounds,
+                                            legacyTerrainY,
+                                            rawOceanMask,
+                                            sampleWaterPixelKnown,
+                                            scratch.sampleSeasonalWater,
+                                            stride,
+                                            sampleX,
+                                            sampleZ,
+                                            current,
+                                            true,
+                                            context.profile().seaLevel(),
+                                            EarthGenConfig.MIN_Y,
+                                            EarthGenConfig.ABSOLUTE_MAX_TERRAIN_Y + 1)
+                                    .column();
                     sampleTerrainY[index] = refined.terrainY();
                     sampleOceanMask[index] = refined.ocean();
                 }
             }
         }
 
-        InlandWaterAnalysis.FlatResult waterResult = runtimeState.inlandWaterSettings().enabled() && !waterDataComplete
-            ? noInlandWaterResultFlat(sampleInBounds, sampleTerrainY, scratch)
-            : InlandWaterAnalysis.analyzeFlat(
-                sampleInBounds,
-                sampleTerrainY,
-                sampleOceanMask,
-                sampleRawWaterMask,
-                runtimeState.inlandWaterSettings(),
-                stride,
-                0,
-                0,
-                stride,
-                stride
-            );
+        InlandWaterAnalysis.FlatResult waterResult =
+                runtimeState.inlandWaterSettings().enabled() && !waterDataComplete
+                        ? noInlandWaterResultFlat(sampleInBounds, sampleTerrainY, scratch)
+                        : InlandWaterAnalysis.analyzeFlat(
+                                sampleInBounds,
+                                sampleTerrainY,
+                                sampleOceanMask,
+                                sampleRawWaterMask,
+                                runtimeState.inlandWaterSettings(),
+                                stride,
+                                0,
+                                0,
+                                stride,
+                                stride);
 
-        InlandLakeResolver.SourceSampler lakeSampler = (x, z) ->
-            EarthSamplingFacade.sampleTerrain(context, x, z, tileCaches);
+        InlandLakeResolver.SourceSampler lakeSampler =
+                (x, z) -> EarthSamplingFacade.sampleTerrain(context, x, z, tileCaches);
         InlandWaterSettings waterSettings = runtimeState.inlandWaterSettings();
         boolean waterAnalysisEnabled = waterDataComplete && waterSettings.enabled();
-        boolean refineWater = waterAnalysisEnabled
-            && (waterSettings.waterSuppression() || waterSettings.waterInfill());
+        boolean refineWater =
+                waterAnalysisEnabled
+                        && (waterSettings.waterSuppression() || waterSettings.waterInfill());
         boolean preserveInitialWaterBeds = refineWater && waterSettings.waterSuppression();
-        int[] initialWaterBeds = preserveInitialWaterBeds ? waterResult.effectiveSolidTopY().clone() : null;
+        int[] initialWaterBeds =
+                preserveInitialWaterBeds ? waterResult.effectiveSolidTopY().clone() : null;
 
         for (int localX = 0; localX < TerrainService.CHUNK_WIDTH; localX++) {
             int centerSampleX = localX + margin;
@@ -148,55 +180,89 @@ final class TerrainChunkSnapshotBuilder {
                 boolean completeLakeInteriorSupported = false;
 
                 if (waterResult.inlandMask()[centerSampleIndex]) {
-                    InlandLakeResolver.Decision lake = runtimeState.inlandLakeResolver().resolve(
-                        chunkMinX + localX, chunkMinZ + localZ, lakeSampler
-                    );
+                    InlandLakeResolver.Decision lake =
+                            runtimeState
+                                    .inlandLakeResolver()
+                                    .resolve(chunkMinX + localX, chunkMinZ + localZ, lakeSampler);
                     if (lake.kind() == WaterBodyKind.LAKE) {
                         waterResult.waterKind()[centerSampleIndex] = WaterBodyKind.LAKE;
                         waterResult.waterSurfaceY()[centerSampleIndex] = lake.surfaceY();
-                        waterResult.effectiveSolidTopY()[centerSampleIndex] = Math.min(
-                            waterResult.effectiveSolidTopY()[centerSampleIndex], lake.surfaceY() - 1
-                        );
-                        completeLakeInteriorSupported = waterSettings.waterInfill()
-                            && lake.supportsSubmersionAt(chunkMinX + localX, chunkMinZ + localZ);
+                        waterResult.effectiveSolidTopY()[centerSampleIndex] =
+                                Math.min(
+                                        waterResult.effectiveSolidTopY()[centerSampleIndex],
+                                        lake.surfaceY() - 1);
+                        completeLakeInteriorSupported =
+                                waterSettings.waterInfill()
+                                        && lake.supportsSubmersionAt(
+                                                chunkMinX + localX, chunkMinZ + localZ);
                     }
                 }
 
                 if (refineWater) {
-                    InlandWaterRefinement.Column current = new InlandWaterRefinement.Column(
-                        waterResult.waterKind()[centerSampleIndex], centerY,
-                        waterResult.waterSurfaceY()[centerSampleIndex], waterResult.effectiveSolidTopY()[centerSampleIndex]
-                    );
-                    InlandWaterRefinement.Result decision = InlandWaterRefinement.refine(
-                        sampleInBounds, sampleWaterDataAvailable, sampleWaterPixelKnown,
-                        sampleTerrainY, rawOceanMask, sampleRawWaterMask,
-                        stride, centerSampleX, centerSampleZ, current,
-                        waterSettings.waterSuppression(), waterSettings.waterInfill(),
-                        EarthGenConfig.MIN_Y, EarthGenConfig.ABSOLUTE_MAX_TERRAIN_Y + 1
-                    );
+                    InlandWaterRefinement.Column current =
+                            new InlandWaterRefinement.Column(
+                                    waterResult.waterKind()[centerSampleIndex],
+                                    centerY,
+                                    waterResult.waterSurfaceY()[centerSampleIndex],
+                                    waterResult.effectiveSolidTopY()[centerSampleIndex]);
+                    InlandWaterRefinement.Result decision =
+                            InlandWaterRefinement.refine(
+                                    sampleInBounds,
+                                    sampleWaterDataAvailable,
+                                    sampleWaterPixelKnown,
+                                    sampleTerrainY,
+                                    rawOceanMask,
+                                    sampleRawWaterMask,
+                                    stride,
+                                    centerSampleX,
+                                    centerSampleZ,
+                                    current,
+                                    waterSettings.waterSuppression(),
+                                    waterSettings.waterInfill(),
+                                    EarthGenConfig.MIN_Y,
+                                    EarthGenConfig.ABSOLUTE_MAX_TERRAIN_Y + 1);
                     InlandWaterRefinement.Column refined = decision.column();
                     if (decision.change() == InlandWaterRefinement.Change.WATER_INFILLED) {
                         // The full raw-wet ring belongs to one four-connected
                         // component. Consult a raw member, never a chunk snapshot.
-                        InlandLakeResolver.Decision sharedLake = runtimeState.inlandLakeResolver().resolve(
-                            chunkMinX + localX - 1, chunkMinZ + localZ, lakeSampler
-                        );
+                        InlandLakeResolver.Decision sharedLake =
+                                runtimeState
+                                        .inlandLakeResolver()
+                                        .resolve(
+                                                chunkMinX + localX - 1,
+                                                chunkMinZ + localZ,
+                                                lakeSampler);
                         if (sharedLake.kind() == WaterBodyKind.LAKE) {
-                            refined = sharedLake.surfaceY() == refined.surfaceY()
-                                ? new InlandWaterRefinement.Column(WaterBodyKind.LAKE, centerY,
-                                    refined.surfaceY(), refined.solidTopY())
-                                : current;
+                            refined =
+                                    sharedLake.surfaceY() == refined.surfaceY()
+                                            ? new InlandWaterRefinement.Column(
+                                                    WaterBodyKind.LAKE,
+                                                    centerY,
+                                                    refined.surfaceY(),
+                                                    refined.solidTopY())
+                                            : current;
                         }
                     }
                     // Read accepted geometry but unchanged source-water masks.
                     // Local decisions never become evidence for later columns.
-                    refined = InlandWaterPlateauRefinement.refine(
-                        sampleInBounds, sampleWaterDataAvailable, sampleWaterPixelKnown,
-                        sampleTerrainY, sampleOceanMask, sampleRawWaterMask, initialWaterBeds,
-                        stride, centerSampleX, centerSampleZ, refined,
-                        waterSettings.waterSuppression(), waterSettings.waterInfill(),
-                        EarthGenConfig.MIN_Y, EarthGenConfig.ABSOLUTE_MAX_TERRAIN_Y + 1
-                    ).column();
+                    refined =
+                            InlandWaterPlateauRefinement.refine(
+                                            sampleInBounds,
+                                            sampleWaterDataAvailable,
+                                            sampleWaterPixelKnown,
+                                            sampleTerrainY,
+                                            sampleOceanMask,
+                                            sampleRawWaterMask,
+                                            initialWaterBeds,
+                                            stride,
+                                            centerSampleX,
+                                            centerSampleZ,
+                                            refined,
+                                            waterSettings.waterSuppression(),
+                                            waterSettings.waterInfill(),
+                                            EarthGenConfig.MIN_Y,
+                                            EarthGenConfig.ABSOLUTE_MAX_TERRAIN_Y + 1)
+                                    .column();
                     waterResult.inlandMask()[centerSampleIndex] = refined.water();
                     waterResult.waterKind()[centerSampleIndex] = refined.kind();
                     waterResult.waterSurfaceY()[centerSampleIndex] = refined.surfaceY();
@@ -208,18 +274,32 @@ final class TerrainChunkSnapshotBuilder {
                 // openings retain cave priority. RIVER remains a fallback
                 // label rather than geographic river identity.
                 if (waterResult.waterKind()[centerSampleIndex] == WaterBodyKind.LAKE) {
-                    TerrainChunkSnapshot.setBit(inlandWaterInteriorBits, localIndex, completeLakeInteriorSupported);
+                    TerrainChunkSnapshot.setBit(
+                            inlandWaterInteriorBits, localIndex, completeLakeInteriorSupported);
                 }
 
                 TerrainChunkSnapshot.setBit(inBoundsBits, localIndex, centerInBounds);
-                TerrainChunkSnapshot.setBit(sourceWaterDataAvailableBits, localIndex, sampleWaterDataAvailable[centerSampleIndex]);
-                TerrainChunkSnapshot.setBit(sourceWaterPixelKnownBits, localIndex, sampleWaterPixelKnown[centerSampleIndex]);
+                TerrainChunkSnapshot.setBit(
+                        sourceWaterDataAvailableBits,
+                        localIndex,
+                        sampleWaterDataAvailable[centerSampleIndex]);
+                TerrainChunkSnapshot.setBit(
+                        sourceWaterPixelKnownBits,
+                        localIndex,
+                        sampleWaterPixelKnown[centerSampleIndex]);
                 rawTerrainY[localIndex] = (short) (centerInBounds ? centerY : EarthGenConfig.MIN_Y);
-                effectiveSolidTopY[localIndex] = (short) (centerInBounds ? waterResult.effectiveSolidTopY()[centerSampleIndex] : EarthGenConfig.MIN_Y);
+                effectiveSolidTopY[localIndex] =
+                        (short)
+                                (centerInBounds
+                                        ? waterResult.effectiveSolidTopY()[centerSampleIndex]
+                                        : EarthGenConfig.MIN_Y);
                 waterSurfaceY[localIndex] = (short) waterResult.waterSurfaceY()[centerSampleIndex];
-                TerrainChunkSnapshot.setBit(oceanMaskBits, localIndex, sampleOceanMask[centerSampleIndex]);
-                TerrainChunkSnapshot.setBit(inlandMaskBits, localIndex, waterResult.inlandMask()[centerSampleIndex]);
-                waterKindOrdinals[localIndex] = (byte) waterResult.waterKind()[centerSampleIndex].ordinal();
+                TerrainChunkSnapshot.setBit(
+                        oceanMaskBits, localIndex, sampleOceanMask[centerSampleIndex]);
+                TerrainChunkSnapshot.setBit(
+                        inlandMaskBits, localIndex, waterResult.inlandMask()[centerSampleIndex]);
+                waterKindOrdinals[localIndex] =
+                        (byte) waterResult.waterKind()[centerSampleIndex].ordinal();
 
                 if (!centerInBounds) {
                     continentalness[localIndex] = -1.0f;
@@ -228,14 +308,14 @@ final class TerrainChunkSnapshotBuilder {
                     continue;
                 }
 
-                TerrainService.ColumnMetrics metrics = TerrainMetricsKernel.computeMetricsAt(
-                    centerSampleX,
-                    centerSampleZ,
-                    centerY,
-                    sampleInBounds,
-                    sampleTerrainY,
-                    stride
-                );
+                TerrainService.ColumnMetrics metrics =
+                        TerrainMetricsKernel.computeMetricsAt(
+                                centerSampleX,
+                                centerSampleZ,
+                                centerY,
+                                sampleInBounds,
+                                sampleTerrainY,
+                                stride);
                 continentalness[localIndex] = metrics.continentalness();
                 erosion[localIndex] = metrics.erosion();
                 weirdness[localIndex] = metrics.weirdness();
@@ -243,27 +323,27 @@ final class TerrainChunkSnapshotBuilder {
         }
 
         return new TerrainChunkSnapshot(
-            chunkMinX,
-            chunkMinZ,
-            inBoundsBits,
-            rawTerrainY,
-            effectiveSolidTopY,
-            waterSurfaceY,
-            oceanMaskBits,
-            inlandMaskBits,
-            inlandWaterInteriorBits,
-            waterKindOrdinals,
-            continentalness,
-            erosion,
-            weirdness,
-            waterSettings.enabled(),
-            waterDataComplete,
-            sourceWaterDataAvailableBits,
-            sourceWaterPixelKnownBits
-        );
+                chunkMinX,
+                chunkMinZ,
+                inBoundsBits,
+                rawTerrainY,
+                effectiveSolidTopY,
+                waterSurfaceY,
+                oceanMaskBits,
+                inlandMaskBits,
+                inlandWaterInteriorBits,
+                waterKindOrdinals,
+                continentalness,
+                erosion,
+                weirdness,
+                waterSettings.enabled(),
+                waterDataComplete,
+                sourceWaterDataAvailableBits,
+                sourceWaterPixelKnownBits);
     }
 
-    private static InlandWaterAnalysis.FlatResult noInlandWaterResultFlat(boolean[] inBounds, int[] terrainY, ScratchBuffers scratch) {
+    private static InlandWaterAnalysis.FlatResult noInlandWaterResultFlat(
+            boolean[] inBounds, int[] terrainY, ScratchBuffers scratch) {
         int size = terrainY.length;
         boolean[] inlandMask = scratch.noInlandMask;
         WaterBodyKind[] waterKind = scratch.noInlandWaterKind;
@@ -275,7 +355,8 @@ final class TerrainChunkSnapshotBuilder {
             waterSurfaceY[i] = EarthGenConfig.MIN_Y;
             effectiveSolidTopY[i] = inBounds[i] ? terrainY[i] : EarthGenConfig.MIN_Y;
         }
-        return new InlandWaterAnalysis.FlatResult(inlandMask, waterKind, waterSurfaceY, effectiveSolidTopY, scratch.stride);
+        return new InlandWaterAnalysis.FlatResult(
+                inlandMask, waterKind, waterSurfaceY, effectiveSolidTopY, scratch.stride);
     }
 
     private static int sampleIndex(int x, int z, int stride) {
@@ -300,7 +381,8 @@ final class TerrainChunkSnapshotBuilder {
         private final WaterBodyKind[] noInlandWaterKind;
         private final int[] noInlandWaterSurfaceY;
         private final int[] noInlandEffectiveSolidTopY;
-        private final EarthSamplingFacade.MutableTerrainProbe sampleProbe = new EarthSamplingFacade.MutableTerrainProbe();
+        private final EarthSamplingFacade.MutableTerrainProbe sampleProbe =
+                new EarthSamplingFacade.MutableTerrainProbe();
 
         private ScratchBuffers(int margin) {
             this.margin = margin;

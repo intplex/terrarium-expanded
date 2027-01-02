@@ -12,12 +12,14 @@ import java.util.Objects;
 
 /** Persistent lock files keep the same identity while an operating-system lease is held. */
 final class PreviewLeaseFiles {
-    private PreviewLeaseFiles() { }
+    private PreviewLeaseFiles() {}
 
     static Object identity(Path path) throws IOException {
         Path normalized = path.toAbsolutePath().normalize();
         require(normalized.toRealPath().equals(normalized), "Preview lease path was redirected");
-        var attributes = Files.readAttributes(normalized, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        var attributes =
+                Files.readAttributes(
+                        normalized, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         require(attributes.isRegularFile(), "Preview lease must be a regular file");
         return attributes.fileKey();
     }
@@ -26,11 +28,14 @@ final class PreviewLeaseFiles {
         require(Objects.equals(identity(path), expected), "Preview lease file was replaced");
     }
 
-    /** Exclusive byte-zero locks used by Python overlap this whole-file probe on Windows and Linux. */
+    /**
+     * Exclusive byte-zero locks used by Python overlap this whole-file probe on Windows and Linux.
+     */
     static void requireHeld(Path path) throws IOException {
         Object identity = identity(path);
         boolean held;
-        try (var channel = FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+        try (var channel =
+                FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
             try (var probe = channel.tryLock()) {
                 held = probe == null;
             } catch (OverlappingFileLockException sameJvm) {
@@ -42,6 +47,8 @@ final class PreviewLeaseFiles {
     }
 
     static void require(boolean condition, String message) {
-        if (!condition) throw new IllegalArgumentException(message);
+        if (!condition) {
+            throw new IllegalArgumentException(message);
+        }
     }
 }

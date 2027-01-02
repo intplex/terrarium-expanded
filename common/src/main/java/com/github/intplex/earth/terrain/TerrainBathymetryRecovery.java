@@ -3,36 +3,39 @@ package com.github.intplex.earth.terrain;
 import java.util.OptionalDouble;
 
 public final class TerrainBathymetryRecovery {
-    private TerrainBathymetryRecovery() {
-    }
+    private TerrainBathymetryRecovery() {}
 
     public static double applyIfEligible(
-        int blockX,
-        int blockZ,
-        int worldZoom,
-        double meters,
-        EcoregionProbe ecoregionProbe,
-        SurfaceWaterProbe surfaceWaterProbe,
-        OceanBathymetryRecovery.RecoverySampleCache recoverySampleCache,
-        OceanBathymetryRecovery.SourceZoomMetersSampler sampler
-    ) {
+            int blockX,
+            int blockZ,
+            int worldZoom,
+            double meters,
+            EcoregionProbe ecoregionProbe,
+            SurfaceWaterProbe surfaceWaterProbe,
+            OceanBathymetryRecovery.RecoverySampleCache recoverySampleCache,
+            OceanBathymetryRecovery.SourceZoomMetersSampler sampler) {
         return applyIfEligible(
-            blockX, blockZ, worldZoom, meters, ecoregionProbe, surfaceWaterProbe,
-            recoverySampleCache, sampler, null
-        );
+                blockX,
+                blockZ,
+                worldZoom,
+                meters,
+                ecoregionProbe,
+                surfaceWaterProbe,
+                recoverySampleCache,
+                sampler,
+                null);
     }
 
     static double applyIfEligible(
-        int blockX,
-        int blockZ,
-        int worldZoom,
-        double meters,
-        EcoregionProbe ecoregionProbe,
-        SurfaceWaterProbe surfaceWaterProbe,
-        OceanBathymetryRecovery.RecoverySampleCache recoverySampleCache,
-        OceanBathymetryRecovery.SourceZoomMetersSampler sampler,
-        DecisionObserver observer
-    ) {
+            int blockX,
+            int blockZ,
+            int worldZoom,
+            double meters,
+            EcoregionProbe ecoregionProbe,
+            SurfaceWaterProbe surfaceWaterProbe,
+            OceanBathymetryRecovery.RecoverySampleCache recoverySampleCache,
+            OceanBathymetryRecovery.SourceZoomMetersSampler sampler,
+            DecisionObserver observer) {
         if (!OceanBathymetryRecovery.shouldAttemptRecovery(worldZoom, meters)) {
             notifyDecision(observer, "not-eligible", null);
             return meters;
@@ -56,13 +59,9 @@ public final class TerrainBathymetryRecovery {
             return meters;
         }
 
-        OptionalDouble recoveredMeters = OceanBathymetryRecovery.sampleRecoveryChainMeters(
-            blockX,
-            blockZ,
-            worldZoom,
-            sampler,
-            recoverySampleCache
-        );
+        OptionalDouble recoveredMeters =
+                OceanBathymetryRecovery.sampleRecoveryChainMeters(
+                        blockX, blockZ, worldZoom, sampler, recoverySampleCache);
         if (recoveredMeters.isEmpty()) {
             OceanBathymetryRecovery.recordGateFailedTile();
             notifyDecision(observer, "no-negative-recovery-sample", null);
@@ -75,7 +74,9 @@ public final class TerrainBathymetryRecovery {
     }
 
     private static void notifyDecision(DecisionObserver observer, String reason, Double meters) {
-        if (observer != null) observer.decided(reason, meters);
+        if (observer != null) {
+            observer.decided(reason, meters);
+        }
     }
 
     @FunctionalInterface
