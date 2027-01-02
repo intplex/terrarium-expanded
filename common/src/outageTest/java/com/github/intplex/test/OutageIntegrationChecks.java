@@ -10,6 +10,7 @@ import net.minecraft.CrashReport;
 import net.minecraft.ReportedException;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.Registry;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.MinecraftServer;
@@ -29,6 +30,7 @@ import net.minecraft.world.level.biome.BiomeSpecialEffects;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.biome.MobSpawnSettings;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
 import net.minecraft.world.level.chunk.status.ChunkPyramid;
@@ -41,10 +43,12 @@ import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 
 /** Runs against transformed Minecraft classes, before starting a server or opening a save. */
@@ -79,7 +83,7 @@ public final class OutageIntegrationChecks {
                         new ChunkPos(0, 0),
                         UpgradeData.EMPTY,
                         LevelHeightAccessor.create(0, 16),
-                        fixture.biomes,
+                        fixture.palettes,
                         null);
         chunk.setPersistedStatus(ChunkStatus.STRUCTURE_STARTS);
         ChunkStep template =
@@ -257,6 +261,11 @@ public final class OutageIntegrationChecks {
                     wait != null && !wait.isDone(),
                     "task should be waiting for the in-flight tile");
             require(!requested.isDone(), "a pending download must not complete the chunk");
+            require(
+                    map.holders.values().stream()
+                            .flatMap(holder -> holder.generationSaveDependencies.stream())
+                            .anyMatch(dependency -> !dependency.isDone()),
+                    "in-flight generation must retain its save dependency");
             map.failedStep.completeExceptionally(
                     new TileUnavailableException("synthetic DNS outage"));
             wait.join();
@@ -268,9 +277,13 @@ public final class OutageIntegrationChecks {
         require(
                 TileGenerationFailure.fromResult(requested.join()) != null,
                 "typed failure reason was lost");
+        require(
+                map.holders.values().stream()
+                        .anyMatch(holder -> !holder.generationSaveDependencies.isEmpty()),
+                "generation did not register save synchronization");
         for (TestHolder holder : map.holders.values()) {
             require(
-                    holder.getGenerationRefCount() == 0,
+                    holder.generationSaveDependencies.stream().allMatch(CompletableFuture::isDone),
                     "generation claim leaked: " + holder.getPos());
         }
         TestHolder failed = map.holders.get(new ChunkPos(1, 0).toLong());
@@ -313,6 +326,9 @@ public final class OutageIntegrationChecks {
     }
 
     private static final class TestHolder extends GenerationChunkHolder {
+        private final List<CompletableFuture<?>> generationSaveDependencies =
+                new CopyOnWriteArrayList<>();
+
         TestHolder(ChunkPos pos) {
             super(pos);
             updateHighestAllowedStatus(null);
@@ -327,6 +343,12 @@ public final class OutageIntegrationChecks {
         public int getQueueLevel() {
             return 33;
         }
+
+        @Override
+        protected void addSaveDependency(CompletableFuture<?> dependency) {
+            // Vanilla completes this dependency when the generation reference count reaches zero.
+            generationSaveDependencies.add(dependency);
+        }
     }
 
     private static final class TestMap implements GeneratingChunkMap {
@@ -334,7 +356,7 @@ public final class OutageIntegrationChecks {
         final Map<Long, ProtoChunk> chunks = new HashMap<>();
         final CompletableFuture<ChunkAccess> failedStep = new CompletableFuture<>();
         final boolean asynchronous;
-        final Registry<Biome> biomes;
+        final PalettedContainerFactory palettes;
         final Set<ChunkStatus> generatedStages = new HashSet<>();
         ChunkStatus savedStatus = ChunkStatus.EMPTY;
         boolean outage = true;
@@ -350,17 +372,13 @@ public final class OutageIntegrationChecks {
                             .hasPrecipitation(false)
                             .temperature(0.5F)
                             .downfall(0)
-                            .specialEffects(
-                                    new BiomeSpecialEffects.Builder()
-                                            .waterColor(0)
-                                            .waterFogColor(0)
-                                            .fogColor(0)
-                                            .skyColor(0)
-                                            .build())
+                            .specialEffects(new BiomeSpecialEffects.Builder().waterColor(0).build())
                             .mobSpawnSettings(MobSpawnSettings.EMPTY)
                             .generationSettings(BiomeGenerationSettings.EMPTY)
                             .build());
-            biomes = registry.freeze();
+            palettes =
+                    PalettedContainerFactory.create(
+                            new RegistryAccess.ImmutableRegistryAccess(List.of(registry.freeze())));
         }
 
         @Override
@@ -390,7 +408,7 @@ public final class OutageIntegrationChecks {
                                                 holder.getPos(),
                                                 UpgradeData.EMPTY,
                                                 LevelHeightAccessor.create(0, 16),
-                                                biomes,
+                                                palettes,
                                                 null);
                                 loaded.setPersistedStatus(savedStatus);
                                 return loaded;

@@ -1,6 +1,9 @@
 # Auto detect text files and perform LF normalization
 * text=auto
 
+# Keep the visual test player-option ledger hash stable across checkouts.
+datapacks/server-earth/schema/earth-world-preset.schema.json text eol=lf
+
 # Inspection results reference the exact bytes of their evidence files.
 scripts/visualtest/tests/fixtures/inspection-results-v1/**/*.json text eol=lf
 

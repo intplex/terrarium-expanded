@@ -82,9 +82,9 @@ public final class WorldOutageRegression {
         var chunks = level.getChunkSource();
         if (phase.equals("outage")) {
             level.getChunk(0, 0)
-                    .setBlockState(SENTINEL, Blocks.DIAMOND_BLOCK.defaultBlockState(), false);
+                    .setBlockState(SENTINEL, Blocks.DIAMOND_BLOCK.defaultBlockState(), 0);
             ChunkAccess saved = chunks.getChunk(TARGET.x, TARGET.z, ChunkStatus.BIOMES, true);
-            saved.setUnsaved(true);
+            saved.markUnsaved();
             var save = ChunkMap.class.getDeclaredMethod("save", ChunkAccess.class);
             save.setAccessible(true);
             require(
@@ -93,7 +93,7 @@ public final class WorldOutageRegression {
             server.saveEverything(true, true, true);
             CompoundTag baseline = chunks.chunkMap.read(TARGET).join().orElseThrow();
             require(
-                    baseline.getString("Status").equals("minecraft:biomes"),
+                    baseline.getString("Status").orElseThrow().equals("minecraft:biomes"),
                     "Unexpected baseline stage");
             try (var output =
                     new DataOutputStream(Files.newOutputStream(Path.of("baseline-target.nbt")))) {
@@ -113,7 +113,7 @@ public final class WorldOutageRegression {
         tiles = new OutageTileFixture(Path.of("tile-fixture-cache"), phase.equals("outage"));
         // UNKNOWN lookup tickets expire after only a few ticks. Keep the chunk
         // requested throughout the real backoff, as a nearby player would.
-        chunks.addRegionTicket(TicketType.FORCED, TARGET, 0, TARGET);
+        chunks.addTicketWithRadius(TicketType.FORCED, TARGET, 0);
         // Submit from outside the server thread: it must keep ticking while the
         // real ChunkMap/holder/task pipeline resolves the request.
         request =
@@ -134,7 +134,7 @@ public final class WorldOutageRegression {
         if (phase.equals("outage")) {
             // Make a real partial mutation before fetching, so persistence tests
             // detect an incorrectly saved failed stage rather than just a label.
-            chunk.setBlockState(PARTIAL_WRITE, Blocks.GOLD_BLOCK.defaultBlockState(), false);
+            chunk.setBlockState(PARTIAL_WRITE, Blocks.GOLD_BLOCK.defaultBlockState(), 0);
         }
         int height = tiles.sample(TARGET.getMinBlockX(), TARGET.getMinBlockZ());
         require(
@@ -187,7 +187,7 @@ public final class WorldOutageRegression {
             stopping = true;
             server.overworld()
                     .getChunkSource()
-                    .removeRegionTicket(TicketType.FORCED, TARGET, 0, TARGET);
+                    .removeTicketWithRadius(TicketType.FORCED, TARGET, 0);
             server.halt(false);
         }
     }
@@ -202,7 +202,7 @@ public final class WorldOutageRegression {
                         "Shutdown saved partial failed terrain over the prior stage");
             } else {
                 require(
-                        stored.getString("Status").equals("minecraft:full"),
+                        stored.getString("Status").orElseThrow().equals("minecraft:full"),
                         "Recovered chunk was not saved as FULL");
             }
             Properties result = new Properties();
@@ -210,7 +210,7 @@ public final class WorldOutageRegression {
             result.setProperty("world", world.toString());
             result.setProperty("httpRequests", Integer.toString(tiles.requests.get()));
             result.setProperty("generationAttempts", Integer.toString(generationAttempts.get()));
-            result.setProperty("savedStatus", stored.getString("Status"));
+            result.setProperty("savedStatus", stored.getString("Status").orElseThrow());
             result.setProperty(
                     "ticksAfterCompletion", Integer.toString(server.getTickCount() - completedAt));
             try (var output = Files.newOutputStream(Path.of(phase + "-passed.properties"))) {
