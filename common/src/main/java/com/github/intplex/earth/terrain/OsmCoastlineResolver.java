@@ -93,6 +93,11 @@ final class OsmCoastlineResolver implements AutoCloseable {
                     public void conditioned(int landZoom, double meters) {
                         trace.configured = new TerrainSampleProvenance.RecoveryDecision("osm-land-elevation-seam", landZoom, meters);
                     }
+
+                    @Override
+                    public void gapRecovered(int landZoom, double meters) {
+                        trace.configured = new TerrainSampleProvenance.RecoveryDecision("osm-land-elevation-gap", landZoom, meters);
+                    }
                 }
             );
             return new Resolution(false, land);

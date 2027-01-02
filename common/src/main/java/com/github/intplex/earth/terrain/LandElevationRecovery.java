@@ -16,9 +16,11 @@ final class LandElevationRecovery {
     ) {
         if (!Double.isFinite(primary)) throw new IllegalArgumentException("Land elevation must be finite");
         if (primary > 0.0) return primary;
+        boolean negativeGap = primary < 0.0 && worldZoom < EarthGenConfig.MAX_ZOOM;
         for (int sourceZoom = worldZoom + 1; sourceZoom <= EarthGenConfig.MAX_ZOOM; sourceZoom++) {
             int zoom = sourceZoom;
             double meters = sampleMeters(blockX, blockZ, worldZoom, zoom, sampler);
+            negativeGap &= meters < 0.0;
             if (meters > 0.0) {
                 double conditioned = LandElevationBoundary.conditionMeters(
                     blockX, blockZ, worldZoom, zoom, meters, sampler, primaryLand
@@ -27,6 +29,18 @@ final class LandElevationRecovery {
                     if (conditioned == meters) observer.recovered(zoom, meters);
                     else observer.conditioned(zoom, conditioned);
                 }
+                return conditioned;
+            }
+        }
+        if (negativeGap) {
+            LandElevationGap.Recovery gap = LandElevationGap.recoverMeters(
+                blockX, blockZ, worldZoom, sampler, primaryLand
+            );
+            if (gap != null) {
+                double conditioned = LandElevationBoundary.conditionMeters(
+                    blockX, blockZ, worldZoom, gap.sourceZoom(), gap.meters(), sampler, primaryLand
+                );
+                if (observer != null) observer.gapRecovered(gap.sourceZoom(), conditioned);
                 return conditioned;
             }
         }
@@ -55,6 +69,9 @@ final class LandElevationRecovery {
         void recovered(int sourceZoom, double meters);
         default void conditioned(int sourceZoom, double meters) {
             recovered(sourceZoom, meters);
+        }
+        default void gapRecovered(int sourceZoom, double meters) {
+            conditioned(sourceZoom, meters);
         }
     }
 }
